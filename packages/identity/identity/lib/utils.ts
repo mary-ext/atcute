@@ -67,6 +67,16 @@ export const getAtprotoLabelerVerificationMaterial = (
 	return getVerificationMaterial(doc, '#atproto_label');
 };
 
+/**
+ * extracts the `#atproto_kem` key agreement verification material from a DID document.
+ *
+ * @param doc DID document to search
+ * @returns verification material for `#atproto_kem`, or `undefined` if not present
+ */
+export const getAtprotoKemVerificationMaterial = (doc: t.DidDocument): VerificationMaterial | undefined => {
+	return getVerificationMaterial(doc, '#atproto_kem');
+};
+
 export const getAtprotoHandle = (doc: t.DidDocument): Handle | null | undefined => {
 	const alsoKnownAs = doc.alsoKnownAs;
 	if (!alsoKnownAs) {

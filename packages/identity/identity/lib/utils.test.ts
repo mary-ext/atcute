@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { didDocument } from './typedefs.ts';
 import {
+	getAtprotoKemVerificationMaterial,
 	getAtprotoLabelerVerificationMaterial,
 	getAtprotoVerificationMaterial,
 	getLabelerEndpoint,
@@ -87,5 +88,43 @@ describe('getVerificationMaterial', () => {
 			type: 'Multikey',
 			publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
 		});
+	});
+
+	it('grabs KEM keys from absolute and relative fragment ids', () => {
+		const absoluteDoc = v.parse(didDocument, {
+			id: 'did:plc:wkoofae5uytcm7bjncmev6n6',
+			verificationMethod: [
+				{
+					id: 'did:plc:wkoofae5uytcm7bjncmev6n6#atproto_kem',
+					type: 'Multikey',
+					controller: 'did:plc:wkoofae5uytcm7bjncmev6n6',
+					publicKeyMultibase: 'zDnaerx9CtbPJ1q36T5Ln5wYt3MQYeGRG5ehnPAmxcf5mDZpv',
+				},
+			],
+		});
+
+		expect(getAtprotoKemVerificationMaterial(absoluteDoc)).toEqual({
+			type: 'Multikey',
+			publicKeyMultibase: 'zDnaerx9CtbPJ1q36T5Ln5wYt3MQYeGRG5ehnPAmxcf5mDZpv',
+		});
+
+		const relativeDoc = v.parse(didDocument, {
+			id: 'did:web:example.com',
+			verificationMethod: [
+				{
+					id: '#atproto_kem',
+					type: 'EcdsaSecp256r1VerificationKey2019',
+					controller: 'did:web:example.com',
+					publicKeyMultibase: 'z2uZ3zP9Z4q8eL8N5xL6M1Q4wW2R7sT9uV3yX5aB7cD9eF',
+				},
+			],
+		});
+
+		expect(getAtprotoKemVerificationMaterial(relativeDoc)).toEqual({
+			type: 'EcdsaSecp256r1VerificationKey2019',
+			publicKeyMultibase: 'z2uZ3zP9Z4q8eL8N5xL6M1Q4wW2R7sT9uV3yX5aB7cD9eF',
+		});
+
+		expect(getAtprotoKemVerificationMaterial(PRONOUNS_LABELER_DID_DOC)).toBeUndefined();
 	});
 });
