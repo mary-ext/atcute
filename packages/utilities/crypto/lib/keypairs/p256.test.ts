@@ -98,9 +98,16 @@ describe('.importCryptoKey()', () => {
 describe('.importRaw()', () => {
 	it('imports public keys', async () => {
 		const privateKeyBytes = p256.utils.randomSecretKey();
-		const publicKeyBytes = p256.getPublicKey(privateKeyBytes);
+		const compressed = p256.getPublicKey(privateKeyBytes, true);
+		const uncompressed = p256.getPublicKey(privateKeyBytes, false);
 
-		await expect(P256PublicKey.importRaw(publicKeyBytes)).resolves.toBeInstanceOf(P256PublicKey);
+		const fromCompressed = await P256PublicKey.importRaw(compressed);
+		const fromUncompressed = await P256PublicKey.importRaw(uncompressed);
+
+		expect(fromCompressed).toBeInstanceOf(P256PublicKey);
+		expect(fromUncompressed).toBeInstanceOf(P256PublicKey);
+		await expect(fromCompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
+		await expect(fromUncompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
 	});
 
 	it('imports private keys without specifying public key', async () => {

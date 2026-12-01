@@ -128,15 +128,24 @@ describe('P-256 point compression', () => {
 	it('compresses and decompresses the P-256 generator point', () => {
 		expect(compressPoint(G_UNCOMPRESSED)).toEqual(G_COMPRESSED);
 		expect(uncompressP256Point(G_COMPRESSED)).toEqual(G_UNCOMPRESSED);
+
+		// verify non-zero byteOffset subarrays
+		const padded = new Uint8Array(G_COMPRESSED.length + 5);
+		padded.set(G_COMPRESSED, 5);
+		expect(uncompressP256Point(padded.subarray(5))).toEqual(G_UNCOMPRESSED);
 	});
 
 	it('round-trips generated WebCrypto P-256 public keys', async () => {
-		const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
-		const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+		for (let i = 0; i < 8; i++) {
+			const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, [
+				'deriveBits',
+			]);
+			const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
 
-		const compressed = compressPoint(raw);
-		expect(compressed.length).toBe(33);
-		expect(uncompressP256Point(compressed)).toEqual(raw);
+			const compressed = compressPoint(raw);
+			expect(compressed.length).toBe(33);
+			expect(uncompressP256Point(compressed)).toEqual(raw);
+		}
 	});
 
 	it('rejects invalid compressed points', () => {
