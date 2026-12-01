@@ -1,0 +1,69 @@
+{
+	"id": "com.atproto.space.listBlobs",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "RepoNotFound"
+				},
+				{
+					"name": "RepoTakendown"
+				},
+				{
+					"name": "RepoSuspended"
+				},
+				{
+					"name": "RepoDeactivated"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["cids"],
+					"properties": {
+						"cids": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "cid"
+							}
+						},
+						"cursor": {
+							"type": "string"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["repo", "space"],
+				"properties": {
+					"repo": {
+						"type": "string",
+						"format": "did"
+					},
+					"limit": {
+						"type": "integer",
+						"default": 500,
+						"maximum": 1000,
+						"minimum": 1
+					},
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					},
+					"cursor": {
+						"type": "string"
+					}
+				}
+			},
+			"description": "List blob CIDs referenced by records in a space repo. Requires auth as the repo's account or with a space credential; implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

@@ -1,0 +1,63 @@
+{
+	"id": "com.atproto.memberspace.listMembers",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "NotAuthorized"
+				},
+				{
+					"name": "PolicyMismatch",
+					"description": "The space does not have a memberspace policy."
+				},
+				{
+					"name": "InvalidCursor"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["members"],
+					"properties": {
+						"cursor": {
+							"type": "string"
+						},
+						"members": {
+							"type": "array",
+							"items": {
+								"ref": "com.atproto.memberspace.defs#member",
+								"type": "ref"
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["space"],
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"default": 100,
+						"maximum": 1000,
+						"minimum": 1
+					},
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					},
+					"cursor": {
+						"type": "string"
+					}
+				}
+			},
+			"description": "List the members of a space with a memberspace policy. Requires auth as the space authority, implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

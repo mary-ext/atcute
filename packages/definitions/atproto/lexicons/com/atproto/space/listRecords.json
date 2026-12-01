@@ -1,0 +1,102 @@
+{
+	"id": "com.atproto.space.listRecords",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "RepoNotFound"
+				},
+				{
+					"name": "RepoTakendown"
+				},
+				{
+					"name": "RepoSuspended"
+				},
+				{
+					"name": "RepoDeactivated"
+				},
+				{
+					"name": "InvalidCursor"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["records"],
+					"properties": {
+						"cursor": {
+							"type": "string"
+						},
+						"records": {
+							"type": "array",
+							"items": {
+								"ref": "#record",
+								"type": "ref"
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["repo", "space"],
+				"properties": {
+					"repo": {
+						"type": "string",
+						"format": "did"
+					},
+					"limit": {
+						"type": "integer",
+						"default": 50,
+						"maximum": 1000,
+						"minimum": 1
+					},
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					},
+					"cursor": {
+						"type": "string"
+					},
+					"collection": {
+						"type": "string",
+						"format": "nsid",
+						"description": "If omitted, lists records across all collections."
+					},
+					"excludeValues": {
+						"type": "boolean",
+						"default": false
+					}
+				}
+			},
+			"description": "List records in a space repo, optionally filtered by collection. Requires auth as the repo's account or with a space credential; implemented by PDS."
+		},
+		"record": {
+			"type": "object",
+			"required": ["cid", "collection", "rkey"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"rkey": {
+					"type": "string",
+					"format": "record-key"
+				},
+				"value": {
+					"type": "unknown"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

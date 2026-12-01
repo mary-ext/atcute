@@ -1,0 +1,44 @@
+{
+	"id": "com.atproto.managedspace.checkAccess",
+	"defs": {
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["read", "write"],
+					"properties": {
+						"read": {
+							"type": "boolean"
+						},
+						"write": {
+							"type": "boolean"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["space"],
+				"properties": {
+					"repo": {
+						"type": "string",
+						"format": "did"
+					},
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					},
+					"clientId": {
+						"type": "string",
+						"format": "uri",
+						"description": "OAuth client ID of the requesting app, if attested."
+					}
+				}
+			},
+			"description": "Check an account's read and write access to a managed space. Called by the space host, implemented by the space's managing app. Requires service auth."
+		}
+	},
+	"lexicon": 1
+}

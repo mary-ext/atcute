@@ -1,0 +1,44 @@
+{
+	"id": "com.atproto.space.confirmRegistration",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["challenge", "space", "token"],
+					"properties": {
+						"space": {
+							"type": "string",
+							"format": "space-ref"
+						},
+						"token": {
+							"type": "string",
+							"maxLength": 512
+						},
+						"challenge": {
+							"type": "string",
+							"maxLength": 512
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["challenge"],
+					"properties": {
+						"challenge": {
+							"type": "string",
+							"maxLength": 512
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Confirm a new notification registration. Called by the space host on an endpoint passed to authorizeSpaceSync, before registering it. The syncing service checks that it issued the token for the space, and echoes back the challenge."
+		}
+	},
+	"lexicon": 1
+}

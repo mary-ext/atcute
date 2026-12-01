@@ -1,0 +1,35 @@
+{
+	"id": "com.atproto.space.removeWriter",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["repo", "space"],
+					"properties": {
+						"repo": {
+							"type": "string",
+							"format": "did"
+						},
+						"space": {
+							"type": "string",
+							"format": "space-ref"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "NotAuthorized"
+				}
+			],
+			"description": "Remove an account from a space's writer set, as returned by listWriters. The removal is sent to registered syncers. The account is added back if it makes another authorized write to the space. Does nothing if the account is not in the writer set. Requires auth as the space authority, implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

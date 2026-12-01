@@ -1,0 +1,31 @@
+{
+	"id": "com.atproto.space.deleteSpace",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["space"],
+					"properties": {
+						"space": {
+							"type": "string",
+							"format": "space-ref"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "NotAuthorized"
+				}
+			],
+			"description": "Delete a space, along with the authority's space repo. Requires auth as the space authority, implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

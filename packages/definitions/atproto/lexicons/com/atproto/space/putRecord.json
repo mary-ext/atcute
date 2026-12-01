@@ -1,0 +1,68 @@
+{
+	"id": "com.atproto.space.putRecord",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["collection", "record", "repo", "rkey", "space"],
+					"properties": {
+						"repo": {
+							"type": "string",
+							"format": "did"
+						},
+						"rkey": {
+							"type": "string",
+							"format": "record-key"
+						},
+						"space": {
+							"type": "string",
+							"format": "space-ref"
+						},
+						"record": {
+							"type": "unknown"
+						},
+						"validate": {
+							"type": "boolean",
+							"description": "Can be set to 'false' to skip Lexicon schema validation of record data, 'true' to require it, or leave unset to validate only for known Lexicons."
+						},
+						"collection": {
+							"type": "string",
+							"format": "nsid"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["cid", "uri"],
+					"properties": {
+						"cid": {
+							"type": "string",
+							"format": "cid"
+						},
+						"uri": {
+							"type": "string",
+							"format": "at-uri"
+						},
+						"validationStatus": {
+							"type": "string",
+							"knownValues": ["unknown", "valid"]
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Write a record in a space repo, creating or updating it as needed. Requires auth, implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

@@ -1,0 +1,158 @@
+{
+	"id": "com.atproto.space.applyWrites",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["repo", "space", "writes"],
+					"properties": {
+						"repo": {
+							"type": "string",
+							"format": "did"
+						},
+						"space": {
+							"type": "string",
+							"format": "space-ref"
+						},
+						"writes": {
+							"type": "array",
+							"items": {
+								"refs": ["#create", "#delete", "#update"],
+								"type": "union",
+								"closed": true
+							}
+						},
+						"validate": {
+							"type": "boolean",
+							"description": "Can be set to 'false' to skip Lexicon schema validation of record data across all operations, 'true' to require it, or leave unset to validate only for known Lexicons."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "RecordNotFound"
+				},
+				{
+					"name": "RecordAlreadyExists"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"properties": {
+						"results": {
+							"type": "array",
+							"items": {
+								"refs": ["#createResult", "#deleteResult", "#updateResult"],
+								"type": "union",
+								"closed": true
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Apply a batch transaction of creates, updates, and deletes to a space repo. Requires auth, implemented by PDS."
+		},
+		"create": {
+			"type": "object",
+			"required": ["collection", "value"],
+			"properties": {
+				"rkey": {
+					"type": "string",
+					"format": "record-key"
+				},
+				"value": {
+					"type": "unknown"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "Operation which creates a new record."
+		},
+		"delete": {
+			"type": "object",
+			"required": ["collection", "rkey"],
+			"properties": {
+				"rkey": {
+					"type": "string",
+					"format": "record-key"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "Operation which deletes an existing record."
+		},
+		"update": {
+			"type": "object",
+			"required": ["collection", "rkey", "value"],
+			"properties": {
+				"rkey": {
+					"type": "string",
+					"format": "record-key"
+				},
+				"value": {
+					"type": "unknown"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "Operation which updates an existing record."
+		},
+		"createResult": {
+			"type": "object",
+			"required": ["cid", "uri"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"validationStatus": {
+					"type": "string",
+					"knownValues": ["unknown", "valid"]
+				}
+			}
+		},
+		"deleteResult": {
+			"type": "object",
+			"required": [],
+			"properties": {}
+		},
+		"updateResult": {
+			"type": "object",
+			"required": ["cid", "uri"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"validationStatus": {
+					"type": "string",
+					"knownValues": ["unknown", "valid"]
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

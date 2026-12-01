@@ -1,0 +1,31 @@
+{
+	"id": "com.atproto.space.exportSpaceMeta",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "NotAuthorized"
+				}
+			],
+			"output": {
+				"encoding": "application/vnd.dasl.star"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["space"],
+				"properties": {
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					}
+				}
+			},
+			"description": "Export a space's state, such as its policy and member list, as a STAR file for account migration. Requires auth as the space authority, implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

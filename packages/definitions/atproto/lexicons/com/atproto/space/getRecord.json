@@ -1,0 +1,76 @@
+{
+	"id": "com.atproto.space.getRecord",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "InvalidSpaceMac",
+					"description": "The MAC requested in the Accept-Signature header is missing or invalid."
+				},
+				{
+					"name": "RecordNotFound"
+				},
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "RepoNotFound"
+				},
+				{
+					"name": "RepoTakendown"
+				},
+				{
+					"name": "RepoSuspended"
+				},
+				{
+					"name": "RepoDeactivated"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["cid", "uri", "value"],
+					"properties": {
+						"cid": {
+							"type": "string",
+							"format": "cid"
+						},
+						"uri": {
+							"type": "string",
+							"format": "at-uri"
+						},
+						"value": {
+							"type": "unknown"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["collection", "repo", "rkey", "space"],
+				"properties": {
+					"repo": {
+						"type": "string",
+						"format": "did"
+					},
+					"rkey": {
+						"type": "string",
+						"format": "record-key"
+					},
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					},
+					"collection": {
+						"type": "string",
+						"format": "nsid"
+					}
+				}
+			},
+			"description": "Get a single record from a space repo. Responses are authenticated with a MAC. Requires auth as the repo's account or with a space credential; implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}

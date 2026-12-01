@@ -1,0 +1,23 @@
+{
+	"id": "com.atproto.memberspace.member",
+	"defs": {
+		"main": {
+			"key": "any",
+			"type": "record",
+			"record": {
+				"type": "object",
+				"required": ["read", "write"],
+				"properties": {
+					"read": {
+						"type": "boolean"
+					},
+					"write": {
+						"type": "boolean"
+					}
+				}
+			},
+			"description": "A published entry in a space's member list, keyed by the member's DID. Only authoritative in the space authority's repo."
+		}
+	},
+	"lexicon": 1
+}

@@ -1,0 +1,48 @@
+{
+	"id": "com.atproto.space.getRepo",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "InvalidSpaceMac",
+					"description": "The MAC requested in the Accept-Signature header is missing or invalid."
+				},
+				{
+					"name": "SpaceNotFound"
+				},
+				{
+					"name": "RepoNotFound"
+				},
+				{
+					"name": "RepoTakendown"
+				},
+				{
+					"name": "RepoSuspended"
+				},
+				{
+					"name": "RepoDeactivated"
+				}
+			],
+			"output": {
+				"encoding": "application/vnd.dasl.star"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["repo", "space"],
+				"properties": {
+					"repo": {
+						"type": "string",
+						"format": "did"
+					},
+					"space": {
+						"type": "string",
+						"format": "space-ref"
+					}
+				}
+			},
+			"description": "Download a space repo as a STAR file. Responses are authenticated with a MAC. Requires auth as the repo's account or with a space credential; implemented by PDS."
+		}
+	},
+	"lexicon": 1
+}
