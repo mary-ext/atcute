@@ -17,6 +17,8 @@ import {
 	repoPermission,
 	required,
 	rpcPermission,
+	space,
+	spacePermission,
 	string,
 	subscription,
 	token,
@@ -1362,6 +1364,67 @@ describe('builder', () => {
 						],
 					}),
 				).toThrow('must be defined as a top-level definition');
+			});
+		});
+
+		describe('space and spacePermission builders', () => {
+			test('builds a space document and space permission referencing it', () => {
+				const postRecord = record({ record: object() });
+				const forumSpace = space({
+					key: 'any',
+					title: 'Forum',
+					'title:lang': { es: 'Foro' },
+					collections: [postRecord, 'com.example.reply'],
+				});
+
+				const built = build({
+					documents: [
+						document({
+							id: 'com.example.post',
+							defs: { main: postRecord },
+						}),
+						document({
+							id: 'com.example.forum',
+							defs: { main: forumSpace },
+						}),
+						document({
+							id: 'com.example.scope',
+							defs: {
+								main: permissionSet({
+									permissions: [
+										spacePermission({
+											spaceType: forumSpace,
+											collection: [postRecord],
+											action: ['read', 'create'],
+										}),
+									],
+								}),
+							},
+						}),
+					],
+				});
+
+				expect(built['com.example.forum']!.defs.main).toEqual({
+					type: 'space',
+					key: 'any',
+					title: 'Forum',
+					'title:lang': { es: 'Foro' },
+					description: undefined,
+					collections: ['com.example.post', 'com.example.reply'],
+				});
+
+				expect(built['com.example.scope']!.defs.main).toMatchObject({
+					type: 'permission-set',
+					permissions: [
+						{
+							type: 'permission',
+							resource: 'space',
+							spaceType: 'com.example.forum',
+							collection: ['com.example.post'],
+							action: ['read', 'create'],
+						},
+					],
+				});
 			});
 		});
 	});

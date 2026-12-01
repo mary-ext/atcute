@@ -39,6 +39,7 @@ export const lexStringFormat: v.GenericSchema<unknown, t.LexStringFormat> = v.pi
 	'language',
 	'tid',
 	'record-key',
+	'space-ref',
 ]);
 
 export const lexString: v.GenericSchema<unknown, t.LexString> = v.looseObject({
@@ -255,12 +256,30 @@ export const lexPermissionSet: v.GenericSchema<unknown, t.LexPermissionSet> = v.
 	permissions: v.array(lexPermission),
 });
 
+export const lexSpace: v.GenericSchema<unknown, t.LexSpace> = v.looseObject({
+	type: v.literal('space'),
+	description: v.optional(v.string()),
+	key: v.union([
+		v.literal('tid'),
+		v.literal('nsid'),
+		v.literal('any'),
+		v.custom<`literal:${string}`>(
+			(input) => typeof input === 'string' && input.startsWith('literal:'),
+			`invalid literal key`,
+		),
+	]),
+	title: v.optional(v.string()),
+	'title:lang': v.optional(lexLang),
+	collections: v.array(nsid),
+});
+
 export const lexPrimary: v.GenericSchema<unknown, t.LexPrimary> = v.union([
 	lexRecord,
 	lexXrpcQuery,
 	lexXrpcProcedure,
 	lexXrpcSubscription,
 	lexPermissionSet,
+	lexSpace,
 ]);
 // #endregion
 

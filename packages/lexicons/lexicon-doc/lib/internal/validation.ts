@@ -9,6 +9,7 @@ import {
 	isNsid,
 	isRecordKey,
 	isResourceUri,
+	isSpaceRef,
 	isTid,
 } from '@atcute/lexicons/syntax';
 
@@ -62,6 +63,9 @@ export const validateStringFormat = (value: string, format: t.LexStringFormat): 
 		}
 		case 'record-key': {
 			return isRecordKey(value);
+		}
+		case 'space-ref': {
+			return isSpaceRef(value);
 		}
 	}
 };

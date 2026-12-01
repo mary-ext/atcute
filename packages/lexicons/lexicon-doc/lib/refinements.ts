@@ -1,4 +1,4 @@
-import { isLanguageCode, isNsid } from '@atcute/lexicons/syntax';
+import { isDid, isLanguageCode, isNsid, isRecordKey } from '@atcute/lexicons/syntax';
 import { getUtf8Length, isUtf8LengthInRange } from '@atcute/uint8array';
 import { getGraphemeLength, isGraphemeLengthInRange } from '@atcute/util-text';
 
@@ -631,6 +631,8 @@ export const refineLexXrpcParameters = (spec: t.LexXrpcParameters, deep: boolean
 };
 
 const REPO_ACTIONS = new Set(['create', 'update', 'delete']);
+const SPACE_ACTIONS = new Set(['read_self', 'read', 'create', 'update', 'delete']);
+const SPACE_MANAGE_ACTIONS = new Set(['create', 'update', 'delete']);
 
 /**
  * validates constraints in lexicon permission definitions.
@@ -776,6 +778,152 @@ export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
 					message: `aud must be a wildcard`,
 					path: ['aud'],
 				});
+			}
+
+			break;
+		}
+		case 'space': {
+			const { spaceType, authority, skey, collection, action, manage }: Record<string, unknown> = spec;
+
+			// validate spaceType
+			if (typeof spaceType !== 'string') {
+				issues.push({
+					message: `spaceType must be a string`,
+					path: ['spaceType'],
+				});
+			} else if (spaceType === '*') {
+				issues.push({
+					message: `spaceType can't be a wildcard`,
+					path: ['spaceType'],
+				});
+			} else if (!isNsid(spaceType)) {
+				issues.push({
+					message: `invalid spaceType nsid`,
+					path: ['spaceType'],
+				});
+			}
+
+			// validate authority
+			if (authority !== undefined) {
+				if (typeof authority !== 'string') {
+					issues.push({
+						message: `authority must be a string`,
+						path: ['authority'],
+					});
+				} else if (authority !== 'self' && authority !== '*' && !isDid(authority)) {
+					issues.push({
+						message: `invalid authority`,
+						path: ['authority'],
+					});
+				}
+			}
+
+			// validate skey
+			if (skey !== undefined) {
+				if (typeof skey !== 'string') {
+					issues.push({
+						message: `skey must be a string`,
+						path: ['skey'],
+					});
+				} else if (skey !== '*' && !isRecordKey(skey)) {
+					issues.push({
+						message: `invalid skey`,
+						path: ['skey'],
+					});
+				}
+			}
+
+			// validate collection
+			if (collection !== undefined) {
+				if (!Array.isArray(collection)) {
+					issues.push({
+						message: `collection must be an array`,
+						path: ['collection'],
+					});
+				} else if (collection.length === 0) {
+					issues.push({
+						message: `collection can't be empty`,
+						path: ['collection'],
+					});
+				} else {
+					for (let idx = 0, len = collection.length; idx < len; idx++) {
+						const entry = collection[idx];
+
+						if (typeof entry !== 'string') {
+							issues.push({
+								message: `collection entries must be strings`,
+								path: ['collection', idx],
+							});
+						} else if (entry !== '*' && !isNsid(entry)) {
+							issues.push({
+								message: `invalid collection nsid`,
+								path: ['collection', idx],
+							});
+						}
+					}
+				}
+			}
+
+			// validate action
+			if (action !== undefined) {
+				if (!Array.isArray(action)) {
+					issues.push({
+						message: `action must be an array`,
+						path: ['action'],
+					});
+				} else if (action.length === 0) {
+					issues.push({
+						message: `action can't be empty`,
+						path: ['action'],
+					});
+				} else {
+					for (let idx = 0, len = action.length; idx < len; idx++) {
+						const entry = action[idx];
+
+						if (typeof entry !== 'string') {
+							issues.push({
+								message: `action entries must be strings`,
+								path: ['action', idx],
+							});
+						} else if (!SPACE_ACTIONS.has(entry)) {
+							issues.push({
+								message: `invalid action`,
+								path: ['action', idx],
+							});
+						}
+					}
+				}
+			}
+
+			// validate manage
+			if (manage !== undefined) {
+				if (!Array.isArray(manage)) {
+					issues.push({
+						message: `manage must be an array`,
+						path: ['manage'],
+					});
+				} else if (manage.length === 0) {
+					issues.push({
+						message: `manage can't be empty`,
+						path: ['manage'],
+					});
+				} else {
+					for (let idx = 0, len = manage.length; idx < len; idx++) {
+						const entry = manage[idx];
+
+						if (typeof entry !== 'string') {
+							issues.push({
+								message: `manage entries must be strings`,
+								path: ['manage', idx],
+							});
+						} else if (!SPACE_MANAGE_ACTIONS.has(entry)) {
+							issues.push({
+								message: `invalid manage action`,
+								path: ['manage', idx],
+							});
+						}
+					}
+				}
 			}
 
 			break;
@@ -998,6 +1146,54 @@ export const refineLexPermissionSet = (spec: t.LexPermissionSet, deep: boolean =
 	return issues;
 };
 
+/**
+ * validates constraints in lexicon space definitions.
+ *
+ * @param spec space type definition to validate
+ * @returns validation issues found
+ */
+export const refineLexSpace = (spec: t.LexSpace): RefineIssue[] => {
+	const { key, title, 'title:lang': titleLang, collections } = spec;
+	const issues: RefineIssue[] = [];
+
+	if (!validateRecordKey(key)) {
+		issues.push({
+			message: `invalid space key`,
+			path: ['key'],
+		});
+	}
+
+	if (title !== undefined && !isUtf8LengthInRange(title, 1, 64)) {
+		const len = getUtf8Length(title);
+		issues.push({
+			message: `title length ${len}, must be 1 <= len <= 64`,
+			path: ['title'],
+		});
+	}
+
+	if (titleLang !== undefined) {
+		for (const { message, path } of refineLexLang(titleLang)) {
+			issues.push({
+				message,
+				path: ['title:lang', ...path],
+			});
+		}
+	}
+
+	for (let idx = 0, len = collections.length; idx < len; idx++) {
+		const collection = collections[idx]!;
+
+		if (!isNsid(collection)) {
+			issues.push({
+				message: `invalid collection nsid`,
+				path: ['collections', idx],
+			});
+		}
+	}
+
+	return issues;
+};
+
 // #region Document
 const refineUserType = (spec: t.LexUserType, deep: boolean = false): RefineIssue[] => {
 	switch (spec.type) {
@@ -1016,6 +1212,9 @@ const refineUserType = (spec: t.LexUserType, deep: boolean = false): RefineIssue
 		}
 		case 'permission-set': {
 			return refineLexPermissionSet(spec, deep);
+		}
+		case 'space': {
+			return refineLexSpace(spec);
 		}
 
 		// Concrete
@@ -1086,7 +1285,8 @@ export const refineLexiconDoc = (spec: t.LexiconDoc, deep: boolean = false): Ref
 				def.type === 'procedure' ||
 				def.type === 'query' ||
 				def.type === 'subscription' ||
-				def.type === 'permission-set')
+				def.type === 'permission-set' ||
+				def.type === 'space')
 		) {
 			issues.push({
 				message: `${def.type} must be the main definition`,

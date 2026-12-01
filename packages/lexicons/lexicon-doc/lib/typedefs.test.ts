@@ -1,7 +1,8 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { lexBlob, lexBytes, lexInteger, lexString, lexiconDoc } from './typedefs.ts';
+import { refineLexPermission, refineLexSpace, refineLexiconDoc } from './refinements.ts';
+import { lexBlob, lexBytes, lexInteger, lexSpace, lexString, lexiconDoc } from './typedefs.ts';
 
 describe('signed integer bounds', () => {
 	it('accepts negative value bounds on lexInteger', () => {
@@ -25,5 +26,93 @@ describe('unsigned length/size bounds', () => {
 
 	it('rejects negative document revision', () => {
 		expect(v.is(lexiconDoc, { lexicon: 1, id: 'com.example.foo', revision: -1, defs: {} })).toBe(false);
+	});
+});
+
+describe('spaces definitions', () => {
+	it('accepts space-ref string format', () => {
+		expect(v.is(lexString, { type: 'string', format: 'space-ref' })).toBe(true);
+	});
+
+	it('validates lexSpace definitions', () => {
+		const validSpace = {
+			type: 'space',
+			key: 'any',
+			title: 'AtmoBoards Forum',
+			description: 'a discussion forum',
+			'title:lang': { es: 'Foro AtmoBoards' },
+			collections: ['com.atmoboards.thread', 'com.atmoboards.reply'],
+		} as const;
+
+		expect(v.is(lexSpace, validSpace)).toBe(true);
+		expect(v.is(lexSpace, { type: 'space', key: 'tid', collections: [] })).toBe(true);
+		expect(v.is(lexSpace, { type: 'space', key: 'literal:self', collections: [] })).toBe(true);
+
+		// key and collections are required
+		expect(v.is(lexSpace, { type: 'space', collections: [] })).toBe(false);
+		expect(v.is(lexSpace, { type: 'space', key: 'any' })).toBe(false);
+	});
+
+	it('refines space definitions and main-only placement', () => {
+		expect(
+			refineLexSpace({
+				type: 'space',
+				key: 'any',
+				title: 'Forum',
+				'title:lang': { en: 'Forum' },
+				collections: ['com.example.post'],
+			}),
+		).toEqual([]);
+
+		expect(
+			refineLexSpace({
+				type: 'space',
+				key: 'literal:..',
+				title: '',
+				collections: [],
+			}),
+		).toHaveLength(2);
+
+		expect(
+			refineLexiconDoc({
+				lexicon: 1,
+				id: 'com.example.forum',
+				defs: {
+					other: {
+						type: 'space',
+						key: 'any',
+						collections: [],
+					},
+				},
+			}),
+		).toEqual([{ message: 'space must be the main definition', path: ['other'] }]);
+	});
+
+	it('refines space permissions', () => {
+		expect(
+			refineLexPermission({
+				type: 'permission',
+				resource: 'space',
+				spaceType: 'com.example.group',
+				authority: 'self',
+				skey: '*',
+				collection: ['com.example.post', '*'],
+				action: ['read', 'create'],
+				manage: ['update'],
+			}),
+		).toEqual([]);
+
+		expect(
+			refineLexPermission({
+				type: 'permission',
+				resource: 'space',
+				spaceType: '*',
+				authority: 'not-a-did',
+				skey: '..',
+				collection: [],
+				action: ['invalid'],
+				manage: ['read'],
+			}),
+		).toHaveLength(6);
 	});
 });

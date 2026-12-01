@@ -45,6 +45,7 @@ export const lexStringFormat = v.picklist([
 	'language',
 	'tid',
 	'record-key',
+	'space-ref',
 ]);
 
 export const lexString = v.object({
@@ -235,12 +236,27 @@ export const lexPermissionSet = v.object({
 	permissions: v.array(lexPermission),
 });
 
+export const lexSpace = v.object({
+	type: v.literal('space'),
+	description: v.optional(v.string()),
+	key: v.union([
+		v.literal('tid'),
+		v.literal('nsid'),
+		v.literal('any'),
+		v.pipe(v.string(), v.regex(/^literal:/)),
+	]),
+	title: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+	'title:lang': v.optional(lexLang),
+	collections: v.array(v.pipe(v.string(), v.regex(NSID_RE))),
+});
+
 export const lexPrimary = v.union([
 	lexRecord,
 	lexXrpcQuery,
 	lexXrpcProcedure,
 	lexXrpcSubscription,
 	lexPermissionSet,
+	lexSpace,
 ]);
 // #endregion
 

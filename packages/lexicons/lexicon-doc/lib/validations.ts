@@ -274,6 +274,9 @@ const buildLexFormattedString = (format: t.LexStringFormat): v.BaseSchema<string
 		case 'record-key': {
 			return v.recordKeyString();
 		}
+		case 'space-ref': {
+			return v.spaceRefString();
+		}
 		case 'tid': {
 			return v.tidString();
 		}

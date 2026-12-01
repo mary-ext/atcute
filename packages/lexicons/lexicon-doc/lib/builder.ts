@@ -1,4 +1,4 @@
-import type { Nsid } from '@atcute/lexicons/syntax';
+import type { Did, Nsid, RecordKey } from '@atcute/lexicons/syntax';
 import { getUtf8Length, isUtf8LengthInRange } from '@atcute/uint8array';
 import { getGraphemeLength, isGraphemeLengthInRange } from '@atcute/util-text';
 
@@ -1174,7 +1174,49 @@ export const rpcPermission = (def: Omit<LexRpcPermissionBuilder, 'type'>): LexRp
 	return { ...def, type: 'rpc-permission' };
 };
 
-export type LexPermissionBuilder = LexRepoPermissionBuilder | LexRpcPermissionBuilder;
+/** builder definition for space permissions */
+export interface LexSpacePermissionBuilder {
+	type: 'space-permission';
+	/** space type NSID or space builder reference */
+	spaceType: Nsid | LexSpaceBuilder;
+	/** authority filter ('self', '*', or a specific DID) */
+	authority?: 'self' | '*' | Did;
+	/** space key filter (a record key or '*') */
+	skey?: RecordKey;
+	/** allowed record collections */
+	collection?: (Nsid | '*' | LexRecordBuilder)[];
+	/** allowed record actions */
+	action?: ('read_self' | 'read' | 'create' | 'update' | 'delete')[];
+	/** allowed space management operations */
+	manage?: ('create' | 'update' | 'delete')[];
+}
+
+/**
+ * builds a space permission definition
+ *
+ * @param def permission definition parameters
+ * @returns space permission builder definition
+ */
+export const spacePermission = (def: Omit<LexSpacePermissionBuilder, 'type'>): LexSpacePermissionBuilder => {
+	if (def.collection !== undefined && def.collection.length === 0) {
+		throw new Error(`space-permission/collection: value can't be empty`);
+	}
+
+	if (def.action !== undefined && def.action.length === 0) {
+		throw new Error(`space-permission/action: value can't be empty`);
+	}
+
+	if (def.manage !== undefined && def.manage.length === 0) {
+		throw new Error(`space-permission/manage: value can't be empty`);
+	}
+
+	return { ...def, type: 'space-permission' };
+};
+
+export type LexPermissionBuilder =
+	| LexRepoPermissionBuilder
+	| LexRpcPermissionBuilder
+	| LexSpacePermissionBuilder;
 
 const buildPermissionSchema = (ctx: BuildContext, def: LexPermissionBuilder): t.LexPermission => {
 	switch (def.type) {
@@ -1230,6 +1272,45 @@ const buildPermissionSchema = (ctx: BuildContext, def: LexPermissionBuilder): t.
 				aud: aud,
 				lxm: builtLxm,
 				resource: 'rpc',
+				type: 'permission',
+			};
+		}
+		case 'space-permission': {
+			const { spaceType, authority, skey, collection, action, manage } = def;
+
+			let builtSpaceType: string;
+			if (typeof spaceType === 'string') {
+				builtSpaceType = spaceType;
+			} else {
+				const defPath = ctx.toplevelDefs.get(spaceType);
+				if (defPath === undefined) {
+					throw new Error(`${ctx.dotPath}/spaceType: must be defined as a top-level definition`);
+				}
+
+				builtSpaceType = formatLexiconRef(defPath);
+			}
+
+			const builtCollection = collection?.map((item, index) => {
+				if (typeof item === 'string') {
+					return item;
+				}
+
+				const defPath = ctx.toplevelDefs.get(item);
+				if (defPath === undefined) {
+					throw new Error(`${ctx.dotPath}/collection/${index}: must be defined as a top-level definition`);
+				}
+
+				return formatLexiconRef(defPath);
+			});
+
+			return {
+				action: action,
+				authority: authority,
+				collection: builtCollection,
+				manage: manage,
+				resource: 'space',
+				skey: skey,
+				spaceType: builtSpaceType,
 				type: 'permission',
 			};
 		}
@@ -1454,13 +1535,66 @@ const buildPermissionSetSchema = (ctx: BuildContext, def: LexPermissionSetBuilde
 	};
 };
 
+/** builder definition for a permissioned space type */
+export interface LexSpaceBuilder extends Annotations {
+	type: 'space';
+	/** space key type */
+	key: 'tid' | 'nsid' | 'any' | `literal:${string}`;
+	/** short title shown on OAuth consent screens */
+	title?: string;
+	/** localized titles */
+	'title:lang'?: t.LexLang;
+	/** recommended record collections for this space type */
+	collections: (Nsid | LexRecordBuilder)[];
+}
+
+/**
+ * builds a space definition
+ *
+ * @param def space definition parameters
+ * @returns space builder definition
+ */
+export const space = (def: Omit<LexSpaceBuilder, 'type'>): LexSpaceBuilder => {
+	if (def.title !== undefined && !isUtf8LengthInRange(def.title, 1, 64)) {
+		const len = getUtf8Length(def.title);
+		throw new Error(`space/title: length ${len}, must be 1 <= len <= 64`);
+	}
+
+	return { ...def, type: 'space' };
+};
+
+const buildSpaceSchema = (ctx: BuildContext, def: LexSpaceBuilder): t.LexSpace => {
+	const builtCollections = def.collections.map((item, index): Nsid => {
+		if (typeof item === 'string') {
+			return item;
+		}
+
+		const defPath = ctx.toplevelDefs.get(item);
+		if (defPath === undefined) {
+			throw new Error(`${ctx.dotPath}/collections/${index}: must be defined as a top-level definition`);
+		}
+
+		return defPath.nsid;
+	});
+
+	return {
+		collections: builtCollections,
+		description: def.description,
+		key: def.key,
+		'title:lang': def['title:lang'],
+		title: def.title,
+		type: 'space',
+	};
+};
+
 // #region Document
 type MainType =
 	| LexRecordBuilder
 	| LexXrpcQueryBuilder
 	| LexXrpcProcedureBuilder
 	| LexXrpcSubscriptionBuilder
-	| LexPermissionSetBuilder;
+	| LexPermissionSetBuilder
+	| LexSpaceBuilder;
 
 type DefType = LexConcreteBuilder | LexTokenBuilder | LexUnknownBuilder | LexContainerBuilder;
 
@@ -1498,7 +1632,8 @@ export const document = (doc: LexDocumentBuilder): LexDocumentBuilder => {
 				def.type === 'query' ||
 				def.type === 'procedure' ||
 				def.type === 'subscription' ||
-				def.type === 'permission-set')
+				def.type === 'permission-set' ||
+				def.type === 'space')
 		) {
 			throw new Error(`${doc.id}#${defId}: ${def.type} must be the main definition`);
 		}
@@ -1536,6 +1671,9 @@ const buildDefSchema = (ctx: BuildContext, def: MainType | DefType): t.LexUserTy
 		}
 		case 'permission-set': {
 			return buildPermissionSetSchema(ctx, def);
+		}
+		case 'space': {
+			return buildSpaceSchema(ctx, def);
 		}
 
 		// Concrete

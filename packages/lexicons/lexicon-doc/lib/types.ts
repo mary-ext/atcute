@@ -39,7 +39,8 @@ export type LexStringFormat =
 	| 'cid'
 	| 'language'
 	| 'tid'
-	| 'record-key';
+	| 'record-key'
+	| 'space-ref';
 
 /** definition for a string field */
 export interface LexString {
@@ -299,8 +300,28 @@ export interface LexPermissionSet {
 	permissions: LexPermission[];
 }
 
+/** definition for a permissioned space type */
+export interface LexSpace {
+	type: 'space';
+	description?: string;
+	/** specifies the space key type (tid, nsid, any, or literal:<value>) */
+	key: 'tid' | 'nsid' | 'any' | `literal:${string}`;
+	/** short title for the space type shown on OAuth consent screens */
+	title?: string;
+	/** localized titles in different languages */
+	'title:lang'?: LexLang;
+	/** recommended record collection NSIDs for this space type */
+	collections: Nsid[];
+}
+
 /** primary type definitions */
-export type LexPrimary = LexRecord | LexXrpcQuery | LexXrpcProcedure | LexXrpcSubscription | LexPermissionSet;
+export type LexPrimary =
+	| LexRecord
+	| LexXrpcQuery
+	| LexXrpcProcedure
+	| LexXrpcSubscription
+	| LexPermissionSet
+	| LexSpace;
 // #endregion
 
 // #region Document
