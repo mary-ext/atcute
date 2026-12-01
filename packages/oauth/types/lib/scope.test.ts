@@ -131,4 +131,29 @@ describe('scope builders', () => {
 			);
 		});
 	});
+
+	describe('space', () => {
+		it('builds with spaceType only', () => {
+			expect(scope.space({ spaceType: 'com.example.group' })).toBe('space?spaceType=com.example.group');
+		});
+
+		it('builds with wildcard spaceType and authority', () => {
+			expect(scope.space({ spaceType: '*', authority: '*' })).toBe('space?spaceType=*&authority=*');
+		});
+
+		it('builds with all options', () => {
+			expect(
+				scope.space({
+					spaceType: 'com.example.group',
+					authority: 'did:plc:abc123',
+					skey: 'default',
+					collection: ['com.example.post', 'com.example.reply'],
+					action: ['read_self', 'create'],
+					manage: ['update', 'delete'],
+				}),
+			).toBe(
+				'space?spaceType=com.example.group&authority=did:plc:abc123&skey=default&collection=com.example.post&collection=com.example.reply&action=read_self&action=create&manage=update&manage=delete',
+			);
+		});
+	});
 });

@@ -1,7 +1,13 @@
-import type { AtprotoAudience, Nsid } from '@atcute/lexicons/syntax';
+import type { AtprotoAudience, Did, Nsid, RecordKey } from '@atcute/lexicons/syntax';
 
 /** repo record actions */
 export type RepoAction = 'create' | 'update' | 'delete';
+
+/** space record actions */
+export type SpaceAction = 'read_self' | 'read' | 'create' | 'update' | 'delete';
+
+/** space management operations */
+export type SpaceManageAction = 'create' | 'update' | 'delete';
 
 /** account attributes */
 export type AccountAttr = 'email' | 'repo' | 'status';
@@ -20,6 +26,12 @@ export type LxmParam = Nsid | '*';
 
 /** audience parameter - atproto audience or wildcard */
 export type AudParam = AtprotoAudience | '*';
+
+/** space type parameter - NSID or wildcard */
+export type SpaceTypeParam = Nsid | '*';
+
+/** space authority parameter - DID, 'self', or wildcard */
+export type SpaceAuthorityParam = Did | 'self' | '*';
 
 export interface RepoOptions {
 	/** collection NSID(s) or '*' for all */
@@ -166,6 +178,68 @@ export const include = (options: IncludeOptions): string => {
 	}
 
 	return formatScope('include', params);
+};
+
+export interface SpaceOptions {
+	/** space type NSID or '*' for all space types */
+	spaceType: SpaceTypeParam;
+	/**
+	 * space authority DID, 'self', or '*' for any authority
+	 *
+	 * @default 'self'
+	 */
+	authority?: SpaceAuthorityParam;
+	/**
+	 * space key or '*'
+	 *
+	 * @default '*'
+	 */
+	skey?: RecordKey;
+	/** record collection NSID(s) or '*' */
+	collection?: CollectionParam[];
+	/**
+	 * allowed record actions
+	 *
+	 * @default ['read', 'create', 'update', 'delete']
+	 */
+	action?: SpaceAction[];
+	/** allowed space management operations */
+	manage?: SpaceManageAction[];
+}
+
+/**
+ * builds a space permission scope
+ *
+ * @param options space permission options
+ * @returns scope string like `space?spaceType=com.example.group&action=read`
+ */
+export const space = (options: SpaceOptions): string => {
+	const { spaceType, authority, skey, collection = [], action = [], manage = [] } = options;
+
+	const params = new URLSearchParams();
+	params.set('spaceType', spaceType);
+
+	if (authority !== undefined) {
+		params.set('authority', authority);
+	}
+
+	if (skey !== undefined) {
+		params.set('skey', skey);
+	}
+
+	for (const c of collection) {
+		params.append('collection', c);
+	}
+
+	for (const a of action) {
+		params.append('action', a);
+	}
+
+	for (const m of manage) {
+		params.append('manage', m);
+	}
+
+	return formatScope('space', params);
 };
 
 // characters that should remain unencoded in scope strings
