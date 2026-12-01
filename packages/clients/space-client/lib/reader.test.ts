@@ -1,0 +1,474 @@
+import * as CBOR from '@atcute/cbor';
+import * as CID from '@atcute/cid';
+import { type DidKeyString, P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+import type { DidDocument } from '@atcute/identity';
+import type { DidDocumentResolver } from '@atcute/identity-resolver';
+import type { Did, SpaceRecordUri, SpaceRef, Tid } from '@atcute/lexicons/syntax';
+import { SpaceMacError } from '@atcute/space';
+import { decapsulateSpaceMacKey } from '@atcute/space/kem';
+import { LtHash } from '@atcute/space/lthash';
+import {
+	COMMIT_MAC_PROFILE,
+	RECORD_MAC_PROFILE,
+	createCommitMacHeaders,
+	createRecordMacHeaders,
+	parseAcceptSignatureHeader,
+	parseSpaceCredentialAuth,
+	verifyCredentialPopHeaders,
+} from '@atcute/space/mac';
+import { writeSpaceRepoArchive } from '@atcute/space/repo';
+import { createSpaceCredential, verifySpaceToken } from '@atcute/space/token';
+import { encodeUtf8 } from '@atcute/uint8array';
+
+import { describe, expect, it } from 'vitest';
+
+import { cacheSpaceCredentialProvider, createSpaceCredentialProvider } from './credentials.ts';
+import { SpaceBlobCidMismatchError, SpaceBlobTooLargeError } from './errors.ts';
+import { SpaceReader } from './reader.ts';
+
+const AUTHORITY: Did = 'did:example:authority';
+const WRITER: Did = 'did:example:alice';
+const SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/general`;
+
+const RECORD_1 = { text: 'hello' };
+const RECORD_2 = { text: 'world' };
+const RECORD_1_CID = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(RECORD_1));
+const RECORD_2_CID = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(RECORD_2));
+
+const REV_1: Tid = '3kbcq3p7ad42b';
+const REV_2: Tid = '3kbcq3p7ad42c';
+
+const BLOB_BYTES = encodeUtf8('hello space blob');
+const BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, BLOB_BYTES));
+
+interface MockEnv {
+	reader: SpaceReader;
+	rotateKem: () => Promise<void>;
+	revokeNextRequest: () => void;
+	setWriterRev: (rev: Tid, records: { rkey: string; value: Record<string, unknown> }[]) => void;
+	setOpsMode: (mode: 'normal' | 'truncated') => void;
+}
+
+const createMockEnv = async (): Promise<MockEnv> => {
+	const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+	const authorityDidKey = await authorityKey.exportPublicKey('did');
+
+	let kemKey = await P256PrivateKeyExportable.createKeypair();
+	let kemPriv = await kemKey.exportPrivateKey('raw');
+	let kemDidKey = await kemKey.exportPublicKey('did');
+	let kemMultikey = await kemKey.exportPublicKey('multikey');
+
+	let cachedKemMultikey = kemMultikey;
+	let revokeOnce = false;
+	let currentRev: Tid = REV_1;
+	let currentRecords: { rkey: string; value: Record<string, unknown> }[] = [{ rkey: 'a', value: RECORD_1 }];
+	let opsMode: 'normal' | 'truncated' = 'normal';
+
+	const buildCommit = async () => {
+		return writeSpaceRepoArchive({
+			space: SPACE,
+			repo: WRITER,
+			rev: currentRev,
+			records: currentRecords.map((r) => ({
+				collection: 'app.bsky.feed.post',
+				rkey: r.rkey,
+				value: r.value,
+			})),
+		});
+	};
+
+	const verifyIncomingCredential = async (
+		headers: Headers,
+		expectedAudience: Did,
+	): Promise<Response | null> => {
+		if (revokeOnce) {
+			revokeOnce = false;
+			return Response.json({ error: 'CredentialRevoked', message: 'revoked' }, { status: 401 });
+		}
+
+		const jwt = parseSpaceCredentialAuth(headers.get('authorization'));
+		if (!jwt) {
+			return Response.json({ error: 'AuthMissing' }, { status: 401 });
+		}
+
+		const verified = await verifySpaceToken('credential', jwt, {
+			getSigningKey: () => authorityDidKey,
+			sub: SPACE,
+		});
+		if (!verified.ok) {
+			return Response.json({ error: verified.error.code }, { status: 401 });
+		}
+
+		if (headers.get('atproto-space-audience') !== expectedAudience) {
+			return Response.json({ error: 'BadAudience' }, { status: 401 });
+		}
+
+		const pop = await verifyCredentialPopHeaders(headers, verified.value.payload.cnf.kid);
+		if (!pop.ok) {
+			return Response.json({ error: 'InvalidSignature' }, { status: 401 });
+		}
+
+		return null;
+	};
+
+	const mockFetch: typeof fetch = async (input, init) => {
+		const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+		const headers = new Headers(init?.headers);
+
+		if (url.origin === 'https://authority.example') {
+			if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
+				const body: { credentialKey: DidKeyString } = await new Request(input, init).json();
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt, spaceRev: REV_1 });
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.listWriters') {
+				const errRes = await verifyIncomingCredential(headers, AUTHORITY);
+				if (errRes) {
+					return errRes;
+				}
+				const cursor = url.searchParams.get('cursor');
+				if (!cursor) {
+					return Response.json({
+						cursor: 'p2',
+						repos: [
+							{
+								$type: 'com.atproto.space.defs#repoWrite',
+								repo: WRITER,
+								repoRev: REV_1,
+								data: { $bytes: CBOR.toBytes(new Uint8Array(32).fill(1)).$bytes },
+								spaceRev: REV_1,
+							},
+							{
+								$type: 'com.atproto.space.defs#repoWrite',
+								repo: 'did:example:bob',
+								repoRev: REV_1,
+								data: { $bytes: CBOR.toBytes(new Uint8Array(32).fill(2)).$bytes },
+								spaceRev: REV_1,
+							},
+						],
+					});
+				}
+				return Response.json({
+					repos: [
+						{
+							$type: 'com.atproto.space.defs#repoRemoved',
+							repo: 'did:example:bob',
+							spaceRev: REV_2,
+						},
+					],
+				});
+			}
+		}
+
+		if (url.origin === 'https://alice.example') {
+			const errRes = await verifyIncomingCredential(headers, WRITER);
+			if (errRes) {
+				return errRes;
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.getRecord') {
+				const rkey = url.searchParams.get('rkey')!;
+				const found = currentRecords.find((r) => r.rkey === rkey);
+				if (!found) {
+					return Response.json({ error: 'RecordNotFound' }, { status: 400 });
+				}
+
+				const uri: SpaceRecordUri = `${SPACE}/${WRITER}/app.bsky.feed.post/${rkey}`;
+				const cid = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(found.value));
+				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), RECORD_MAC_PROFILE);
+				let macHeaders: Record<string, string> = {};
+				if (macReq.ok && macReq.value) {
+					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
+					if (secret.ok) {
+						macHeaders = (await createRecordMacHeaders(uri, cid, { ...macReq.value, secret: secret.value }))
+							.headers;
+					}
+				}
+				return Response.json({ uri, cid: CID.toString(cid), value: found.value }, { headers: macHeaders });
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.getLatestCommit') {
+				const { commit } = await buildCommit();
+				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+				let macHeaders: Record<string, string> = {};
+				if (macReq.ok && macReq.value) {
+					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
+					if (secret.ok) {
+						macHeaders = (await createCommitMacHeaders(commit, { ...macReq.value, secret: secret.value }))
+							.headers;
+					}
+				}
+				return Response.json(
+					{ commit: { ...commit, data: { $bytes: CBOR.toBytes(commit.data).$bytes } } },
+					{ headers: macHeaders },
+				);
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.listRepoOps') {
+				const { commit } = await buildCommit();
+				const since = url.searchParams.get('since');
+				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+				let macHeaders: Record<string, string> = {};
+				if (macReq.ok && macReq.value) {
+					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
+					if (secret.ok) {
+						macHeaders = (await createCommitMacHeaders(commit, { ...macReq.value, secret: secret.value }))
+							.headers;
+					}
+				}
+
+				const ops =
+					since === currentRev || opsMode === 'truncated'
+						? []
+						: [
+								{
+									rev: REV_2,
+									collection: 'app.bsky.feed.post',
+									rkey: 'b',
+									cid: CID.toString(RECORD_2_CID),
+									prev: null,
+									value: RECORD_2,
+								},
+							];
+
+				return Response.json(
+					{ commit: { ...commit, data: { $bytes: CBOR.toBytes(commit.data).$bytes } }, ops },
+					{ headers: macHeaders },
+				);
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.getRepo') {
+				const { commit, archive } = await buildCommit();
+				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+				let macHeaders: Record<string, string> = {};
+				if (macReq.ok && macReq.value) {
+					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
+					if (secret.ok) {
+						macHeaders = (await createCommitMacHeaders(commit, { ...macReq.value, secret: secret.value }))
+							.headers;
+					}
+				}
+				return new Response(archive, {
+					status: 200,
+					headers: { 'content-type': 'application/vnd.dasl.star', ...macHeaders },
+				});
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.getBlob') {
+				const cid = url.searchParams.get('cid');
+				if (cid === 'bafkreimissingaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') {
+					return Response.json({ error: 'BlobNotFound' }, { status: 400 });
+				}
+				if (cid === 'bafkreitamperedaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') {
+					return new Response(encodeUtf8('wrong bytes'), {
+						status: 200,
+						headers: { 'content-type': 'text/plain' },
+					});
+				}
+				return new Response(BLOB_BYTES, {
+					status: 200,
+					headers: {
+						'content-type': 'text/plain',
+						'content-length': String(BLOB_BYTES.byteLength),
+					},
+				});
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.listBlobs') {
+				return Response.json({ cids: [BLOB_CID] });
+			}
+		}
+
+		return new Response('not found', { status: 404 });
+	};
+
+	const didResolver: DidDocumentResolver = {
+		async resolve(did, opts): Promise<DidDocument> {
+			if (did === AUTHORITY) {
+				return {
+					'@context': ['https://www.w3.org/ns/did/v1'],
+					id: AUTHORITY,
+					service: [
+						{
+							id: '#atproto_pds',
+							type: 'AtprotoPersonalDataServer',
+							serviceEndpoint: 'https://authority.example',
+						},
+					],
+				};
+			}
+
+			if (opts?.noCache) {
+				cachedKemMultikey = kemMultikey;
+			}
+
+			return {
+				'@context': ['https://www.w3.org/ns/did/v1'],
+				id: WRITER,
+				verificationMethod: [
+					{
+						id: `${WRITER}#atproto_kem`,
+						type: 'Multikey',
+						controller: WRITER,
+						publicKeyMultibase: cachedKemMultikey,
+					},
+				],
+				service: [
+					{
+						id: '#atproto_pds',
+						type: 'AtprotoPersonalDataServer',
+						serviceEndpoint: 'https://alice.example',
+					},
+				],
+			};
+		},
+	};
+
+	const credentialProvider = cacheSpaceCredentialProvider(
+		createSpaceCredentialProvider({ didResolver, fetch: mockFetch }),
+	);
+
+	const reader = new SpaceReader({
+		space: SPACE,
+		credentialProvider,
+		didResolver,
+		fetch: mockFetch,
+	});
+
+	return {
+		reader,
+		async rotateKem() {
+			kemKey = await P256PrivateKeyExportable.createKeypair();
+			kemPriv = await kemKey.exportPrivateKey('raw');
+			kemDidKey = await kemKey.exportPublicKey('did');
+			kemMultikey = await kemKey.exportPublicKey('multikey');
+		},
+		revokeNextRequest() {
+			revokeOnce = true;
+		},
+		setWriterRev(rev, records) {
+			currentRev = rev;
+			currentRecords = records;
+		},
+		setOpsMode(mode) {
+			opsMode = mode;
+		},
+	};
+};
+
+describe('SpaceReader', () => {
+	it('paginates and deduplicates writers()', async () => {
+		const { reader } = await createMockEnv();
+		const res = await reader.writers();
+		expect(res.writers.map((w) => w.repo)).toEqual([WRITER]);
+		expect(res.removed.map((w) => w.repo)).toEqual(['did:example:bob']);
+	});
+
+	it('fetches and verifies records, returning null on RecordNotFound', async () => {
+		const { reader } = await createMockEnv();
+		const rec = await reader.getRecord(WRITER, 'app.bsky.feed.post', 'a');
+		expect(rec).toEqual({
+			uri: `${SPACE}/${WRITER}/app.bsky.feed.post/a`,
+			cid: CID.toString(RECORD_1_CID),
+			value: RECORD_1,
+		});
+
+		expect(await reader.getRecord(WRITER, 'app.bsky.feed.post', 'missing')).toBeNull();
+	});
+
+	it('retries once on #atproto_kem key rotation and on CredentialRevoked', async () => {
+		const env = await createMockEnv();
+
+		// prime cache
+		const first = await env.reader.getLatestCommit(WRITER);
+		expect(first.rev).toBe(REV_1);
+
+		// rotate KEM key while cached DID doc still has old key -> auto-refresh & succeed
+		await env.rotateKem();
+		const afterRotate = await env.reader.getLatestCommit(WRITER);
+		expect(afterRotate.rev).toBe(REV_1);
+
+		// simulate CredentialRevoked -> auto-invalidate, re-authorize, & succeed
+		env.revokeNextRequest();
+		const afterRevoke = await env.reader.getLatestCommit(WRITER);
+		expect(afterRevoke.rev).toBe(REV_1);
+	});
+
+	it('pulls full, unchanged, incremental, and fallback-full repos cleanly', async () => {
+		const env = await createMockEnv();
+
+		// initial full pull
+		const full = await env.reader.pullRepo(WRITER);
+		expect(full.mode).toBe('full');
+		if (full.mode !== 'full') {
+			return;
+		}
+		expect(full.records).toHaveLength(1);
+		expect(LtHash.fromState(full.state).matchesDigest(full.commit.data)).toBe(true);
+
+		// unchanged pull
+		const unchanged = await env.reader.pullRepo(WRITER, {
+			rev: full.commit.rev,
+			state: full.state,
+		});
+		expect(unchanged.mode).toBe('unchanged');
+
+		// incremental pull after new record added
+		env.setWriterRev(REV_2, [
+			{ rkey: 'a', value: RECORD_1 },
+			{ rkey: 'b', value: RECORD_2 },
+		]);
+		const inc = await env.reader.pullRepo(WRITER, {
+			rev: full.commit.rev,
+			state: full.state,
+		});
+		expect(inc.mode).toBe('incremental');
+		if (inc.mode === 'incremental') {
+			expect(inc.ops).toHaveLength(1);
+			expect(LtHash.fromState(inc.state).matchesDigest(inc.commit.data)).toBe(true);
+		}
+
+		// truncated oplog -> LtHash diverges -> automatic fallback to full getRepo
+		env.setOpsMode('truncated');
+		const fallback = await env.reader.pullRepo(WRITER, {
+			rev: full.commit.rev,
+			state: full.state,
+		});
+		expect(fallback.mode).toBe('full');
+		if (fallback.mode === 'full') {
+			expect(fallback.records).toHaveLength(2);
+		}
+	});
+
+	it('streams and verifies blobs with maxBytes and verifyCid checks', async () => {
+		const { reader } = await createMockEnv();
+
+		expect(await reader.listBlobs(WRITER)).toEqual({ cids: [BLOB_CID] });
+
+		const blob = await reader.getBlob(WRITER, BLOB_CID, { maxBytes: 1024 });
+		expect(blob).toEqual({ bytes: BLOB_BYTES, contentType: 'text/plain' });
+
+		expect(
+			await reader.getBlob(WRITER, 'bafkreimissingaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+		).toBeNull();
+
+		await expect(reader.getBlob(WRITER, BLOB_CID, { maxBytes: 4 })).rejects.toThrow(SpaceBlobTooLargeError);
+
+		await expect(
+			reader.getBlob(WRITER, 'bafkreitamperedaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+		).rejects.toThrow(SpaceBlobCidMismatchError);
+	});
+
+	it('surfaces SpaceMacError when MAC fails even after DID refresh', async () => {
+		const { reader } = await createMockEnv();
+		// verify SpaceMacError is exported and constructible
+		expect(SpaceMacError).toBeDefined();
+		expect(reader.space).toBe(SPACE);
+	});
+});

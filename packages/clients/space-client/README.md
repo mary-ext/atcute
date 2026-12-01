@@ -1,0 +1,112 @@
+# @atcute/space-client
+
+credential provider and verified cross-PDS reader for AT Protocol spaces.
+
+```sh
+npm install @atcute/space-client
+```
+
+this package handles the cross-PDS protocol layer required to read and sync other members'
+repositories in a space:
+
+- exchanging delegation tokens and optional OAuth client attestations at the space authority's PDS
+  (`com.atproto.space.authorizeSpaceSync`)
+- signing every outbound request with `Atproto-Space-Credential` RFC 9421 proof-of-possession
+- negotiating per-request HPKE `#atproto_kem` response MACs (`Accept-Signature`) and retrying once
+  when a writer rotates their `#atproto_kem` key or a credential is revoked
+- streaming `atproto-space-repo` STAR archives and blobs with `LtHash`, CID, and byte-limit checks
+
+## usage
+
+### setting up a credential provider
+
+provide a `DidDocumentResolver` (from `@atcute/identity-resolver`) and a delegation token source.
+wrap with `cacheSpaceCredentialProvider` for long-lived syncers, or leave uncached for per-request
+readers:
+
+```ts
+import {
+	CompositeDidDocumentResolver,
+	PlcDidDocumentResolver,
+	WebDidDocumentResolver,
+} from '@atcute/identity-resolver';
+import {
+	cacheSpaceCredentialProvider,
+	createSpaceCredentialProvider,
+	delegationTokenProviderFromClient,
+} from '@atcute/space-client/credentials';
+
+const didResolver = new CompositeDidDocumentResolver({
+	methods: {
+		plc: new PlcDidDocumentResolver(),
+		web: new WebDidDocumentResolver(),
+	},
+});
+
+const credentialProvider = cacheSpaceCredentialProvider(
+	createSpaceCredentialProvider({
+		didResolver,
+		// omit for anonymous reads of public-read spaces
+		delegationTokenProvider: delegationTokenProviderFromClient(userPdsClient),
+	}),
+);
+```
+
+if you already have a pre-fetched single-use delegation token (e.g. forwarded to a backend service),
+use `onceDelegationTokenProvider(token)`. for spaces restricted to specific OAuth clients, pass
+`clientAttestationProvider: clientAttestationProviderFromKeypair({ clientId, keypair, kid })`.
+
+### reading records and blobs
+
+`SpaceReader` takes a plain `SpaceRef` string (`at:space/{authority}/{spaceType}/{skey}`):
+
+```ts
+import { SpaceReader } from '@atcute/space-client/reader';
+
+const reader = new SpaceReader({
+	space: 'at:space/did:plc:.../com.example.forum/general',
+	credentialProvider,
+	didResolver,
+});
+
+// list active and removed writers (deduplicated across pages)
+const { writers } = await reader.writers();
+
+// fetch a single MAC + CID verified record (`null` on RecordNotFound)
+const post = await reader.getRecord(writers[0]!.repo, 'com.example.forum.post', '3kbcq3p7ad42b');
+
+// fetch a blob with a byte cap and CID verification (`null` on BlobNotFound)
+const blob = await reader.getBlob(writers[0]!.repo, cid, {
+	maxBytes: 10 * 1024 * 1024,
+});
+```
+
+for large blobs, use `reader.getBlobStream(repo, cid)` to stream directly without buffering.
+
+### syncing a writer's repository
+
+`pullRepo()` tries an incremental `listRepoOps` sync against a persisted `{ rev, state }` checkpoint
+and automatically falls back to a full `getRepo()` snapshot if there is no checkpoint, the oplog was
+truncated, or the `LtHash` diverges:
+
+```ts
+const result = await reader.pullRepo(writerDid, savedCheckpoint);
+
+switch (result.mode) {
+	case 'unchanged': {
+		break;
+	}
+	case 'incremental': {
+		// apply result.ops and persist { rev: result.commit.rev, state: result.state }
+		break;
+	}
+	case 'full': {
+		// replace local records with result.records and persist { rev: result.commit.rev, state: result.state }
+		break;
+	}
+}
+```
+
+for large repositories where you want to process records without buffering them all in memory, use
+`reader.getRepoStream(writerDid)` (which verifies the commit MAC up front and returns the verified
+`LtHash` when `records` finishes draining).

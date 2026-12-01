@@ -1,0 +1,58 @@
+{
+	"name": "@atcute/space-client",
+	"version": "0.0.0",
+	"description": "AT Protocol spaces credential provider and verified cross-PDS reader",
+	"keywords": [
+		"atproto",
+		"space",
+		"spaces",
+		"sync"
+	],
+	"license": "0BSD",
+	"repository": {
+		"url": "https://tangled.org/did:plc:pljn5qch4tgadongtc7i6qij",
+		"directory": "packages/clients/space-client"
+	},
+	"files": [
+		"dist/",
+		"!dist/**/*.{test,bench}.*"
+	],
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./dist/index.js",
+		"./credentials": "./dist/credentials.js",
+		"./reader": "./dist/reader.js",
+		"./errors": "./dist/errors.js"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsrs",
+		"test": "vitest --coverage",
+		"prepublish": "rm -rf dist; pnpm run build"
+	},
+	"dependencies": {
+		"@atcute/atproto": "workspace:^",
+		"@atcute/cbor": "workspace:^",
+		"@atcute/cid": "workspace:^",
+		"@atcute/client": "workspace:^",
+		"@atcute/crypto": "workspace:^",
+		"@atcute/identity": "workspace:^",
+		"@atcute/identity-resolver": "workspace:^",
+		"@atcute/lexicons": "workspace:^",
+		"@atcute/space": "workspace:^",
+		"@atcute/uint8array": "workspace:^"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.6",
+		"@vitest/coverage-v8": "^5.1.0",
+		"vitest": "^5.1.0"
+	},
+	"peerDependencies": {
+		"@atcute/client": "^4.0.0",
+		"@atcute/identity-resolver": "^1.0.0",
+		"@atcute/lexicons": "^2.0.0"
+	}
+}
