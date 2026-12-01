@@ -5,6 +5,7 @@ import {
 	type LexObject,
 	type LexRecord,
 	type LexRefVariant,
+	type LexSpace,
 	type LexUnknown,
 	type LexUserType,
 	type LexXrpcBody,
@@ -189,6 +190,18 @@ export function* generateLexiconApi(opts: LexiconApiOptions): Generator<SourceFi
 
 					file.ambients += `declare module '@atcute/lexicons/ambient' {\n`;
 					file.ambients += `  interface Records {\n`;
+					file.ambients += `    ${lit(formatLexiconRef(path))}: ${camelcased}Schema;\n`;
+					file.ambients += `  }\n`;
+					file.ambients += `}`;
+					break;
+				}
+				case 'space': {
+					result = generateSpace(path, def);
+
+					file.imports += `import type {} from '@atcute/lexicons/ambient';\n`;
+
+					file.ambients += `declare module '@atcute/lexicons/ambient' {\n`;
+					file.ambients += `  interface Spaces {\n`;
 					file.ambients += `    ${lit(formatLexiconRef(path))}: ${camelcased}Schema;\n`;
 					file.ambients += `  }\n`;
 					file.ambients += `}`;
@@ -531,21 +544,34 @@ const generateXrpcParameters = (
 	return generateObject(imports, path, mask, 'none');
 };
 
-const generateRecord = (imports: ImportSet, path: ParsedLexiconRef, spec: LexRecord): string => {
-	const schema = generateObject(imports, path, spec.record, 'required');
-
-	let key = `${PURE} v.string()`;
-	if (spec.key) {
-		if (spec.key === 'tid') {
-			key = `${PURE} v.tidString()`;
-		} else if (spec.key === 'nsid') {
-			key = `${PURE} v.nsidString()`;
-		} else if (spec.key.startsWith('literal:')) {
-			key = `${PURE} v.literal(${lit(spec.key.slice('literal:'.length))})`;
-		}
+const generateKeySchema = (key: LexRecord['key']): string => {
+	if (key === 'tid') {
+		return `${PURE} v.tidString()`;
 	}
 
+	if (key === 'nsid') {
+		return `${PURE} v.nsidString()`;
+	}
+
+	if (key?.startsWith('literal:')) {
+		return `${PURE} v.literal(${lit(key.slice('literal:'.length))})`;
+	}
+
+	return `${PURE} v.string()`;
+};
+
+const generateRecord = (imports: ImportSet, path: ParsedLexiconRef, spec: LexRecord): string => {
+	const schema = generateObject(imports, path, spec.record, 'required');
+	const key = generateKeySchema(spec.key);
+
 	return `${PURE} v.record(${key}, ${schema})`;
+};
+
+const generateSpace = (path: ParsedLexiconRef, spec: LexSpace): string => {
+	const key = generateKeySchema(spec.key);
+	const collections = `[${spec.collections.map(lit).join(', ')}]`;
+
+	return `${PURE} v.space(${lit(formatLexiconRef(path))}, {\n"key": ${key}, "collections": ${collections} })`;
 };
 
 const generateObject = (
@@ -892,6 +918,10 @@ const generateType = (
 				}
 				case 'record-key': {
 					call = `${PURE} v.recordKeyString()`;
+					break;
+				}
+				case 'space-ref': {
+					call = `${PURE} v.spaceRefString()`;
 					break;
 				}
 				case 'tid': {
