@@ -1,12 +1,16 @@
 export type { ActorIdentifier } from './syntax/at-identifier.ts';
 export {
 	isCanonicalResourceUri,
+	isPublicResourceUri,
 	isResourceUri,
 	parseCanonicalResourceUri,
+	parsePublicResourceUri,
 	parseResourceUri,
 	type CanonicalResourceUri,
 	type ParsedCanonicalResourceUri,
+	type ParsedPublicResourceUri,
 	type ParsedResourceUri,
+	type PublicResourceUri,
 	type ResourceUri,
 } from './syntax/at-uri.ts';
 export type { Cid } from './syntax/cid.ts';
@@ -16,6 +20,22 @@ export type { Handle } from './syntax/handle.ts';
 export type { LanguageCode } from './syntax/language.ts';
 export type { Nsid } from './syntax/nsid.ts';
 export type { RecordKey } from './syntax/record-key.ts';
+export {
+	formatSpaceRecordUri,
+	formatSpaceRef,
+	isSpaceRecordUri,
+	isSpaceRef,
+	isSpaceResourceUri,
+	parseSpaceRecordUri,
+	parseSpaceRef,
+	parseSpaceResourceUri,
+	type ParsedSpaceRecordUri,
+	type ParsedSpaceRef,
+	type ParsedSpaceResourceUri,
+	type SpaceRecordUri,
+	type SpaceRef,
+	type SpaceResourceUri,
+} from './syntax/space-uri.ts';
 export type { Tid } from './syntax/tid.ts';
 export type { GenericUri } from './syntax/uri.ts';
 

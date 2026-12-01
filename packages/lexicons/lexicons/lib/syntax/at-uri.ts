@@ -2,29 +2,60 @@ import { type ActorIdentifier, isActorIdentifier } from './at-identifier.ts';
 import { type Did, isDid } from './did.ts';
 import { type Nsid, isNsid } from './nsid.ts';
 import { type RecordKey, isRecordKey } from './record-key.ts';
-import { isAsciiAlphaNum } from './utils/ascii.ts';
+import {
+	type ParsedSpaceResourceUri,
+	type SpaceResourceUri,
+	isSpaceResourceUri,
+	parseSpaceResourceUri,
+} from './space-uri.ts';
+import { AT_URI_MAX_LENGTH, isValidAtUriFragment } from './utils/at-uri-fragment.ts';
 
 /**
- * represents a general AT Protocol URI, representing either an entire repository, a specific collection
- * within a repository, or a record.
+ * represents a public AT Protocol URI, addressing an entire repository, a specific collection within a
+ * repository, or a record.
  *
  * it allows using handles over DIDs, but this means that it won't be stable.
  */
-export type ResourceUri =
+export type PublicResourceUri =
 	| `at://${ActorIdentifier}`
 	| `at://${ActorIdentifier}/${Nsid}`
 	| `at://${ActorIdentifier}/${Nsid}/${RecordKey}`;
 
-export type ParsedResourceUri =
-	| { repo: ActorIdentifier; collection: undefined; rkey: undefined; fragment: string | undefined }
-	| { repo: ActorIdentifier; collection: Nsid; rkey: undefined; fragment: string | undefined }
-	| { repo: ActorIdentifier; collection: Nsid; rkey: RecordKey; fragment: string | undefined };
+/** parsed components of a {@link PublicResourceUri} */
+export type ParsedPublicResourceUri =
+	| {
+			type: 'public';
+			repo: ActorIdentifier;
+			collection: undefined;
+			rkey: undefined;
+			fragment: string | undefined;
+	  }
+	| {
+			type: 'public';
+			repo: ActorIdentifier;
+			collection: Nsid;
+			rkey: undefined;
+			fragment: string | undefined;
+	  }
+	| {
+			type: 'public';
+			repo: ActorIdentifier;
+			collection: Nsid;
+			rkey: RecordKey;
+			fragment: string | undefined;
+	  };
 
-// minimum valid non-canonical at-uri is `at://a.a` (8 chars)
+/**
+ * represents a general AT Protocol URI, addressing either public repository data (`at://...`) or permissioned
+ * space data (`at:space/...`).
+ */
+export type ResourceUri = PublicResourceUri | SpaceResourceUri;
+
+/** parsed components of a {@link ResourceUri}, discriminated on `type` */
+export type ParsedResourceUri = ParsedPublicResourceUri | ParsedSpaceResourceUri;
+
+// minimum valid non-canonical public at-uri is `at://a.a` (8 chars)
 const AT_URI_MIN_LENGTH = 8;
-// a general at-uri is bounded by the spec's overall 8 KB limit; the JSON-pointer fragment is otherwise
-// unbounded structurally
-const AT_URI_MAX_LENGTH = 8 * 1024;
 
 // minimum canonical at-uri is `at://did:m:v/a.b.c/x` (20 chars)
 const CANONICAL_AT_URI_MIN_LENGTH = 5 + 7 + 1 + 5 + 1 + 1;
@@ -39,36 +70,14 @@ const CANONICAL_AT_URI_MAX_LENGTH = 5 + 2048 + 1 + 317 + 1 + 512;
 const ATURI_RE =
 	/^at:\/\/([a-zA-Z0-9._:%-]+)(?:\/([a-zA-Z0-9-.]+)(?:\/([a-zA-Z0-9._~:@!$&%')(*+,;=-]+))?)?(?:#(\/[a-zA-Z0-9._~:@!$&%')(*+,;=\-[\]/\\]*))?$/;
 
-const isFragmentChar = (c: number): boolean => {
-	return (
-		isAsciiAlphaNum(c) ||
-		c === 0x2e || // .
-		c === 0x5f || // _
-		c === 0x7e || // ~
-		c === 0x3a || // :
-		c === 0x40 || // @
-		c === 0x21 || // !
-		c === 0x24 || // $
-		c === 0x26 || // &
-		c === 0x25 || // %
-		c === 0x27 || // '
-		c === 0x29 || // )
-		c === 0x28 || // (
-		c === 0x2a || // *
-		c === 0x2b || // +
-		c === 0x2c || // ,
-		c === 0x3b || // ;
-		c === 0x3d || // =
-		c === 0x2d || // -
-		c === 0x5b || // [
-		c === 0x5d || // ]
-		c === 0x2f || // /
-		c === 0x5c // \
-	);
-};
-
+/**
+ * checks if a value is a valid {@link PublicResourceUri} (`at://...`).
+ *
+ * @param input value to validate
+ * @returns whether the value is a valid public AT Protocol URI
+ */
 // #__NO_SIDE_EFFECTS__
-export const isResourceUri = (input: unknown): input is ResourceUri => {
+export const isPublicResourceUri = (input: unknown): input is PublicResourceUri => {
 	if (typeof input !== 'string') {
 		return false;
 	}
@@ -91,17 +100,8 @@ export const isResourceUri = (input: unknown): input is ResourceUri => {
 	const hash = input.indexOf('#', 5);
 	const stop = hash === -1 ? len : hash;
 
-	if (hash !== -1) {
-		const fragmentStart = hash + 1;
-		if (fragmentStart >= len || input.charCodeAt(fragmentStart) !== 0x2f) {
-			return false;
-		}
-
-		for (let idx = fragmentStart; idx < len; idx++) {
-			if (!isFragmentChar(input.charCodeAt(idx))) {
-				return false;
-			}
-		}
+	if (hash !== -1 && !isValidAtUriFragment(input, hash)) {
+		return false;
 	}
 
 	const firstSlash = input.indexOf('/', 5);
@@ -148,8 +148,15 @@ export const isResourceUri = (input: unknown): input is ResourceUri => {
 	);
 };
 
+/**
+ * parses a {@link PublicResourceUri} (`at://...`) into its components.
+ *
+ * @param input public AT Protocol URI string to parse
+ * @returns parsed public resource URI components
+ * @throws {SyntaxError} if the input is not a valid public AT Protocol URI
+ */
 // #__NO_SIDE_EFFECTS__
-export const parseResourceUri = (input: string): ParsedResourceUri => {
+export const parsePublicResourceUri = (input: string): ParsedPublicResourceUri => {
 	const len = input.length;
 	if (len < AT_URI_MIN_LENGTH || len > AT_URI_MAX_LENGTH) {
 		throw new SyntaxError(`invalid at-uri: ${input}`);
@@ -171,7 +178,7 @@ export const parseResourceUri = (input: string): ParsedResourceUri => {
 
 	// the rkey group is nested inside the collection group, so rkey implies collection
 	if (c === undefined) {
-		return { repo: r, collection: undefined, rkey: undefined, fragment: f };
+		return { type: 'public', repo: r, collection: undefined, rkey: undefined, fragment: f };
 	}
 
 	if (!isNsid(c)) {
@@ -179,18 +186,45 @@ export const parseResourceUri = (input: string): ParsedResourceUri => {
 	}
 
 	if (k === undefined) {
-		return { repo: r, collection: c, rkey: undefined, fragment: f };
+		return { type: 'public', repo: r, collection: c, rkey: undefined, fragment: f };
 	}
 
 	if (!isRecordKey(k)) {
 		throw new SyntaxError(`invalid rkey in at-uri: ${k}`);
 	}
 
-	return { repo: r, collection: c, rkey: k, fragment: f };
+	return { type: 'public', repo: r, collection: c, rkey: k, fragment: f };
 };
 
 /**
- * represents a canonical AT Protocol URI for a specific record.
+ * checks if a value is a valid {@link ResourceUri} (`at://...` or `at:space/...`).
+ *
+ * @param input value to validate
+ * @returns whether the value is a valid AT Protocol URI
+ */
+// #__NO_SIDE_EFFECTS__
+export const isResourceUri = (input: unknown): input is ResourceUri => {
+	return isPublicResourceUri(input) || isSpaceResourceUri(input);
+};
+
+/**
+ * parses a {@link ResourceUri} (`at://...` or `at:space/...`) into its components.
+ *
+ * @param input AT Protocol URI string to parse
+ * @returns parsed resource URI components discriminated on `type`
+ * @throws {SyntaxError} if the input is not a valid AT Protocol URI
+ */
+// #__NO_SIDE_EFFECTS__
+export const parseResourceUri = (input: string): ParsedResourceUri => {
+	if (input.startsWith('at:space/')) {
+		return parseSpaceResourceUri(input);
+	}
+
+	return parsePublicResourceUri(input);
+};
+
+/**
+ * represents a canonical AT Protocol URI for a specific public record.
  *
  * this URI format uses the account's DID as the authority, ensuring that the URI remains valid even as the
  * account changes handles, uniquely identifying a specific piece of record within AT Protocol.

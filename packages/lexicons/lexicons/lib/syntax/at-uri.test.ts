@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	isCanonicalResourceUri,
+	isPublicResourceUri,
 	isResourceUri,
 	parseCanonicalResourceUri,
+	parsePublicResourceUri,
 	parseResourceUri,
 } from './at-uri.ts';
 
@@ -47,6 +49,12 @@ describe('resourceUri validation', () => {
 			'at://did:abc:123/io.nsid.someFunc/~',
 			'at://did:abc:123/io.nsid.someFunc/...',
 			'at://did:plc:asdf123/com.atproto.feed.postV2',
+
+			// space URIs
+			'at:space/did:plc:asdf123/com.example.group/default',
+			'at:space/did:plc:asdf123/com.example.group/default#/frag',
+			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123',
+			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123#/frag',
 		];
 		for (const str of validCases) {
 			expect(isResourceUri(str), str).toBe(true);
@@ -107,6 +115,24 @@ describe('resourceUri validation', () => {
 			'at://did:plc:asdf123/com.atproto.feed.post/..',
 
 			'at://did::',
+
+			// invalid space URIs
+			'at:space',
+			'at:space/did:plc:asdf123',
+			'at:space/did:plc:asdf123/com.example.group',
+			'at:space/did:plc:asdf123/short/default',
+			'at:space/user.bsky.social/com.example.group/default',
+			'at:space//did:plc:asdf123/com.example.group/default',
+			'at:space/did:plc:asdf123/com.example.group/default/',
+			'at:space/did:plc:asdf123/com.example.group/default?foo=bar',
+			'at:space/did:plc:asdf123/com.example.group/default#',
+			'at:space/did:plc:asdf123/com.example.group/..',
+			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1',
+			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post',
+			'at:space/did:plc:asdf123/com.example.group/default/user.bsky.social/com.atproto.feed.post/abc123',
+			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123/extra',
+			// legacy at://.../space/... is rejected
+			'at://did:plc:asdf123/space/com.example.group/default',
 		];
 		for (const str of invalidCases) {
 			expect(isResourceUri(str), str).toBe(false);
@@ -120,6 +146,7 @@ describe('resourceUri validation', () => {
 		const result = parseResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record');
 
 		expect(result).toEqual({
+			type: 'public',
 			repo: 'did:plc:asdf123',
 			collection: 'com.atproto.feed.post',
 			rkey: 'record',
@@ -131,11 +158,56 @@ describe('resourceUri validation', () => {
 		const result = parseResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record#/fragment');
 
 		expect(result).toEqual({
+			type: 'public',
 			repo: 'did:plc:asdf123',
 			collection: 'com.atproto.feed.post',
 			rkey: 'record',
 			fragment: '/fragment',
 		});
+	});
+
+	it('parses space at-uris', () => {
+		expect(parseResourceUri('at:space/did:plc:asdf123/com.example.group/default')).toEqual({
+			type: 'space',
+			spaceDid: 'did:plc:asdf123',
+			spaceType: 'com.example.group',
+			skey: 'default',
+			repo: undefined,
+			collection: undefined,
+			rkey: undefined,
+			fragment: undefined,
+		});
+
+		expect(
+			parseResourceUri(
+				'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123#/frag',
+			),
+		).toEqual({
+			type: 'space',
+			spaceDid: 'did:plc:asdf123',
+			spaceType: 'com.example.group',
+			skey: 'default',
+			repo: 'did:plc:user1',
+			collection: 'com.atproto.feed.post',
+			rkey: 'abc123',
+			fragment: '/frag',
+		});
+	});
+
+	it('distinguishes public at-uris from space at-uris', () => {
+		expect(isPublicResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record')).toBe(true);
+		expect(isPublicResourceUri('at:space/did:plc:asdf123/com.example.group/default')).toBe(false);
+
+		expect(parsePublicResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record')).toEqual({
+			type: 'public',
+			repo: 'did:plc:asdf123',
+			collection: 'com.atproto.feed.post',
+			rkey: 'record',
+			fragment: undefined,
+		});
+		expect(() => parsePublicResourceUri('at:space/did:plc:asdf123/com.example.group/default')).toThrow(
+			SyntaxError,
+		);
 	});
 
 	it('returns error for invalid at-uri', () => {

@@ -48,6 +48,7 @@ type StringFormatMap = {
 	language: syntax.LanguageCode;
 	nsid: syntax.Nsid;
 	'record-key': syntax.RecordKey;
+	'space-ref': syntax.SpaceRef;
 	tid: syntax.Tid;
 	uri: syntax.GenericUri;
 };
@@ -815,6 +816,7 @@ export const handleString = /*#__PURE__*/ _formattedString('handle', syntax.isHa
 export const languageCodeString = /*#__PURE__*/ _formattedString('language', syntax.isLanguageCode);
 export const nsidString = /*#__PURE__*/ _formattedString('nsid', syntax.isNsid);
 export const recordKeyString = /*#__PURE__*/ _formattedString('record-key', syntax.isRecordKey);
+export const spaceRefString = /*#__PURE__*/ _formattedString('space-ref', syntax.isSpaceRef);
 export const tidString = /*#__PURE__*/ _formattedString('tid', syntax.isTid);
 export const genericUriString = /*#__PURE__*/ _formattedString('uri', syntax.isGenericUri);
 
@@ -2032,5 +2034,46 @@ export const subscription = <
 		get message() {
 			return lazyProperty(this, 'message', options.message);
 		},
+	};
+};
+
+// #region Space metadata
+
+export interface SpaceMetadata<
+	TNsid extends syntax.Nsid = syntax.Nsid,
+	TKey extends RecordKeySchema = RecordKeySchema,
+	TCollections extends readonly syntax.Nsid[] = readonly syntax.Nsid[],
+> extends BaseMetadata {
+	readonly type: 'space';
+	readonly nsid: TNsid;
+	readonly key: TKey;
+	readonly collections: TCollections;
+}
+
+/**
+ * creates a space lexicon metadata descriptor.
+ *
+ * @param nsid NSID identifying the space type
+ * @param options space key schema and recommended collection NSIDs
+ * @returns space metadata descriptor
+ */
+// #__NO_SIDE_EFFECTS__
+export const space = <
+	TNsid extends syntax.Nsid,
+	TKey extends RecordKeySchema,
+	const TCollections extends readonly syntax.Nsid[],
+>(
+	nsid: TNsid,
+	options: {
+		key: TKey;
+		collections: TCollections;
+	},
+): SpaceMetadata<TNsid, TKey, TCollections> => {
+	return {
+		kind: 'metadata',
+		type: 'space',
+		nsid: nsid,
+		key: options.key,
+		collections: options.collections,
 	};
 };

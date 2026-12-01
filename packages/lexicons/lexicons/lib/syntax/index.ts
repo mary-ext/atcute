@@ -7,5 +7,6 @@ export * from './handle.ts';
 export * from './language.ts';
 export * from './nsid.ts';
 export * from './record-key.ts';
+export * from './space-uri.ts';
 export * from './tid.ts';
 export * from './uri.ts';

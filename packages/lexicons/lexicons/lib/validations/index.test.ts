@@ -1203,6 +1203,22 @@ describe(`string format types`, () => {
 		expect(v.is(schema, null)).toBe(false);
 	});
 
+	it(`validates spaceRefString`, () => {
+		const schema = v.spaceRefString();
+
+		expect(v.is(schema, 'at:space/did:plc:asdf123/com.example.group/default')).toBe(true);
+		expect(v.is(schema, 'at:space/did:web:example.com/app.bsky.drafts/self')).toBe(true);
+
+		expect(
+			v.is(
+				schema,
+				'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123',
+			),
+		).toBe(false);
+		expect(v.is(schema, 'at://did:plc:asdf123/com.example.group/default')).toBe(false);
+		expect(v.is(schema, null)).toBe(false);
+	});
+
 	it(`validates tidString`, () => {
 		const schema = v.tidString();
 
@@ -1224,5 +1240,20 @@ describe(`string format types`, () => {
 		expect(v.is(schema, 'invalid-uri')).toBe(false);
 
 		expect(v.is(schema, null)).toBe(false);
+	});
+});
+
+describe(`space metadata`, () => {
+	it(`creates a space metadata descriptor`, () => {
+		const schema = v.space('com.example.group', {
+			key: v.tidString(),
+			collections: ['com.example.post', 'com.example.reply'],
+		});
+
+		expect(schema.kind).toBe('metadata');
+		expect(schema.type).toBe('space');
+		expect(schema.nsid).toBe('com.example.group');
+		expect(schema.key).toBe(v.tidString());
+		expect(schema.collections).toEqual(['com.example.post', 'com.example.reply']);
 	});
 });
