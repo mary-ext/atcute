@@ -62,14 +62,34 @@ export const normalizeSignature = (
 	return sig;
 };
 
+/**
+ * checks whether an octet string begins with a SEC 1 compressed point prefix (`0x02` or `0x03`).
+ *
+ * @param coords encoded elliptic curve point bytes
+ * @returns `true` if `coords` has a compressed point prefix
+ */
 export const isCompressedPoint = (coords: Uint8Array): boolean => {
 	return coords[0] === 0x02 || coords[0] === 0x03;
 };
 
+/**
+ * checks whether an octet string begins with a SEC 1 uncompressed point prefix (`0x04`).
+ *
+ * @param coords encoded elliptic curve point bytes
+ * @returns `true` if `coords` has an uncompressed point prefix
+ */
 export const isUncompressedPoint = (coords: Uint8Array): boolean => {
 	return coords[0] === 0x04;
 };
 
+/**
+ * compresses a SEC 1 uncompressed elliptic curve point (`0x04 || X || Y`) into its compressed form
+ * (`0x02/0x03 || X`).
+ *
+ * @param coords uncompressed point bytes
+ * @returns newly allocated compressed point bytes
+ * @throws {TypeError} if `coords` is not an uncompressed point
+ */
 export const compressPoint = (coords: Uint8Array): Uint8Array<ArrayBuffer> => {
 	// Reference: [1] SEC 1, ver. 2.0, § 2.3.3 Elliptic-Curve-Point-to-Octet-String Conversion -- https://www.secg.org/sec1-v2.pdf
 	// This function creates a copy of the point. If it is already compressed, a TypeError will be thrown.
@@ -77,6 +97,7 @@ export const compressPoint = (coords: Uint8Array): Uint8Array<ArrayBuffer> => {
 	// 1. Check if the point is already compressed.
 	//    Value 0x04 comes from [1] Action 3.3.
 	assertType(isUncompressedPoint(coords), `not an uncompressed point`);
+	assertType(coords.length >= 3 && (coords.length & 1) === 1, `invalid uncompressed point length`);
 
 	// 2. Recover the value of N.
 	//    Given that coords is "0x04 || X || Y" ([1] Action 3.3.), N is equal to `(len(coords) - 1) / 2`.

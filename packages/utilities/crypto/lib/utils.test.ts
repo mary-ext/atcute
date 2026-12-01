@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractEcPrivateScalar } from './utils.ts';
+import { uncompressP256Point } from './utils-p256.ts';
+import { compressPoint, extractEcPrivateScalar, isCompressedPoint, isUncompressedPoint } from './utils.ts';
 
 const OID_PRIME256V1 = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 const OID_SECP256K1 = [0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a];
@@ -101,5 +102,62 @@ describe('extractEcPrivateScalar()', () => {
 		const pkcs8 = buildPkcs8(OID_PRIME256V1, SCALAR, { parameters: false, publicKey: false });
 
 		expect(() => extractEcPrivateScalar(pkcs8.subarray(0, 50), 32)).toThrow(SyntaxError);
+	});
+});
+
+describe('P-256 point compression', () => {
+	// NIST P-256 generator point G (FIPS 186-4 / SEC 2)
+	const G_UNCOMPRESSED = Uint8Array.from([
+		0x04, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2,
+		0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96, 0x4f,
+		0xe3, 0x42, 0xe2, 0xfe, 0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16, 0x2b, 0xce,
+		0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce, 0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5,
+	]);
+	const G_COMPRESSED = Uint8Array.from([
+		0x03, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2,
+		0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96,
+	]);
+
+	it('identifies compressed and uncompressed points', () => {
+		expect(isCompressedPoint(G_COMPRESSED)).toBe(true);
+		expect(isUncompressedPoint(G_COMPRESSED)).toBe(false);
+		expect(isUncompressedPoint(G_UNCOMPRESSED)).toBe(true);
+		expect(isCompressedPoint(G_UNCOMPRESSED)).toBe(false);
+	});
+
+	it('compresses and decompresses the P-256 generator point', () => {
+		expect(compressPoint(G_UNCOMPRESSED)).toEqual(G_COMPRESSED);
+		expect(uncompressP256Point(G_COMPRESSED)).toEqual(G_UNCOMPRESSED);
+	});
+
+	it('round-trips generated WebCrypto P-256 public keys', async () => {
+		const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+		const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+
+		const compressed = compressPoint(raw);
+		expect(compressed.length).toBe(33);
+		expect(uncompressP256Point(compressed)).toEqual(raw);
+	});
+
+	it('rejects invalid compressed points', () => {
+		expect(() => uncompressP256Point(G_UNCOMPRESSED)).toThrow(TypeError);
+		expect(() => uncompressP256Point(G_COMPRESSED.subarray(0, 32))).toThrow(TypeError);
+
+		// x >= p (all 0xff bytes)
+		const xOutOfRange = new Uint8Array(33).fill(0xff);
+		xOutOfRange[0] = 0x02;
+		expect(() => uncompressP256Point(xOutOfRange)).toThrow(TypeError);
+
+		// x = 1 is not on P-256 (1^3 - 3*1 + b has no square root mod p)
+		const offCurve = new Uint8Array(33);
+		offCurve[0] = 0x02;
+		offCurve[32] = 0x01;
+		expect(() => uncompressP256Point(offCurve)).toThrow(TypeError);
+	});
+
+	it('rejects invalid uncompressed points', () => {
+		expect(() => compressPoint(G_COMPRESSED)).toThrow(TypeError);
+		expect(() => compressPoint(new Uint8Array([0x04]))).toThrow(TypeError);
+		expect(() => compressPoint(new Uint8Array([0x04, 0x01, 0x02, 0x03]))).toThrow(TypeError);
 	});
 });

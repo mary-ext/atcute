@@ -39,11 +39,20 @@ const powmod = (a: bigint, b: bigint, n: bigint): bigint => {
 };
 
 // https://gist.github.com/DavidBuchanan314/4f357c7d8247d744a0b19adbc5a01dbb
+/**
+ * decompresses a 33-byte SEC 1 compressed P-256 point into its 65-byte uncompressed form (`0x04 || X || Y`).
+ *
+ * @param coords 33-byte compressed P-256 point
+ * @returns newly allocated 65-byte uncompressed point
+ * @throws {TypeError} if `coords` is not a valid compressed P-256 point
+ */
 export const uncompressP256Point = (coords: Uint8Array): Uint8Array<ArrayBuffer> => {
 	assertType(isCompressedPoint(coords), `not a compressed point`);
 	assertType(coords.length === 33, `invalid compressed point length`);
 
 	const x = BEu8toBigInt(coords.subarray(1));
+	assertType(x < P256_P, `invalid curve point`);
+
 	const y_squared = (x ** 3n + P256_A * x + P256_B) % P256_P;
 
 	let y = powmod(y_squared, P256_P_PLUS_ONE_OVER_4, P256_P);
