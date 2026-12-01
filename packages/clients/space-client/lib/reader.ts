@@ -232,8 +232,8 @@ export class SpaceReader {
 				headers,
 				params: {
 					space: this.space,
-					...(options?.cursor !== undefined ? { cursor: options.cursor } : undefined),
-					...(options?.limit !== undefined ? { limit: options.limit } : undefined),
+					cursor: options?.cursor,
+					limit: options?.limit,
 				},
 			}),
 		);
@@ -259,7 +259,7 @@ export class SpaceReader {
 
 		return {
 			repos,
-			...(res.data.cursor !== undefined ? { cursor: res.data.cursor } : undefined),
+			cursor: res.data.cursor,
 		};
 	}
 
@@ -313,7 +313,7 @@ export class SpaceReader {
 		return {
 			writers: [...active.values()],
 			removed: [...removed.values()],
-			...(lastCursor !== undefined ? { cursor: lastCursor } : undefined),
+			cursor: lastCursor,
 		};
 	}
 
@@ -430,10 +430,10 @@ export class SpaceReader {
 					params: {
 						space: this.space,
 						repo,
-						...(options?.since !== undefined ? { since: options.since } : undefined),
-						...(options?.cursor !== undefined ? { cursor: options.cursor } : undefined),
-						...(options?.limit !== undefined ? { limit: options.limit } : undefined),
-						...(options?.excludeValues !== undefined ? { excludeValues: options.excludeValues } : undefined),
+						since: options?.since,
+						cursor: options?.cursor,
+						limit: options?.limit,
+						excludeValues: options?.excludeValues,
 					},
 				}),
 			);
@@ -456,13 +456,13 @@ export class SpaceReader {
 				rkey: op.rkey,
 				cid: op.cid,
 				prev: op.prev,
-				...(op.value !== undefined ? { value: op.value } : undefined),
+				value: op.value,
 			}));
 
 			return {
 				commit,
 				ops,
-				...(res.data.cursor !== undefined ? { cursor: res.data.cursor } : undefined),
+				cursor: res.data.cursor,
 			};
 		});
 	}
@@ -638,8 +638,8 @@ export class SpaceReader {
 
 		return {
 			stream: res.data,
-			...(contentType !== undefined ? { contentType } : undefined),
-			...(contentLength !== undefined ? { contentLength } : undefined),
+			contentType,
+			contentLength,
 		};
 	}
 
@@ -713,7 +713,7 @@ export class SpaceReader {
 
 		return {
 			bytes,
-			...(res.contentType !== undefined ? { contentType: res.contentType } : undefined),
+			contentType: res.contentType,
 		};
 	}
 
@@ -735,15 +735,15 @@ export class SpaceReader {
 				params: {
 					space: this.space,
 					repo,
-					...(options?.cursor !== undefined ? { cursor: options.cursor } : undefined),
-					...(options?.limit !== undefined ? { limit: options.limit } : undefined),
+					cursor: options?.cursor,
+					limit: options?.limit,
 				},
 			}),
 		);
 
 		return {
 			cids: res.data.cids,
-			...(res.data.cursor !== undefined ? { cursor: res.data.cursor } : undefined),
+			cursor: res.data.cursor,
 		};
 	}
 

@@ -110,3 +110,53 @@ switch (result.mode) {
 for large repositories where you want to process records without buffering them all in memory, use
 `reader.getRepoStream(writerDid)` (which verifies the commit MAC up front and returns the verified
 `LtHash` when `records` finishes draining).
+
+### receiving space update notifications
+
+if you register a `notifyRegistrationProvider` on your credential provider, use
+`SpaceNotifyVerifier` in your webhook routes to validate inbound `confirmRegistration` and
+`notifySpaceUpdate` payloads and compare the body `token` in constant time:
+
+```ts
+import { SpaceNotifyVerifier } from '@atcute/space-client/notify';
+
+const verifier = new SpaceNotifyVerifier({
+	getToken: (space) => db.getNotifyToken(space),
+});
+
+app.post('/xrpc/com.atproto.space.confirmRegistration', async (c) => {
+	const confirmed = await verifier.confirmRegistration(body);
+	if (!confirmed.ok) {
+		return c.json({ error: 'InvalidRequest' }, confirmed.reason === 'invalid_input' ? 400 : 401);
+	}
+
+	return c.json({ challenge: confirmed.value.challenge });
+});
+
+app.post('/xrpc/com.atproto.space.notifySpaceUpdate', async (c) => {
+	const verified = await verifier.verifyUpdate(body);
+	if (!verified.ok) {
+		return c.json({ error: 'InvalidRequest' }, verified.reason === 'invalid_input' ? 400 : 401);
+	}
+
+	switch (verified.value.type) {
+		case 'repoWrite': {
+			// verified.value.data is already decoded to Uint8Array
+			await syncRepo(verified.value.space, verified.value.repo);
+			break;
+		}
+		case 'repoRemoved': {
+			await removeRepo(verified.value.space, verified.value.repo);
+			break;
+		}
+		case 'registrationExpired': {
+			await reauthorizeSpace(verified.value.space);
+			break;
+		}
+		case 'spaceDeleted': {
+			await deleteSpace(verified.value.space);
+			break;
+		}
+	}
+});
+```

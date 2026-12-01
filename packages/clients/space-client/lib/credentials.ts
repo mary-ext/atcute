@@ -130,9 +130,9 @@ export const createSpaceCredentialProvider = (
 			const input: ComAtprotoSpaceAuthorizeSpaceSync.$input = {
 				space,
 				credentialKey: keyId,
-				...(delegationToken !== undefined ? { delegationToken } : undefined),
-				...(clientAttestation !== undefined ? { clientAttestation } : undefined),
-				...(notify !== undefined ? { notify } : undefined),
+				delegationToken,
+				clientAttestation,
+				notify,
 			};
 
 			const output = await ok(
@@ -153,7 +153,7 @@ export const createSpaceCredentialProvider = (
 				keypair,
 				keyId,
 				expiresAt: parsedToken.value.payload.exp * 1000,
-				...(output.spaceRev !== undefined ? { spaceRev: output.spaceRev } : undefined),
+				spaceRev: output.spaceRev,
 			};
 		},
 	};

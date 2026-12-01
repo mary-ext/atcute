@@ -23,6 +23,7 @@
 		".": "./dist/index.js",
 		"./credentials": "./dist/credentials.js",
 		"./reader": "./dist/reader.js",
+		"./notify": "./dist/notify.js",
 		"./errors": "./dist/errors.js"
 	},
 	"publishConfig": {
