@@ -1,5 +1,6 @@
 import * as CBOR from '@atcute/cbor';
 import * as CID from '@atcute/cid';
+import { ClientResponseError } from '@atcute/client';
 import { type DidKeyString, P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
 import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
@@ -23,7 +24,13 @@ import { encodeUtf8 } from '@atcute/uint8array';
 import { describe, expect, it } from 'vitest';
 
 import { XrpcSpaceCredentialResolver } from './credentials.ts';
-import { SpaceBlobCidMismatchError, SpaceBlobTooLargeError } from './errors.ts';
+import {
+	SpaceBlobCidMismatchError,
+	SpaceBlobTooLargeError,
+	SpaceDeletedError,
+	SpaceRepoUnavailableError,
+	SpaceSuspendedError,
+} from './errors.ts';
 import { SpaceReader } from './reader.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
@@ -53,6 +60,17 @@ interface MockEnv {
 	setWriterRev: (rev: Tid, records: { rkey: string; value: Record<string, unknown> }[]) => void;
 	setOpsMode: (mode: OpsMode) => void;
 	setStuckWritersCursor: (stuck: boolean) => void;
+	setAuthorityError: (mode: 'none' | 'deleted' | 'takendown' | 'migrated') => void;
+	setWriterError: (
+		error:
+			| null
+			| 'RepoNotFound'
+			| 'SpaceNotFound'
+			| 'RepoTakendown'
+			| 'RepoDeactivated'
+			| 'RepoSuspended'
+			| 'SpaceDeleted',
+	) => void;
 }
 
 const createMockEnv = async (): Promise<MockEnv> => {
@@ -70,6 +88,15 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	let currentRecords: { rkey: string; value: Record<string, unknown> }[] = [{ rkey: 'a', value: RECORD_1 }];
 	let opsMode: OpsMode = 'normal';
 	let stuckWritersCursor = false;
+	let authorityError: 'none' | 'deleted' | 'takendown' | 'migrated' = 'none';
+	let writerError:
+		| null
+		| 'RepoNotFound'
+		| 'SpaceNotFound'
+		| 'RepoTakendown'
+		| 'RepoDeactivated'
+		| 'RepoSuspended'
+		| 'SpaceDeleted' = null;
 
 	const seenAcceptSignatures: string[] = [];
 	const seenPopSignatures: string[] = [];
@@ -137,8 +164,17 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 		const headers = new Headers(init?.headers);
 
-		if (url.origin === 'https://authority.example') {
+		if (url.origin === 'https://authority.example' || url.origin === 'https://authority-new.example') {
 			if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
+				if (authorityError === 'deleted') {
+					return Response.json({ error: 'SpaceDeleted', message: 'deleted' }, { status: 400 });
+				}
+				if (authorityError === 'takendown') {
+					return Response.json({ error: 'RepoTakendown', message: 'taken down' }, { status: 400 });
+				}
+				if (authorityError === 'migrated' && url.origin === 'https://authority.example') {
+					return Response.json({ error: 'RepoDeactivated', message: 'migrated' }, { status: 400 });
+				}
 				const body: { credentialKey: DidKeyString } = await new Request(input, init).json();
 				const jwt = await createSpaceCredential({
 					iss: AUTHORITY,
@@ -153,6 +189,16 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				const errRes = await verifyIncomingCredential(headers, AUTHORITY);
 				if (errRes) {
 					return errRes;
+				}
+				if (authorityError === 'deleted') {
+					// reference PDS listWriters returns SpaceNotFound when deleted
+					return Response.json({ error: 'SpaceNotFound', message: 'not found' }, { status: 400 });
+				}
+				if (authorityError === 'takendown') {
+					return Response.json({ error: 'RepoTakendown', message: 'taken down' }, { status: 400 });
+				}
+				if (authorityError === 'migrated' && url.origin === 'https://authority.example') {
+					return Response.json({ error: 'RepoDeactivated', message: 'migrated' }, { status: 400 });
 				}
 				const cursor = url.searchParams.get('cursor');
 				if (stuckWritersCursor) {
@@ -206,6 +252,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			const errRes = await verifyIncomingCredential(headers, WRITER);
 			if (errRes) {
 				return errRes;
+			}
+			if (writerError !== null) {
+				return Response.json({ error: writerError, message: writerError }, { status: 400 });
 			}
 
 			if (url.pathname === '/xrpc/com.atproto.space.listRecords') {
@@ -357,6 +406,10 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	const didResolver: DidDocumentResolver = {
 		async resolve(did, opts): Promise<DidDocument> {
 			if (did === AUTHORITY) {
+				const pds =
+					authorityError === 'migrated' && opts?.noCache
+						? 'https://authority-new.example'
+						: 'https://authority.example';
 				return {
 					'@context': ['https://www.w3.org/ns/did/v1'],
 					id: AUTHORITY,
@@ -364,7 +417,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 						{
 							id: '#atproto_pds',
 							type: 'AtprotoPersonalDataServer',
-							serviceEndpoint: 'https://authority.example',
+							serviceEndpoint: pds,
 						},
 					],
 				};
@@ -432,6 +485,12 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		},
 		setStuckWritersCursor(stuck) {
 			stuckWritersCursor = stuck;
+		},
+		setAuthorityError(mode) {
+			authorityError = mode;
+		},
+		setWriterError(error) {
+			writerError = error;
 		},
 	};
 };
@@ -600,5 +659,67 @@ describe('SpaceReader', () => {
 		const { reader } = await createMockEnv();
 		expect(SpaceMacError).toBeDefined();
 		expect(reader.space).toBe(SPACE);
+	});
+
+	it('classifies authority-host errors and re-checks deletion or migration on listWriters', async () => {
+		const env = await createMockEnv();
+		// prime cached credential
+		await env.reader.authorize();
+
+		// authority RepoTakendown on listWriters -> SpaceSuspendedError
+		env.setAuthorityError('takendown');
+		const suspendedErr = await env.reader.listWriters().catch((e: unknown) => e);
+		expect(suspendedErr).toBeInstanceOf(SpaceSuspendedError);
+		if (suspendedErr instanceof SpaceSuspendedError) {
+			expect(suspendedErr.space).toBe(SPACE);
+			expect(suspendedErr.reason).toBe('takendown');
+		}
+
+		// authority migrated PDS (old PDS returns RepoDeactivated) -> re-resolves DID and succeeds
+		env.setAuthorityError('migrated');
+		const migrated = await env.reader.listWriters();
+		expect(migrated.repos.length).toBeGreaterThan(0);
+
+		// space deleted while credential cached: listWriters returns SpaceNotFound -> re-check confirms SpaceDeletedError
+		env.setAuthorityError('deleted');
+		await expect(env.reader.listWriters()).rejects.toThrow(SpaceDeletedError);
+	});
+
+	it('classifies writer-host unavailability into SpaceRepoUnavailableError and re-checks SpaceDeleted with authority', async () => {
+		const env = await createMockEnv();
+		await env.reader.authorize();
+
+		for (const [wire, reason] of [
+			['RepoNotFound', 'not-found'],
+			['SpaceNotFound', 'not-found'],
+			['RepoTakendown', 'takendown'],
+			['RepoDeactivated', 'deactivated'],
+			['RepoSuspended', 'suspended'],
+		] as const) {
+			env.setWriterError(wire);
+			const err = await env.reader.listRecords(WRITER).catch((e: unknown) => e);
+			expect(err).toBeInstanceOf(SpaceRepoUnavailableError);
+			if (err instanceof SpaceRepoUnavailableError) {
+				expect(err.repo).toBe(WRITER);
+				expect(err.reason).toBe(reason);
+			}
+		}
+
+		// pullRepo still returns null for not-found, but throws SpaceRepoUnavailableError for takendown
+		env.setWriterError('RepoNotFound');
+		expect(await env.reader.pullRepo(WRITER)).toBeNull();
+
+		env.setWriterError('RepoTakendown');
+		await expect(env.reader.pullRepo(WRITER)).rejects.toThrow(SpaceRepoUnavailableError);
+
+		// a writer host claiming SpaceDeleted cannot spoof SpaceDeletedError when the authority still authorizes
+		env.setWriterError('SpaceDeleted');
+		const spoofErr = await env.reader.listRecords(WRITER).catch((e: unknown) => e);
+		expect(spoofErr).toBeInstanceOf(ClientResponseError);
+		expect(spoofErr).not.toBeInstanceOf(SpaceDeletedError);
+
+		// when the authority actually deleted the space, the re-check confirms SpaceDeletedError
+		env.setAuthorityError('deleted');
+		await expect(env.reader.listRecords(WRITER)).rejects.toThrow(SpaceDeletedError);
 	});
 });

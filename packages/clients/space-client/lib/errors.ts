@@ -1,4 +1,4 @@
-import type { SpaceRef } from '@atcute/lexicons/syntax';
+import type { Did, SpaceRef } from '@atcute/lexicons/syntax';
 import { SpaceError } from '@atcute/space';
 
 // #region credential resolution errors
@@ -140,6 +140,29 @@ export class FailedSpaceCredentialResolutionError extends SpaceCredentialResolut
 /** error raised when a DID document lacks a required `#atproto_pds` endpoint or `#atproto_kem` key */
 export class SpaceHostResolutionError extends SpaceError {
 	override name = 'SpaceHostResolutionError';
+}
+
+/** reason a writer's repository is unavailable on its host */
+export type SpaceRepoUnavailableReason = 'not-found' | 'takendown' | 'deactivated' | 'suspended';
+
+/** error raised when a writer's repository is missing, taken down, deactivated, or suspended on its host */
+export class SpaceRepoUnavailableError extends SpaceError {
+	override name = 'SpaceRepoUnavailableError';
+	readonly repo: Did;
+	readonly reason: SpaceRepoUnavailableReason;
+
+	/**
+	 * creates a new space repo-unavailable error.
+	 *
+	 * @param repo writer DID
+	 * @param reason unavailability reason reported by the writer's host
+	 * @param options optional error options such as `cause`
+	 */
+	constructor(repo: Did, reason: SpaceRepoUnavailableReason, options?: ErrorOptions) {
+		super(`space repo is ${reason}; repo=${repo}`, options);
+		this.repo = repo;
+		this.reason = reason;
+	}
 }
 
 /** error raised when a fetched space blob exceeds the configured byte limit */

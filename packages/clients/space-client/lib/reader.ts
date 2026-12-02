@@ -44,7 +44,15 @@ import type {
 	SpaceCredential,
 	SpaceCredentialResolver,
 } from './credentials.ts';
-import { SpaceBlobCidMismatchError, SpaceBlobTooLargeError, SpaceHostResolutionError } from './errors.ts';
+import {
+	SpaceAccessDeniedError,
+	SpaceBlobCidMismatchError,
+	SpaceBlobTooLargeError,
+	SpaceDeletedError,
+	SpaceHostResolutionError,
+	SpaceRepoUnavailableError,
+	SpaceSuspendedError,
+} from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
 
 // #region public types
@@ -160,12 +168,29 @@ export interface GetSpaceBlobOptions extends SpaceReadCallOptions {
 
 // #region helpers
 
-const CREDENTIAL_RETRY_ERRORS = new Set(['CredentialRevoked', 'JwtExpired']);
+type HostRole = 'authority' | 'writer';
 
-const isCredentialRetryError = (err: unknown): boolean => {
-	return (
-		err instanceof ClientResponseError && (err.status === 401 || CREDENTIAL_RETRY_ERRORS.has(err.error ?? ''))
-	);
+const CREDENTIAL_RETRY_ERRORS = new Set([
+	'CredentialRevoked',
+	'JwtExpired',
+	'InvalidCredential',
+	'BadSpaceSignature',
+	'BadSpaceAudience',
+	'SpaceDeleted',
+]);
+
+const isCredentialRetryError = (err: unknown, role: HostRole): boolean => {
+	if (!(err instanceof ClientResponseError)) {
+		return false;
+	}
+	if (err.status === 401 || CREDENTIAL_RETRY_ERRORS.has(err.error ?? '')) {
+		return true;
+	}
+	if (role === 'authority' && (err.error === 'SpaceNotFound' || err.error === 'RepoDeactivated')) {
+		return true;
+	}
+
+	return false;
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
@@ -295,17 +320,22 @@ export class SpaceReader {
 	async listWriters(
 		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
 	): Promise<{ repos: SpaceWriterUpdate[]; cursor?: string }> {
-		const res = await this.#withCredentialRetry(this.spaceDid, options?.signal, (client, headers) => {
-			return client.get('com.atproto.space.listWriters', {
-				signal: options?.signal,
-				headers,
-				params: {
-					space: this.space,
-					cursor: options?.cursor,
-					limit: options?.limit,
-				},
-			});
-		});
+		const res = await this.#withCredentialRetry(
+			this.spaceDid,
+			'authority',
+			options?.signal,
+			(client, headers) => {
+				return client.get('com.atproto.space.listWriters', {
+					signal: options?.signal,
+					headers,
+					params: {
+						space: this.space,
+						cursor: options?.cursor,
+						limit: options?.limit,
+					},
+				});
+			},
+		);
 
 		const repos: SpaceWriterUpdate[] = [];
 		for (const entry of res.data.repos) {
@@ -405,7 +435,7 @@ export class SpaceReader {
 			excludeValues?: boolean;
 		},
 	): Promise<{ records: SpaceRecordListEntry<T>[]; cursor?: string }> {
-		const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) => {
+		const res = await this.#withCredentialRetry(repo, 'writer', options?.signal, (client, headers) => {
 			return client.get('com.atproto.space.listRecords', {
 				signal: options?.signal,
 				headers,
@@ -678,7 +708,7 @@ export class SpaceReader {
 						excludeValues: options?.excludeValues,
 					});
 				} catch (err) {
-					if (err instanceof ClientResponseError && err.error === 'RepoNotFound') {
+					if (err instanceof SpaceRepoUnavailableError && err.reason === 'not-found') {
 						return null;
 					}
 					throw err;
@@ -756,7 +786,7 @@ export class SpaceReader {
 		try {
 			full = await this.getRepo(repo, options);
 		} catch (err) {
-			if (err instanceof ClientResponseError && err.error === 'RepoNotFound') {
+			if (err instanceof SpaceRepoUnavailableError && err.reason === 'not-found') {
 				return null;
 			}
 			throw err;
@@ -791,7 +821,7 @@ export class SpaceReader {
 	): Promise<SpaceBlobStream | null> {
 		let res: { headers: Headers; data: ReadableStream<Uint8Array> };
 		try {
-			res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) => {
+			res = await this.#withCredentialRetry(repo, 'writer', options?.signal, (client, headers) => {
 				return client.get('com.atproto.space.getBlob', {
 					signal: options?.signal,
 					headers,
@@ -906,7 +936,7 @@ export class SpaceReader {
 		repo: Did,
 		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
 	): Promise<{ cids: string[]; cursor?: string }> {
-		const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) => {
+		const res = await this.#withCredentialRetry(repo, 'writer', options?.signal, (client, headers) => {
 			return client.get('com.atproto.space.listBlobs', {
 				signal: options?.signal,
 				headers,
@@ -955,8 +985,55 @@ export class SpaceReader {
 		}
 	}
 
+	#classifyHostError(err: unknown, audience: Did, role: HostRole): unknown {
+		if (!(err instanceof ClientResponseError)) {
+			return err;
+		}
+
+		if (role === 'authority') {
+			switch (err.error) {
+				case 'SpaceDeleted': {
+					this.#credentialResolver.evict?.(this.space);
+					return new SpaceDeletedError(this.space, { cause: err });
+				}
+				case 'SpaceNotFound': {
+					this.#credentialResolver.evict?.(this.space);
+					return new SpaceAccessDeniedError(this.space, 'not-found', { cause: err });
+				}
+				case 'RepoTakendown': {
+					return new SpaceSuspendedError(this.space, 'takendown', { cause: err });
+				}
+				case 'RepoDeactivated': {
+					return new SpaceSuspendedError(this.space, 'deactivated', { cause: err });
+				}
+				case 'RepoSuspended': {
+					return new SpaceSuspendedError(this.space, 'suspended', { cause: err });
+				}
+			}
+		} else {
+			switch (err.error) {
+				case 'RepoNotFound':
+				case 'SpaceNotFound': {
+					return new SpaceRepoUnavailableError(audience, 'not-found', { cause: err });
+				}
+				case 'RepoTakendown': {
+					return new SpaceRepoUnavailableError(audience, 'takendown', { cause: err });
+				}
+				case 'RepoDeactivated': {
+					return new SpaceRepoUnavailableError(audience, 'deactivated', { cause: err });
+				}
+				case 'RepoSuspended': {
+					return new SpaceRepoUnavailableError(audience, 'suspended', { cause: err });
+				}
+			}
+		}
+
+		return err;
+	}
+
 	async #withCredentialRetry<R extends { ok: true }>(
 		audience: Did,
+		role: HostRole,
 		signal: AbortSignal | undefined,
 		run: (client: Client, authHeaders: Record<string, string>) => Promise<R | FailedClientResponse>,
 	): Promise<R> {
@@ -980,17 +1057,16 @@ export class SpaceReader {
 		try {
 			return await execute(false);
 		} catch (err) {
-			if (err instanceof ClientResponseError && err.error === 'SpaceDeleted') {
-				this.#credentialResolver.evict?.(this.space);
-				throw err;
-			}
-
-			if (!isCredentialRetryError(err)) {
-				throw err;
+			if (!isCredentialRetryError(err, role)) {
+				throw this.#classifyHostError(err, audience, role);
 			}
 
 			this.#credentialResolver.evict?.(this.space);
-			return await execute(true);
+			try {
+				return await execute(true);
+			} catch (retryErr) {
+				throw this.#classifyHostError(retryErr, audience, role);
+			}
 		}
 	}
 
@@ -1016,7 +1092,7 @@ export class SpaceReader {
 	): Promise<T> {
 		const runWithKemKey = (kemKey: DidKeyString): Promise<T> => {
 			return run((send) => {
-				return this.#withCredentialRetry(repo, signal, async (client, authHeaders) => {
+				return this.#withCredentialRetry(repo, 'writer', signal, async (client, authHeaders) => {
 					const { keyShare, secret } = await encapsulate(kemKey);
 					const res = await send(client, {
 						...authHeaders,
