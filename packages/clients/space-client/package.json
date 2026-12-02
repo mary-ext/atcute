@@ -25,6 +25,7 @@
 		"./credentials": "./dist/credentials.js",
 		"./reader": "./dist/reader.js",
 		"./notify": "./dist/notify.js",
+		"./verifier": "./dist/verifier.js",
 		"./errors": "./dist/errors.js"
 	},
 	"publishConfig": {

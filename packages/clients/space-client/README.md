@@ -228,3 +228,57 @@ app.post('/xrpc/com.atproto.space.notifySpaceUpdate', async (c) => {
 	}
 });
 ```
+
+### presenting and verifying space credentials toward your own service
+
+apps can also accept a member's space credential directly (for example, to gate an appview search or
+live endpoint) by addressing the RFC 9421 proof-of-possession signature to the service's own DID.
+
+client side:
+
+```ts
+import { credentialHeaders } from '@atcute/space-client/credentials';
+
+const cred = await credentialResolver.resolve(space);
+const headers = await credentialHeaders(cred, 'did:web:api.example.com');
+
+const res = await fetch(
+	`https://api.example.com/xrpc/com.example.search?space=${encodeURIComponent(space)}`,
+	{
+		headers,
+	},
+);
+```
+
+service side:
+
+```ts
+import { SpaceCredentialVerifier } from '@atcute/space-client/verifier';
+
+const credentialVerifier = new SpaceCredentialVerifier({
+	didResolver,
+	// pass `null` when audience varies per request (e.g. a repo host) and pass `audience` per call
+	audience: 'did:web:api.example.com',
+});
+
+app.get('/xrpc/com.example.search', async (c) => {
+	const auth = await credentialVerifier.verify(c.req.raw.headers, {
+		space: requestedSpace,
+		signal: c.req.raw.signal,
+	});
+	if (!auth.ok) {
+		return c.json(
+			{ error: auth.error, message: auth.message },
+			auth.error === 'InvalidCredential' ? 400 : 401,
+		);
+	}
+
+	// auth.value: { space, authority, audience, jti, keyId, issuedAt, expiresAt }
+});
+```
+
+repo hosts honoring `com.atproto.space.notifyCredentialsRevoked` should check revocation for
+`(auth.value.space, auth.value.jti)` after verification succeeds. when verifying credentials without
+an expected `space`, unverified tokens can still name arbitrary `did:web` authorities, so configure
+`didResolver`'s `fetch` to reject non-public addresses (see
+[server-side resolution and SSRF](../../identity/identity-resolver/README.md#server-side-resolution-and-ssrf)).
