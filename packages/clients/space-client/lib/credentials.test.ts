@@ -121,13 +121,32 @@ describe('space credential providers', () => {
 		expect(await provider(SPACE)).toBe('minted-delegation');
 	});
 
-	it('throws SpaceHostResolutionError when authority DID document lacks #atproto_pds', async () => {
-		const provider = createSpaceCredentialProvider({
-			didResolver: {
-				resolve: async (did) => makeDidDoc(did),
+	it('validates #atproto_pds URLs (requires https: or loopback http:)', async () => {
+		const noPds = createSpaceCredentialProvider({
+			didResolver: { resolve: async (did) => makeDidDoc(did) },
+		});
+		await expect(noPds.getCredential(SPACE)).rejects.toThrow(SpaceHostResolutionError);
+
+		const unsafeHttp = createSpaceCredentialProvider({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'http://authority.example') },
+		});
+		await expect(unsafeHttp.getCredential(SPACE)).rejects.toThrow(/expected https:/);
+
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const loopback = createSpaceCredentialProvider({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'http://localhost:3000') },
+			fetch: async (input, init) => {
+				const body: { credentialKey: `did:key:${string}` } = await new Request(input, init).json();
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt });
 			},
 		});
-
-		await expect(provider.getCredential(SPACE)).rejects.toThrow(SpaceHostResolutionError);
+		const cred = await loopback.getCredential(SPACE);
+		expect(cred.space).toBe(SPACE);
 	});
 });

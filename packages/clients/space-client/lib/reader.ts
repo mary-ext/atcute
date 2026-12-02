@@ -41,6 +41,7 @@ import { concat, toSha256 } from '@atcute/uint8array';
 
 import type { SpaceCredential, SpaceCredentialProvider } from './credentials.ts';
 import { SpaceBlobCidMismatchError, SpaceBlobTooLargeError, SpaceHostResolutionError } from './errors.ts';
+import { assertValidPdsUrl } from './internal/pds.ts';
 
 // #region public types
 
@@ -740,7 +741,8 @@ export class SpaceReader {
 		if (!pds) {
 			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_pds endpoint`);
 		}
-		return pds;
+
+		return assertValidPdsUrl(pds, did);
 	}
 
 	async #resolveKemKey(did: Did, signal?: AbortSignal, noCache?: boolean): Promise<DidKeyString> {

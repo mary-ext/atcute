@@ -19,6 +19,7 @@ import {
 import { createClientAttestation, parseSpaceToken, spaceHostAud } from '@atcute/space/token';
 
 import { SpaceDelegationSpentError, SpaceHostResolutionError } from './errors.ts';
+import { assertValidPdsUrl } from './internal/pds.ts';
 
 /** a minted space credential paired with the P-256 key it is bound to */
 export interface SpaceCredential {
@@ -123,6 +124,7 @@ export const createSpaceCredentialProvider = (
 			if (!pds) {
 				throw new SpaceHostResolutionError(`DID document for ${spaceDid} has no #atproto_pds endpoint`);
 			}
+			assertValidPdsUrl(pds, spaceDid);
 
 			const keyId = await keypair.exportPublicKey('did');
 			const hostClient = new Client({ handler: simpleFetchHandler({ service: pds, fetch: fetchImpl }) });
