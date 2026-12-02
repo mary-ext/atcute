@@ -1,7 +1,7 @@
 {
 	"name": "@atcute/space-client",
 	"version": "0.0.0",
-	"description": "AT Protocol spaces credential provider and verified cross-PDS reader",
+	"description": "AT Protocol spaces credential resolver and verified cross-PDS reader",
 	"keywords": [
 		"atproto",
 		"space",

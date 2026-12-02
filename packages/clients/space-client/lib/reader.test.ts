@@ -22,7 +22,7 @@ import { encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
-import { cacheSpaceCredentialProvider, createSpaceCredentialProvider } from './credentials.ts';
+import { XrpcSpaceCredentialResolver } from './credentials.ts';
 import { SpaceBlobCidMismatchError, SpaceBlobTooLargeError } from './errors.ts';
 import { SpaceReader } from './reader.ts';
 
@@ -398,13 +398,11 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		},
 	};
 
-	const credentialProvider = cacheSpaceCredentialProvider(
-		createSpaceCredentialProvider({ didResolver, fetch: mockFetch }),
-	);
+	const credentialResolver = new XrpcSpaceCredentialResolver({ didResolver, fetch: mockFetch });
 
 	const reader = new SpaceReader({
 		space: SPACE,
-		credentialProvider,
+		credentialResolver,
 		didResolver,
 		fetch: mockFetch,
 	});
@@ -491,7 +489,7 @@ describe('SpaceReader', () => {
 		const afterRotate = await env.reader.getLatestCommit(WRITER);
 		expect(afterRotate.rev).toBe(REV_1);
 
-		// simulate CredentialRevoked -> auto-invalidate, re-authorize, & use a fresh HPKE keyShare
+		// simulate CredentialRevoked -> auto-evict, re-authorize, & use a fresh HPKE keyShare
 		env.seenAcceptSignatures.length = 0;
 		env.revokeNextRequest();
 		const afterRevoke = await env.reader.getLatestCommit(WRITER);

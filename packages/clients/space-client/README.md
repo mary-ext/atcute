@@ -1,6 +1,6 @@
 # @atcute/space-client
 
-credential provider and verified cross-PDS reader for AT Protocol spaces.
+credential resolver and verified cross-PDS reader for AT Protocol spaces.
 
 ```sh
 npm install @atcute/space-client
@@ -18,11 +18,11 @@ repositories in a space:
 
 ## usage
 
-### setting up a credential provider
+### setting up a credential resolver
 
-provide a `DidDocumentResolver` (from `@atcute/identity-resolver`) and a delegation token source.
-wrap with `cacheSpaceCredentialProvider` for long-lived syncers (and call `clear()` on logout or
-session switch), or leave uncached for per-request readers:
+construct one `XrpcSpaceCredentialResolver` per principal/session with a `DidDocumentResolver` (from
+`@atcute/identity-resolver`) and a delegation token source. credentials are cached in memory per
+space, deduplicated while in flight, and proactively renewed before expiry:
 
 ```ts
 import {
@@ -31,8 +31,7 @@ import {
 	WebDidDocumentResolver,
 } from '@atcute/identity-resolver';
 import {
-	cacheSpaceCredentialProvider,
-	createSpaceCredentialProvider,
+	XrpcSpaceCredentialResolver,
 	delegationTokenProviderFromClient,
 } from '@atcute/space-client/credentials';
 
@@ -43,18 +42,22 @@ const didResolver = new CompositeDidDocumentResolver({
 	},
 });
 
-const credentialProvider = cacheSpaceCredentialProvider(
-	createSpaceCredentialProvider({
-		didResolver,
-		// omit for anonymous reads of public-read spaces
-		delegationTokenProvider: delegationTokenProviderFromClient(userPdsClient),
-	}),
-);
+const credentialResolver = new XrpcSpaceCredentialResolver({
+	didResolver,
+	// omit for anonymous reads of public-read spaces
+	delegationTokenProvider: delegationTokenProviderFromClient(userPdsClient),
+});
 ```
 
-for spaces restricted to specific OAuth clients, pass `clientAttestationProvider` using
+never share a resolver across different users: a credential carries the principal's access. build a
+new resolver on session switch, and call `credentialResolver.evict(space)` when a deletion or
+revocation notice arrives.
+
+for service-account self-delegation, use `delegationTokenProviderFromKeypair`. for spaces restricted
+to specific OAuth clients, pass `clientAttestationProvider` using
 `clientAttestationProviderFromKeypair` or `clientAttestationProviderFromSigner` (for external JWT
-signers such as `@atcute/oauth-crypto` + `@atcute/oauth-keyset`).
+signers such as `@atcute/oauth-crypto` + `@atcute/oauth-keyset`). for multi-candidate syncers or
+custom caching strategies, implement `SpaceCredentialResolver` directly using `authorizeSpaceSync`.
 
 ### reading records and blobs
 
@@ -65,7 +68,7 @@ import { SpaceReader } from '@atcute/space-client/reader';
 
 const reader = new SpaceReader({
 	space: 'at:space/did:plc:.../com.example.forum/general',
-	credentialProvider,
+	credentialResolver,
 	didResolver,
 });
 
@@ -121,7 +124,7 @@ for large repositories where you want to process records without buffering them 
 
 ### receiving space update notifications
 
-if you register a `notifyRegistrationProvider` on your credential provider, use
+if you register a `notifyRegistrationProvider` on your credential resolver, use
 `SpaceNotifyVerifier` in your webhook routes to validate inbound `confirmRegistration` and
 `notifySpaceUpdate` payloads and compare the body `token` in constant time:
 

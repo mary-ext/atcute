@@ -39,7 +39,11 @@ import {
 } from '@atcute/space/repo';
 import { concat, toSha256 } from '@atcute/uint8array';
 
-import type { SpaceCredential, SpaceCredentialProvider } from './credentials.ts';
+import type {
+	ResolveSpaceCredentialOptions,
+	SpaceCredential,
+	SpaceCredentialResolver,
+} from './credentials.ts';
 import { SpaceBlobCidMismatchError, SpaceBlobTooLargeError, SpaceHostResolutionError } from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
 
@@ -49,8 +53,8 @@ import { assertValidPdsUrl } from './internal/pds.ts';
 export interface SpaceReaderOptions {
 	/** space URI to read from */
 	readonly space: SpaceRef;
-	/** credential provider used to authorize requests against the space host and writer PDSes */
-	readonly credentialProvider: SpaceCredentialProvider;
+	/** credential resolver used to authorize requests against the space host and writer PDSes */
+	readonly credentialResolver: SpaceCredentialResolver;
 	/** DID document resolver used to resolve PDS endpoints and `#atproto_kem` keys */
 	readonly didResolver: DidDocumentResolver;
 	/** custom `fetch` implementation used for all outbound host requests */
@@ -249,10 +253,16 @@ export class SpaceReader {
 	readonly space: SpaceRef;
 	readonly spaceDid: Did;
 
-	readonly #credentialProvider: SpaceCredentialProvider;
+	readonly #credentialResolver: SpaceCredentialResolver;
 	readonly #didResolver: DidDocumentResolver;
 	readonly #fetch: typeof globalThis.fetch;
 
+	/**
+	 * creates a new space reader.
+	 *
+	 * @param options space ref, credential resolver, DID document resolver, and optional custom `fetch`
+	 * @throws {TypeError} if `options.space` is not a valid space ref
+	 */
 	constructor(options: SpaceReaderOptions) {
 		if (!isSpaceRef(options.space)) {
 			throw new TypeError(`invalid space ref: ${options.space}`);
@@ -261,7 +271,7 @@ export class SpaceReader {
 		const { spaceDid } = parseSpaceRef(options.space);
 		this.space = options.space;
 		this.spaceDid = spaceDid;
-		this.#credentialProvider = options.credentialProvider;
+		this.#credentialResolver = options.credentialResolver;
 		this.#didResolver = options.didResolver;
 		this.#fetch = options.fetch ?? globalThis.fetch;
 	}
@@ -272,8 +282,8 @@ export class SpaceReader {
 	 * @param options additional options
 	 * @returns active space credential
 	 */
-	authorize(options?: { signal?: AbortSignal; forceRefresh?: boolean }): Promise<SpaceCredential> {
-		return this.#credentialProvider.getCredential(this.space, options);
+	authorize(options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential> {
+		return this.#credentialResolver.resolve(this.space, options);
 	}
 
 	/**
@@ -950,10 +960,10 @@ export class SpaceReader {
 		signal: AbortSignal | undefined,
 		run: (client: Client, authHeaders: Record<string, string>) => Promise<R | FailedClientResponse>,
 	): Promise<R> {
-		const execute = async (forceRefresh: boolean): Promise<R> => {
+		const execute = async (noCache: boolean): Promise<R> => {
 			const [pds, cred] = await Promise.all([
-				this.#resolvePds(audience, signal, forceRefresh),
-				this.#credentialProvider.getCredential(this.space, { signal, forceRefresh }),
+				this.#resolvePds(audience, signal, noCache),
+				this.#credentialResolver.resolve(this.space, { signal, noCache }),
 			]);
 
 			const headers = await getCredentialPopHeaders(cred, audience);
@@ -971,7 +981,7 @@ export class SpaceReader {
 			return await execute(false);
 		} catch (err) {
 			if (err instanceof ClientResponseError && err.error === 'SpaceDeleted') {
-				this.#credentialProvider.invalidate?.(this.space);
+				this.#credentialResolver.evict?.(this.space);
 				throw err;
 			}
 
@@ -979,7 +989,7 @@ export class SpaceReader {
 				throw err;
 			}
 
-			this.#credentialProvider.invalidate?.(this.space);
+			this.#credentialResolver.evict?.(this.space);
 			return await execute(true);
 		}
 	}

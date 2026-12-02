@@ -9,14 +9,23 @@ import { createSpaceCredential, parseSpaceToken, verifySpaceToken } from '@atcut
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-	cacheSpaceCredentialProvider,
+	XrpcSpaceCredentialResolver,
+	authorizeSpaceSync,
 	clientAttestationProviderFromKeypair,
 	clientAttestationProviderFromSigner,
-	createSpaceCredentialProvider,
 	delegationTokenProviderFromClient,
 	delegationTokenProviderFromKeypair,
 } from './credentials.ts';
-import { SpaceHostResolutionError } from './errors.ts';
+import {
+	FailedSpaceCredentialResolutionError,
+	SpaceAccessDeniedError,
+	SpaceCredentialResolutionError,
+	SpaceDelegationError,
+	SpaceDeletedError,
+	SpaceHostResolutionError,
+	SpaceSuspendedError,
+	SpaceTokenRejectedError,
+} from './errors.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
 const APP_DID: Did = 'did:web:app.example';
@@ -29,7 +38,13 @@ const makeDidDoc = (did: Did, pds?: string): DidDocument => ({
 	service: pds ? [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: pds }] : [],
 });
 
-describe('space credential providers', () => {
+const makeErrorResolver = (error: string) =>
+	new XrpcSpaceCredentialResolver({
+		didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+		fetch: async () => Response.json({ error, message: error }, { status: 400 }),
+	});
+
+describe('space credential resolver', () => {
 	it('exchanges delegation + client attestation + notify at authority PDS and caches credentials', async () => {
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
 		const clientKey = await P256PrivateKeyExportable.createKeypair();
@@ -48,7 +63,6 @@ describe('space credential providers', () => {
 				} = await new Request(input, init).json();
 				authorizeCalls.push(body);
 
-				// verify client attestation
 				const attest = await verifySpaceToken('clientAttestation', String(body.clientAttestation), {
 					getSigningKey: () => clientDidKey,
 					aud: `${AUTHORITY}#atproto_pds`,
@@ -72,7 +86,7 @@ describe('space credential providers', () => {
 			resolve: vi.fn(async (did) => makeDidDoc(did, 'https://authority.example')),
 		};
 
-		const base = createSpaceCredentialProvider({
+		const resolver = new XrpcSpaceCredentialResolver({
 			didResolver,
 			delegationTokenProvider: async () => 'delegation.jwt.token',
 			clientAttestationProvider: clientAttestationProviderFromKeypair({
@@ -87,10 +101,8 @@ describe('space credential providers', () => {
 			fetch: mockFetch,
 		});
 
-		const cached = cacheSpaceCredentialProvider(base);
-
 		// concurrent requests deduplicate into a single authorizeSpaceSync call
-		const [c1, c2] = await Promise.all([cached.getCredential(SPACE), cached.getCredential(SPACE)]);
+		const [c1, c2] = await Promise.all([resolver.resolve(SPACE), resolver.resolve(SPACE)]);
 		expect(c1).toBe(c2);
 		expect(authorizeCalls).toHaveLength(1);
 		expect(authorizeCalls[0]).toMatchObject({
@@ -101,47 +113,49 @@ describe('space credential providers', () => {
 		expect(c1.spaceRev).toBe('3kbcq3p7ad42b');
 		expect(parseSpaceToken('credential', c1.token).payload.sub).toBe(SPACE);
 
-		// clear() evicts all cached credentials
-		cached.clear?.();
-		const c3 = await cached.getCredential(SPACE);
+		// evict() drops the cached entry for that space
+		resolver.evict(SPACE);
+		const c3 = await resolver.resolve(SPACE);
 		expect(c3).not.toBe(c1);
 		expect(authorizeCalls).toHaveLength(2);
 	});
 
-	it('does not cache stale in-flight credentials after clear()', async () => {
-		let resolveFirst!: (cred: Awaited<ReturnType<typeof cached.getCredential>>) => void;
+	it('does not cache stale in-flight credentials after evict()', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let releaseFirst!: () => void;
 		let callCount = 0;
 
-		const keypair = await P256PrivateKeyExportable.createKeypair();
-		const keyId = await keypair.exportPublicKey('did');
-		const makeCred = (token: string) => ({
-			token,
-			space: SPACE,
-			keypair,
-			keyId,
-			issuedAt: Date.now(),
-			expiresAt: Date.now() + 60_000,
-		});
-
-		const cached = cacheSpaceCredentialProvider({
-			getCredential() {
+		const resolver = new XrpcSpaceCredentialResolver({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			fetch: async (input, init) => {
 				callCount++;
+				const body: { credentialKey: `did:key:${string}` } = await new Request(input, init).json();
 				if (callCount === 1) {
-					return new Promise((resolve) => {
-						resolveFirst = resolve;
+					await new Promise<void>((resolve) => {
+						releaseFirst = resolve;
 					});
 				}
-				return Promise.resolve(makeCred('fresh-token'));
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+					expiresInSec: 600,
+				});
+				return Response.json({ credential: jwt });
 			},
 		});
 
-		const firstPromise = cached.getCredential(SPACE);
-		cached.clear?.();
-		resolveFirst(makeCred('stale-token'));
-		await firstPromise;
+		const firstPromise = resolver.resolve(SPACE);
+		await vi.waitFor(() => {
+			expect(releaseFirst).toBeDefined();
+		});
+		resolver.evict(SPACE);
+		releaseFirst();
+		const first = await firstPromise;
 
-		const next = await cached.getCredential(SPACE);
-		expect(next.token).toBe('fresh-token');
+		const next = await resolver.resolve(SPACE);
+		expect(next).not.toBe(first);
 		expect(callCount).toBe(2);
 	});
 
@@ -160,38 +174,237 @@ describe('space credential providers', () => {
 				sub: body.space,
 				keyId: body.credentialKey,
 				keypair: authorityKey,
-				expiresInSec: 10, // shorter than default 15s leeway
+				expiresInSec: 10, // shorter than default 60s leeway
 			});
 			return Response.json({ credential: jwt });
 		};
 
-		const cached = cacheSpaceCredentialProvider(
-			createSpaceCredentialProvider({
-				didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
-				fetch: mockFetch,
-			}),
-			{ leewayMs: 15_000, maxEntries: 1 },
-		);
+		const resolver = new XrpcSpaceCredentialResolver({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			fetch: mockFetch,
+			maxEntries: 1,
+		});
 
-		const a1 = await cached.getCredential(SPACE);
-		const a2 = await cached.getCredential(SPACE);
+		const a1 = await resolver.resolve(SPACE);
+		const a2 = await resolver.resolve(SPACE);
 		expect(a1).toBe(a2);
 		expect(calls).toBe(1);
 
 		// inserting SPACE_2 evicts SPACE under maxEntries: 1
-		await cached.getCredential(SPACE_2);
+		await resolver.resolve(SPACE_2);
 		expect(calls).toBe(2);
-		const a3 = await cached.getCredential(SPACE);
+		const a3 = await resolver.resolve(SPACE);
 		expect(a3).not.toBe(a1);
 		expect(calls).toBe(3);
 	});
 
-	it('rejects credentials whose cnf.kid does not match the requested key', async () => {
+	it('evicts cached credentials when a refresh fails with SpaceDeletedError or SpaceAccessDeniedError', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let mode: 'ok' | 'deleted' | 'denied' = 'ok';
+		let calls = 0;
+
+		const resolver = new XrpcSpaceCredentialResolver({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			fetch: async (input, init) => {
+				calls++;
+				if (mode === 'deleted') {
+					return Response.json({ error: 'SpaceDeleted', message: 'gone' }, { status: 400 });
+				}
+				if (mode === 'denied') {
+					return Response.json({ error: 'AccountNotAuthorized', message: 'denied' }, { status: 400 });
+				}
+				const body: { credentialKey: `did:key:${string}` } = await new Request(input, init).json();
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt });
+			},
+		});
+
+		const first = await resolver.resolve(SPACE);
+		expect(calls).toBe(1);
+
+		mode = 'deleted';
+		await expect(resolver.resolve(SPACE, { noCache: true })).rejects.toThrow(SpaceDeletedError);
+
+		// cache entry was evicted, so a normal resolve hits the network again
+		mode = 'ok';
+		const second = await resolver.resolve(SPACE);
+		expect(second).not.toBe(first);
+		expect(calls).toBe(3);
+
+		mode = 'denied';
+		await expect(resolver.resolve(SPACE, { noCache: true })).rejects.toThrow(SpaceAccessDeniedError);
+
+		mode = 'ok';
+		const third = await resolver.resolve(SPACE);
+		expect(third).not.toBe(second);
+		expect(calls).toBe(5);
+	});
+
+	it('classifies authority XRPC errors into typed SpaceCredentialResolutionError subclasses', async () => {
+		await expect(makeErrorResolver('SpaceDeleted').resolve(SPACE)).rejects.toThrow(SpaceDeletedError);
+
+		for (const [wire, reason] of [
+			['SpaceNotFound', 'not-found'],
+			['AccountNotAuthorized', 'account-not-authorized'],
+			['AppNotAuthorized', 'app-not-authorized'],
+			['NotAuthorized', 'not-authorized'],
+		] as const) {
+			const err = await makeErrorResolver(wire)
+				.resolve(SPACE)
+				.catch((e: unknown) => e);
+			expect(err).toBeInstanceOf(SpaceAccessDeniedError);
+			expect(err).toBeInstanceOf(SpaceCredentialResolutionError);
+			if (err instanceof SpaceAccessDeniedError) {
+				expect(err.space).toBe(SPACE);
+				expect(err.reason).toBe(reason);
+			}
+		}
+
+		for (const [wire, reason] of [
+			['RepoTakendown', 'takendown'],
+			['RepoDeactivated', 'deactivated'],
+			['RepoSuspended', 'suspended'],
+		] as const) {
+			const err = await makeErrorResolver(wire)
+				.resolve(SPACE)
+				.catch((e: unknown) => e);
+			expect(err).toBeInstanceOf(SpaceSuspendedError);
+			if (err instanceof SpaceSuspendedError) {
+				expect(err.space).toBe(SPACE);
+				expect(err.reason).toBe(reason);
+			}
+		}
+
+		const regErr = await makeErrorResolver('RegistrationNotConfirmed')
+			.resolve(SPACE)
+			.catch((e: unknown) => e);
+		expect(regErr).toBeInstanceOf(FailedSpaceCredentialResolutionError);
+	});
+
+	it('wraps delegationTokenProvider failures in SpaceDelegationError', async () => {
+		const pdsErr = new Error('user PDS unreachable');
+		const err = await authorizeSpaceSync(SPACE, {
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			delegationTokenProvider: async () => {
+				throw pdsErr;
+			},
+		}).catch((e: unknown) => e);
+
+		expect(err).toBeInstanceOf(SpaceDelegationError);
+		expect(err).toBeInstanceOf(SpaceCredentialResolutionError);
+		if (err instanceof SpaceDelegationError) {
+			expect(err.space).toBe(SPACE);
+			expect(err.cause).toBe(pdsErr);
+		}
+	});
+
+	it('retries once with fresh tokens when authority rejects delegation or client attestation', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let delCount = 0;
+		let attCount = 0;
+		let attempts = 0;
+
+		const cred = await authorizeSpaceSync(SPACE, {
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			delegationTokenProvider: async () => `del-${++delCount}`,
+			clientAttestationProvider: async () => `att-${++attCount}`,
+			fetch: async (input, init) => {
+				attempts++;
+				const body: {
+					credentialKey: `did:key:${string}`;
+					delegationToken?: string;
+					clientAttestation?: string;
+				} = await new Request(input, init).json();
+				if (attempts === 1) {
+					expect(body.delegationToken).toBe('del-1');
+					expect(body.clientAttestation).toBe('att-1');
+					return Response.json({ error: 'InvalidClientAttestation' }, { status: 400 });
+				}
+				// both single-use tokens are freshly minted on retry
+				expect(body.delegationToken).toBe('del-2');
+				expect(body.clientAttestation).toBe('att-2');
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt });
+			},
+		});
+
+		expect(cred.space).toBe(SPACE);
+		expect(attempts).toBe(2);
+
+		// throws SpaceTokenRejectedError if the retry also fails
+		let rejectAttempts = 0;
+		const err = await authorizeSpaceSync(SPACE, {
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			delegationTokenProvider: async () => 'bad-del',
+			fetch: async () => {
+				rejectAttempts++;
+				return Response.json({ error: 'InvalidDelegationToken' }, { status: 400 });
+			},
+		}).catch((e: unknown) => e);
+
+		expect(rejectAttempts).toBe(2);
+		expect(err).toBeInstanceOf(SpaceTokenRejectedError);
+		if (err instanceof SpaceTokenRejectedError) {
+			expect(err.tokenType).toBe('delegation');
+		}
+	});
+
+	it('re-resolves authority DID once on migration and retries against the new PDS', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let delCount = 0;
+		const seenHosts: string[] = [];
+
+		const cred = await authorizeSpaceSync(SPACE, {
+			didResolver: {
+				resolve: async (did, opts) =>
+					makeDidDoc(did, opts?.noCache ? 'https://new-pds.example' : 'https://old-pds.example'),
+			},
+			delegationTokenProvider: async () => `del-${++delCount}`,
+			fetch: async (input, init) => {
+				const url = new URL(
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+				);
+				seenHosts.push(url.origin);
+
+				if (url.origin === 'https://old-pds.example') {
+					return Response.json({ error: 'SpaceNotFound' }, { status: 400 });
+				}
+
+				const body: { credentialKey: `did:key:${string}`; delegationToken?: string } = await new Request(
+					input,
+					init,
+				).json();
+				expect(body.delegationToken).toBe('del-2');
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt });
+			},
+		});
+
+		expect(cred.space).toBe(SPACE);
+		expect(seenHosts).toEqual(['https://old-pds.example', 'https://new-pds.example']);
+	});
+
+	it('wraps invalid credential JWT claims in FailedSpaceCredentialResolutionError', async () => {
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
 		const wrongHolderKey = await P256PrivateKeyExportable.createKeypair();
 		const wrongHolderDid = await wrongHolderKey.exportPublicKey('did');
 
-		const provider = createSpaceCredentialProvider({
+		const err = await authorizeSpaceSync(SPACE, {
 			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
 			fetch: async () => {
 				const jwt = await createSpaceCredential({
@@ -202,9 +415,87 @@ describe('space credential providers', () => {
 				});
 				return Response.json({ credential: jwt });
 			},
+		}).catch((e: unknown) => e);
+
+		expect(err).toBeInstanceOf(FailedSpaceCredentialResolutionError);
+		if (err instanceof FailedSpaceCredentialResolutionError) {
+			expect(err.cause).toBeInstanceOf(SpaceTokenError);
+		}
+	});
+
+	it('propagates AbortError without wrapping', async () => {
+		const controller = new AbortController();
+		controller.abort(new DOMException('aborted', 'AbortError'));
+
+		const err = await authorizeSpaceSync(SPACE, {
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			signal: controller.signal,
+		}).catch((e: unknown) => e);
+
+		expect(err).toBeInstanceOf(DOMException);
+		expect(err).not.toBeInstanceOf(SpaceCredentialResolutionError);
+	});
+
+	it('isolates per-caller AbortSignals across deduplicated in-flight requests', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let releaseFetch: (() => void) | undefined;
+		let underlyingAborted = false;
+
+		const resolver = new XrpcSpaceCredentialResolver({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			fetch: async (input, init) => {
+				init?.signal?.addEventListener('abort', () => {
+					underlyingAborted = true;
+				});
+				const body: { credentialKey: `did:key:${string}` } = await new Request(input, init).json();
+				await new Promise<void>((resolve, reject) => {
+					releaseFetch = resolve;
+					init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+				});
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt });
+			},
 		});
 
-		await expect(provider.getCredential(SPACE)).rejects.toThrow(SpaceTokenError);
+		// aborting caller A does not abort caller B sharing the same in-flight request
+		const ctrlA = new AbortController();
+		const ctrlB = new AbortController();
+		const reqA = resolver.resolve(SPACE, { signal: ctrlA.signal });
+		const reqB = resolver.resolve(SPACE, { signal: ctrlB.signal });
+
+		await vi.waitFor(() => {
+			expect(releaseFetch).toBeDefined();
+		});
+
+		ctrlA.abort(new DOMException('caller A aborted', 'AbortError'));
+		await expect(reqA).rejects.toThrow(/caller A aborted/);
+		expect(underlyingAborted).toBe(false);
+
+		releaseFetch!();
+		const credB = await reqB;
+		expect(credB.space).toBe(SPACE);
+
+		// pre-aborted signal rejects even when the cache is warm
+		const preAborted = new AbortController();
+		preAborted.abort(new DOMException('already aborted', 'AbortError'));
+		await expect(resolver.resolve(SPACE, { signal: preAborted.signal })).rejects.toThrow(/already aborted/);
+
+		// when all waiters abort, the underlying authorizeSpaceSync request is cancelled
+		resolver.evict(SPACE);
+		releaseFetch = undefined;
+		const ctrlC = new AbortController();
+		const reqC = resolver.resolve(SPACE, { signal: ctrlC.signal });
+		await vi.waitFor(() => {
+			expect(releaseFetch).toBeDefined();
+		});
+		ctrlC.abort(new DOMException('caller C aborted', 'AbortError'));
+		await expect(reqC).rejects.toThrow(/caller C aborted/);
+		expect(underlyingAborted).toBe(true);
 	});
 
 	it('supports custom JWT signers via clientAttestationProviderFromSigner', async () => {
@@ -266,18 +557,27 @@ describe('space credential providers', () => {
 	});
 
 	it('validates #atproto_pds URLs (requires https: or loopback http:)', async () => {
-		const noPds = createSpaceCredentialProvider({
+		const noPdsErr = await authorizeSpaceSync(SPACE, {
 			didResolver: { resolve: async (did) => makeDidDoc(did) },
-		});
-		await expect(noPds.getCredential(SPACE)).rejects.toThrow(SpaceHostResolutionError);
+		}).catch((e: unknown) => e);
+		expect(noPdsErr).toBeInstanceOf(FailedSpaceCredentialResolutionError);
+		if (noPdsErr instanceof FailedSpaceCredentialResolutionError) {
+			expect(noPdsErr.cause).toBeInstanceOf(SpaceHostResolutionError);
+		}
 
-		const unsafeHttp = createSpaceCredentialProvider({
+		const unsafeErr = await authorizeSpaceSync(SPACE, {
 			didResolver: { resolve: async (did) => makeDidDoc(did, 'http://authority.example') },
-		});
-		await expect(unsafeHttp.getCredential(SPACE)).rejects.toThrow(/expected https:/);
+		}).catch((e: unknown) => e);
+		expect(unsafeErr).toBeInstanceOf(FailedSpaceCredentialResolutionError);
+		if (unsafeErr instanceof FailedSpaceCredentialResolutionError) {
+			expect(unsafeErr.cause).toBeInstanceOf(SpaceHostResolutionError);
+			if (unsafeErr.cause instanceof SpaceHostResolutionError) {
+				expect(unsafeErr.cause.message).toMatch(/expected https:/);
+			}
+		}
 
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
-		const loopback = createSpaceCredentialProvider({
+		const loopback = new XrpcSpaceCredentialResolver({
 			didResolver: { resolve: async (did) => makeDidDoc(did, 'http://localhost:3000') },
 			fetch: async (input, init) => {
 				const body: { credentialKey: `did:key:${string}` } = await new Request(input, init).json();
@@ -290,7 +590,7 @@ describe('space credential providers', () => {
 				return Response.json({ credential: jwt });
 			},
 		});
-		const cred = await loopback.getCredential(SPACE);
+		const cred = await loopback.resolve(SPACE);
 		expect(cred.space).toBe(SPACE);
 	});
 });

@@ -26,8 +26,19 @@ import {
 	spaceHostAud,
 } from '@atcute/space/token';
 
-import { SpaceHostResolutionError } from './errors.ts';
+import {
+	FailedSpaceCredentialResolutionError,
+	SpaceAccessDeniedError,
+	type SpaceCredentialResolutionError,
+	SpaceDelegationError,
+	SpaceDeletedError,
+	SpaceHostResolutionError,
+	SpaceSuspendedError,
+	SpaceTokenRejectedError,
+} from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
+
+// #region public types
 
 /** a minted space credential paired with the P-256 key it is bound to */
 export interface SpaceCredential {
@@ -67,21 +78,34 @@ export type NotifyRegistrationProvider = (
 	options?: { signal?: AbortSignal },
 ) => Promise<NotifyRegistration | undefined>;
 
-/** options passed when requesting a space credential */
-export interface GetSpaceCredentialOptions {
+/** options passed when resolving a space credential */
+export interface ResolveSpaceCredentialOptions {
+	/** optional abort signal for cancelling the resolution */
 	readonly signal?: AbortSignal;
-	readonly forceRefresh?: boolean;
+	/** bypass any cached credential and re-authorize with the space authority */
+	readonly noCache?: boolean;
 }
 
-/** obtains (and optionally caches) space credentials for a `SpaceReader` */
-export interface SpaceCredentialProvider {
-	getCredential(space: SpaceRef, options?: GetSpaceCredentialOptions): Promise<SpaceCredential>;
-	invalidate?(space: SpaceRef): void;
-	clear?(): void;
+/** resolves space credentials for a single principal */
+export interface SpaceCredentialResolver {
+	/**
+	 * resolves an active space credential for `space`.
+	 *
+	 * @param space space ref to authorize
+	 * @param options optional abort signal and `noCache` flag
+	 * @returns active space credential
+	 */
+	resolve(space: SpaceRef, options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential>;
+	/**
+	 * removes any cached credential entry for `space`.
+	 *
+	 * @param space space ref to evict
+	 */
+	evict?(space: SpaceRef): void;
 }
 
-/** options for {@link createSpaceCredentialProvider} */
-export interface CreateSpaceCredentialProviderOptions {
+/** shared exchange configuration for `authorizeSpaceSync` and {@link XrpcSpaceCredentialResolver} */
+export interface SpaceCredentialExchangeOptions {
 	/** DID document resolver used to locate the space authority's `#atproto_pds` endpoint */
 	readonly didResolver: DidDocumentResolver;
 	/** delegation token provider; omit for anonymous reads of public-read spaces */
@@ -94,101 +118,17 @@ export interface CreateSpaceCredentialProviderOptions {
 	readonly fetch?: typeof globalThis.fetch;
 }
 
-/**
- * creates an uncached {@link SpaceCredentialProvider} that exchanges delegation/attestation tokens at the
- * space authority's PDS via `com.atproto.space.authorizeSpaceSync`.
- *
- * @param options resolver, optional token/attestation/notify providers, and optional custom `fetch`
- * @returns uncached space credential provider
- */
-export const createSpaceCredentialProvider = (
-	options: CreateSpaceCredentialProviderOptions,
-): SpaceCredentialProvider => {
-	const {
-		didResolver,
-		delegationTokenProvider,
-		clientAttestationProvider,
-		notifyRegistrationProvider,
-		fetch: fetchImpl = globalThis.fetch,
-	} = options;
+/** options for {@link authorizeSpaceSync} */
+export interface AuthorizeSpaceSyncOptions
+	extends SpaceCredentialExchangeOptions, ResolveSpaceCredentialOptions {}
 
-	return {
-		async getCredential(space, callOptions) {
-			if (!isSpaceRef(space)) {
-				throw new TypeError(`invalid space ref: ${space}`);
-			}
-
-			const { spaceDid } = parseSpaceRef(space);
-			const signal = callOptions?.signal;
-
-			const [doc, delegationToken, clientAttestation, notify, keypair] = await Promise.all([
-				didResolver.resolve(spaceDid, { signal, noCache: callOptions?.forceRefresh }),
-				delegationTokenProvider?.(space, { signal }),
-				clientAttestationProvider?.(spaceHostAud(spaceDid), { signal }),
-				notifyRegistrationProvider?.(space, { signal }),
-				P256PrivateKeyExportable.createKeypair(),
-			]);
-
-			signal?.throwIfAborted();
-
-			const pds = getPdsEndpoint(doc);
-			if (!pds) {
-				throw new SpaceHostResolutionError(`DID document for ${spaceDid} has no #atproto_pds endpoint`);
-			}
-			assertValidPdsUrl(pds, spaceDid);
-
-			const keyId = await keypair.exportPublicKey('did');
-			const hostClient = new Client({ handler: simpleFetchHandler({ service: pds, fetch: fetchImpl }) });
-
-			const input: ComAtprotoSpaceAuthorizeSpaceSync.$input = {
-				space,
-				credentialKey: keyId,
-				delegationToken,
-				clientAttestation,
-				notify,
-			};
-
-			const output = await ok(
-				hostClient.post('com.atproto.space.authorizeSpaceSync', {
-					signal,
-					input,
-				}),
-			);
-
-			const parsedToken = parseSpaceToken('credential', output.credential);
-			if (parsedToken.payload.iss !== spaceDid) {
-				throw new SpaceTokenError(`space credential iss does not match space authority`, 'BadJwtIss');
-			}
-			if (parsedToken.payload.sub !== space) {
-				throw new SpaceTokenError(`space credential sub does not match requested space`, 'BadJwtSub');
-			}
-			if (parsedToken.payload.cnf.kid !== keyId) {
-				throw new SpaceTokenError(
-					`space credential cnf.kid does not match requested credentialKey`,
-					'BadJwtCnf',
-				);
-			}
-
-			return {
-				token: output.credential,
-				space,
-				keypair,
-				keyId,
-				issuedAt: parsedToken.payload.iat * 1000,
-				expiresAt: parsedToken.payload.exp * 1000,
-				spaceRev: output.spaceRev,
-			};
-		},
-	};
-};
-
-/** options for {@link cacheSpaceCredentialProvider} */
-export interface CacheSpaceCredentialProviderOptions {
+/** options for {@link XrpcSpaceCredentialResolver} */
+export interface XrpcSpaceCredentialResolverOptions extends SpaceCredentialExchangeOptions {
 	/**
 	 * refresh cached credentials when within this many milliseconds of expiration (capped at half the
 	 * credential's lifetime)
 	 *
-	 * @default 15_000
+	 * @default 60_000
 	 */
 	readonly leewayMs?: number;
 	/**
@@ -199,105 +139,480 @@ export interface CacheSpaceCredentialProviderOptions {
 	readonly maxEntries?: number;
 }
 
+// #endregion
+
+// #region error classification helpers
+
+const classifyAuthorizeError = (space: SpaceRef, err: unknown): SpaceCredentialResolutionError => {
+	if (err instanceof ClientResponseError) {
+		switch (err.error) {
+			case 'SpaceDeleted': {
+				return new SpaceDeletedError(space, { cause: err });
+			}
+			case 'SpaceNotFound': {
+				return new SpaceAccessDeniedError(space, 'not-found', { cause: err });
+			}
+			case 'AccountNotAuthorized': {
+				return new SpaceAccessDeniedError(space, 'account-not-authorized', { cause: err });
+			}
+			case 'AppNotAuthorized': {
+				return new SpaceAccessDeniedError(space, 'app-not-authorized', { cause: err });
+			}
+			case 'NotAuthorized': {
+				return new SpaceAccessDeniedError(space, 'not-authorized', { cause: err });
+			}
+			case 'RepoTakendown': {
+				return new SpaceSuspendedError(space, 'takendown', { cause: err });
+			}
+			case 'RepoDeactivated': {
+				return new SpaceSuspendedError(space, 'deactivated', { cause: err });
+			}
+			case 'RepoSuspended': {
+				return new SpaceSuspendedError(space, 'suspended', { cause: err });
+			}
+			case 'InvalidDelegationToken': {
+				return new SpaceTokenRejectedError(space, 'delegation', { cause: err });
+			}
+			case 'InvalidClientAttestation': {
+				return new SpaceTokenRejectedError(space, 'client-attestation', { cause: err });
+			}
+		}
+	}
+
+	return new FailedSpaceCredentialResolutionError(space, { cause: err });
+};
+
+const isPossibleMigrationError = (err: SpaceCredentialResolutionError): boolean => {
+	if (err instanceof FailedSpaceCredentialResolutionError) {
+		return true;
+	}
+	if (err instanceof SpaceAccessDeniedError && err.reason === 'not-found') {
+		return true;
+	}
+	if (err instanceof SpaceSuspendedError && err.reason === 'deactivated') {
+		return true;
+	}
+	return false;
+};
+
+// #endregion
+
+// #region credential exchange & resolver
+
 /**
- * wraps a {@link SpaceCredentialProvider} with a bounded in-memory cache keyed by `SpaceRef`, in-flight
- * request deduplication, proactive refresh before expiration, and `clear()` for session switches.
+ * performs a single uncached `com.atproto.space.authorizeSpaceSync` exchange against the space authority's
+ * PDS, retrying once on rejected tokens or authority PDS migration.
  *
- * @param provider underlying credential provider
- * @param options optional cache tuning (`leewayMs`, `maxEntries`)
- * @returns cached space credential provider
+ * @param space space ref to authorize
+ * @param options resolver, optional token/attestation/notify providers, and call options
+ * @returns minted space credential bound to a fresh P-256 keypair
+ * @throws {TypeError} if `space` is not a valid space ref
+ * @throws {SpaceDeletedError} if the space authority reports that the space was deleted
+ * @throws {SpaceAccessDeniedError} if the space authority refuses access
+ * @throws {SpaceSuspendedError} if the space authority account is taken down, deactivated, or suspended
+ * @throws {SpaceTokenRejectedError} if the authority rejects the delegation or client attestation token
+ * @throws {SpaceDelegationError} if `delegationTokenProvider` fails
+ * @throws {FailedSpaceCredentialResolutionError} if DID resolution, network, or credential validation fails
  */
-export const cacheSpaceCredentialProvider = (
-	provider: SpaceCredentialProvider,
-	options?: CacheSpaceCredentialProviderOptions,
-): SpaceCredentialProvider => {
-	const leewayMs = options?.leewayMs ?? 15_000;
-	const maxEntries = options?.maxEntries ?? 1024;
-	const cached = new Map<SpaceRef, SpaceCredential>();
-	const inflight = new Map<SpaceRef, Promise<SpaceCredential>>();
-	let generation = 0;
+export const authorizeSpaceSync = async (
+	space: SpaceRef,
+	options: AuthorizeSpaceSyncOptions,
+): Promise<SpaceCredential> => {
+	if (!isSpaceRef(space)) {
+		throw new TypeError(`invalid space ref: ${space}`);
+	}
 
-	const isFresh = (cred: SpaceCredential, now: number): boolean => {
-		const effectiveLeeway = Math.min(leewayMs, Math.max(0, (cred.expiresAt - cred.issuedAt) / 2));
-		return now + effectiveLeeway < cred.expiresAt;
+	const {
+		didResolver,
+		delegationTokenProvider,
+		clientAttestationProvider,
+		notifyRegistrationProvider,
+		fetch: fetchImpl = globalThis.fetch,
+		signal,
+		noCache,
+	} = options;
+
+	signal?.throwIfAborted();
+
+	const { spaceDid } = parseSpaceRef(space);
+
+	const resolveAuthorityPds = async (bypassCache: boolean): Promise<string> => {
+		try {
+			const doc = await didResolver.resolve(spaceDid, { signal, noCache: bypassCache });
+			const pds = getPdsEndpoint(doc);
+			if (!pds) {
+				throw new SpaceHostResolutionError(`DID document for ${spaceDid} has no #atproto_pds endpoint`);
+			}
+			return assertValidPdsUrl(pds, spaceDid);
+		} catch (cause) {
+			if (signal?.aborted) {
+				throw cause;
+			}
+			throw new FailedSpaceCredentialResolutionError(space, { cause });
+		}
 	};
 
-	const prune = (now: number): void => {
-		for (const [key, cred] of cached) {
-			if (!isFresh(cred, now)) {
-				cached.delete(key);
-			}
+	const getDelegationToken = async (): Promise<string | undefined> => {
+		if (!delegationTokenProvider) {
+			return undefined;
 		}
-
-		while (cached.size > maxEntries) {
-			const oldest = cached.keys().next();
-			if (oldest.done) {
-				break;
+		try {
+			return await delegationTokenProvider(space, { signal });
+		} catch (cause) {
+			if (signal?.aborted) {
+				throw cause;
 			}
-			cached.delete(oldest.value);
+
+			throw new SpaceDelegationError(space, { cause });
 		}
 	};
 
-	return {
-		getCredential(space, callOptions) {
-			const forceRefresh = callOptions?.forceRefresh === true;
-			if (!forceRefresh) {
-				const existing = cached.get(space);
-				if (existing !== undefined) {
-					if (isFresh(existing, Date.now())) {
-						return Promise.resolve(existing);
+	const getClientAttestation = async (): Promise<string | undefined> => {
+		if (!clientAttestationProvider) {
+			return undefined;
+		}
+
+		try {
+			return await clientAttestationProvider(spaceHostAud(spaceDid), { signal });
+		} catch (cause) {
+			if (signal?.aborted) {
+				throw cause;
+			}
+
+			throw new FailedSpaceCredentialResolutionError(space, { cause });
+		}
+	};
+
+	const getNotifyRegistration = async (): Promise<NotifyRegistration | undefined> => {
+		if (!notifyRegistrationProvider) {
+			return undefined;
+		}
+
+		try {
+			return await notifyRegistrationProvider(space, { signal });
+		} catch (cause) {
+			if (signal?.aborted) {
+				throw cause;
+			}
+
+			throw new FailedSpaceCredentialResolutionError(space, { cause });
+		}
+	};
+
+	let usedNoCache = noCache === true;
+	let [pds, delegationToken, clientAttestation, notify, keypair] = await Promise.all([
+		resolveAuthorityPds(usedNoCache),
+		getDelegationToken(),
+		getClientAttestation(),
+		getNotifyRegistration(),
+		P256PrivateKeyExportable.createKeypair(),
+	]);
+
+	signal?.throwIfAborted();
+
+	const keyId = await keypair.exportPublicKey('did');
+
+	const exchange = async (
+		service: string,
+		delegation: string | undefined,
+		attestation: string | undefined,
+	): Promise<SpaceCredential> => {
+		const hostClient = new Client({ handler: simpleFetchHandler({ service, fetch: fetchImpl }) });
+
+		const input: ComAtprotoSpaceAuthorizeSpaceSync.$input = {
+			space,
+			credentialKey: keyId,
+			delegationToken: delegation,
+			clientAttestation: attestation,
+			notify,
+		};
+
+		const output = await ok(
+			hostClient.post('com.atproto.space.authorizeSpaceSync', {
+				signal,
+				input,
+			}),
+		);
+
+		const parsedToken = parseSpaceToken('credential', output.credential);
+		if (parsedToken.payload.iss !== spaceDid) {
+			throw new SpaceTokenError(`space credential iss does not match space authority`, 'BadJwtIss');
+		}
+		if (parsedToken.payload.sub !== space) {
+			throw new SpaceTokenError(`space credential sub does not match requested space`, 'BadJwtSub');
+		}
+		if (parsedToken.payload.cnf.kid !== keyId) {
+			throw new SpaceTokenError(
+				`space credential cnf.kid does not match requested credentialKey`,
+				'BadJwtCnf',
+			);
+		}
+
+		return {
+			token: output.credential,
+			space,
+			keypair,
+			keyId,
+			issuedAt: parsedToken.payload.iat * 1000,
+			expiresAt: parsedToken.payload.exp * 1000,
+			spaceRev: output.spaceRev,
+		};
+	};
+
+	let retriedToken = false;
+	let retriedMigration = false;
+
+	while (true) {
+		try {
+			return await exchange(pds, delegationToken, clientAttestation);
+		} catch (err) {
+			if (signal?.aborted) {
+				throw err;
+			}
+
+			const classified = classifyAuthorizeError(space, err);
+
+			// retry once with fresh tokens when the authority rejects a single-use delegation or attestation token
+			if (
+				!retriedToken &&
+				classified instanceof SpaceTokenRejectedError &&
+				((classified.tokenType === 'delegation' && delegationTokenProvider !== undefined) ||
+					(classified.tokenType === 'client-attestation' && clientAttestationProvider !== undefined))
+			) {
+				retriedToken = true;
+				[delegationToken, clientAttestation] = await Promise.all([
+					getDelegationToken(),
+					getClientAttestation(),
+				]);
+				signal?.throwIfAborted();
+				continue;
+			}
+
+			// if the authority DID came from cache, re-resolve once in case the authority migrated PDSes
+			if (!retriedMigration && !usedNoCache && isPossibleMigrationError(classified)) {
+				retriedMigration = true;
+				usedNoCache = true;
+				let freshPds: string;
+				try {
+					freshPds = await resolveAuthorityPds(true);
+				} catch (didErr) {
+					if (signal?.aborted) {
+						throw didErr;
 					}
-					cached.delete(space);
+					throw classified;
 				}
 
-				const pending = inflight.get(space);
-				if (pending !== undefined) {
-					return pending;
+				if (freshPds !== pds) {
+					pds = freshPds;
+					[delegationToken, clientAttestation] = await Promise.all([
+						getDelegationToken(),
+						getClientAttestation(),
+					]);
+					signal?.throwIfAborted();
+					continue;
 				}
 			}
 
-			const gen = generation;
-			const promise = provider.getCredential(space, callOptions).then(
+			throw classified;
+		}
+	}
+};
+
+interface InflightEntry {
+	readonly promise: Promise<SpaceCredential>;
+	readonly controller: AbortController;
+	waiters: number;
+}
+
+/**
+ * space credential resolver backed by `com.atproto.space.authorizeSpaceSync` with a bounded in-memory cache,
+ * in-flight request deduplication, proactive renewal before expiry, and automatic eviction on deletion or
+ * access denial. construct one resolver per principal/session.
+ */
+export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
+	readonly #config: SpaceCredentialExchangeOptions;
+	readonly #leewayMs: number;
+	readonly #maxEntries: number;
+	readonly #cached = new Map<SpaceRef, SpaceCredential>();
+	readonly #inflight = new Map<SpaceRef, InflightEntry>();
+
+	/**
+	 * creates a new XRPC space credential resolver.
+	 *
+	 * @param options DID resolver, optional token/attestation/notify providers, and cache tuning
+	 */
+	constructor(options: XrpcSpaceCredentialResolverOptions) {
+		this.#config = {
+			didResolver: options.didResolver,
+			delegationTokenProvider: options.delegationTokenProvider,
+			clientAttestationProvider: options.clientAttestationProvider,
+			notifyRegistrationProvider: options.notifyRegistrationProvider,
+			fetch: options.fetch,
+		};
+		this.#leewayMs = options.leewayMs ?? 60_000;
+		this.#maxEntries = options.maxEntries ?? 1024;
+	}
+
+	/**
+	 * resolves an active space credential for `space`, returning a fresh cached credential when available.
+	 *
+	 * @param space space ref to authorize
+	 * @param options optional abort signal and `noCache` flag
+	 * @returns active space credential
+	 * @throws {TypeError} if `space` is not a valid space ref
+	 * @throws {SpaceCredentialResolutionError} if authorization fails
+	 */
+	resolve(space: SpaceRef, options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential> {
+		if (!isSpaceRef(space)) {
+			return Promise.reject(new TypeError(`invalid space ref: ${space}`));
+		}
+
+		const signal = options?.signal;
+		if (signal?.aborted) {
+			return Promise.reject(signal.reason);
+		}
+
+		const noCache = options?.noCache === true;
+		if (!noCache) {
+			const existing = this.#cached.get(space);
+			if (existing !== undefined) {
+				if (this.#isFresh(existing, Date.now())) {
+					return Promise.resolve(existing);
+				}
+
+				this.#cached.delete(space);
+			}
+
+			const pending = this.#inflight.get(space);
+			if (pending !== undefined) {
+				return this.#awaitEntry(pending, signal);
+			}
+		}
+
+		const controller = new AbortController();
+		const entry: InflightEntry = {
+			controller,
+			waiters: 0,
+			promise: authorizeSpaceSync(space, {
+				...this.#config,
+				signal: controller.signal,
+				noCache,
+			}).then(
 				(cred) => {
-					if (gen === generation && inflight.get(space) === promise) {
-						inflight.delete(space);
-						cached.delete(space);
-						cached.set(space, cred);
-						if (cached.size > maxEntries) {
-							prune(Date.now());
+					if (this.#inflight.get(space) === entry) {
+						this.#inflight.delete(space);
+						this.#cached.delete(space);
+
+						if (this.#maxEntries > 0) {
+							this.#cached.set(space, cred);
+							if (this.#cached.size > this.#maxEntries) {
+								this.#prune(Date.now());
+							}
 						}
 					}
 					return cred;
 				},
 				(err) => {
-					if (err instanceof ClientResponseError && err.error === 'SpaceDeleted') {
-						cached.delete(space);
+					if (err instanceof SpaceDeletedError || err instanceof SpaceAccessDeniedError) {
+						this.#cached.delete(space);
 					}
-					if (inflight.get(space) === promise) {
-						inflight.delete(space);
+					if (this.#inflight.get(space) === entry) {
+						this.#inflight.delete(space);
 					}
+
 					throw err;
 				},
+			),
+		};
+
+		this.#inflight.set(space, entry);
+		return this.#awaitEntry(entry, signal);
+	}
+
+	/**
+	 * removes any cached or in-flight credential entry for `space`.
+	 *
+	 * @param space space ref to evict
+	 */
+	evict(space: SpaceRef): void {
+		this.#cached.delete(space);
+		this.#inflight.delete(space);
+	}
+
+	#awaitEntry(entry: InflightEntry, signal: AbortSignal | undefined): Promise<SpaceCredential> {
+		entry.waiters++;
+
+		if (!signal) {
+			return entry.promise.finally(() => {
+				entry.waiters--;
+			});
+		}
+
+		return new Promise<SpaceCredential>((resolve, reject) => {
+			let settled = false;
+
+			const onAbort = () => {
+				if (settled) {
+					return;
+				}
+				settled = true;
+				entry.waiters--;
+				if (entry.waiters === 0) {
+					entry.controller.abort(signal.reason);
+				}
+				reject(signal.reason);
+			};
+
+			signal.addEventListener('abort', onAbort, { once: true });
+
+			entry.promise.then(
+				(cred) => {
+					if (settled) {
+						return;
+					}
+					settled = true;
+					signal.removeEventListener('abort', onAbort);
+					entry.waiters--;
+					resolve(cred);
+				},
+				(err) => {
+					if (settled) {
+						return;
+					}
+					settled = true;
+					signal.removeEventListener('abort', onAbort);
+					entry.waiters--;
+					reject(err);
+				},
 			);
+		});
+	}
 
-			inflight.set(space, promise);
-			return promise;
-		},
+	#isFresh(cred: SpaceCredential, now: number): boolean {
+		const effectiveLeeway = Math.min(this.#leewayMs, Math.max(0, (cred.expiresAt - cred.issuedAt) / 2));
+		return now + effectiveLeeway < cred.expiresAt;
+	}
 
-		invalidate(space) {
-			cached.delete(space);
-			inflight.delete(space);
-			provider.invalidate?.(space);
-		},
+	#prune(now: number): void {
+		for (const [key, cred] of this.#cached) {
+			if (!this.#isFresh(cred, now)) {
+				this.#cached.delete(key);
+			}
+		}
 
-		clear() {
-			generation++;
-			cached.clear();
-			inflight.clear();
-			provider.clear?.();
-		},
-	};
-};
+		while (this.#cached.size > this.#maxEntries) {
+			const oldest = this.#cached.keys().next();
+			if (oldest.done) {
+				break;
+			}
+			this.#cached.delete(oldest.value);
+		}
+	}
+}
+
+// #endregion
+
+// #region token provider helpers
 
 /**
  * creates a {@link DelegationTokenProvider} backed by an authenticated user's PDS `@atcute/client`
@@ -314,6 +629,7 @@ export const delegationTokenProviderFromClient = (client: Client): DelegationTok
 				params: { space },
 			}),
 		);
+
 		return output.token;
 	};
 };
@@ -392,3 +708,5 @@ export const clientAttestationProviderFromSigner = (options: {
 		return options.sign(unsigned, callOptions);
 	};
 };
+
+// #endregion
