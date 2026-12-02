@@ -81,6 +81,14 @@ export type SpaceWriterUpdate =
 	| ({ readonly type: 'write' } & SpaceWriterEntry)
 	| ({ readonly type: 'removed' } & SpaceWriterRemoval);
 
+/** a single record entry returned by `listRecords` */
+export interface SpaceRecordListEntry<T = Record<string, unknown>> {
+	readonly collection: Nsid;
+	readonly rkey: RecordKey;
+	readonly cid: string;
+	readonly value?: T;
+}
+
 /** a single operation entry returned by `listRepoOps` */
 export interface SpaceRepoOpEntry {
 	readonly rev: Tid;
@@ -319,14 +327,58 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches and verifies a single record from a writer's PDS (`com.atproto.space.getRecord`). verifies both
-	 * the RFC 9421 record MAC and that the record encodes to its claimed CID.
+	 * lists records from a writer's space repository.
+	 *
+	 * @param repo writer DID
+	 * @param options additional options
+	 * @returns a page of records
+	 */
+	async listRecords<T = Record<string, unknown>>(
+		repo: Did,
+		options?: SpaceReadCallOptions & {
+			collection?: Nsid;
+			cursor?: string;
+			limit?: number;
+			excludeValues?: boolean;
+		},
+	): Promise<{ records: SpaceRecordListEntry<T>[]; cursor?: string }> {
+		const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) => {
+			return client.get('com.atproto.space.listRecords', {
+				signal: options?.signal,
+				headers,
+				params: {
+					space: this.space,
+					repo,
+					collection: options?.collection,
+					cursor: options?.cursor,
+					limit: options?.limit,
+					excludeValues: options?.excludeValues,
+				},
+			});
+		});
+
+		const records: SpaceRecordListEntry<T>[] = res.data.records.map((rec) => ({
+			collection: rec.collection,
+			rkey: rec.rkey,
+			cid: rec.cid,
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- caller-supplied generic record type `T`
+			value: rec.value as T | undefined,
+		}));
+
+		return {
+			records,
+			cursor: res.data.cursor,
+		};
+	}
+
+	/**
+	 * fetches a single record from a writer's PDS.
 	 *
 	 * @param repo writer DID
 	 * @param collection record collection NSID
 	 * @param rkey record key
-	 * @param options optional abort signal
-	 * @returns verified record, or `null` if the host reports `RecordNotFound`
+	 * @param options additional options
+	 * @returns the record, if found
 	 */
 	async getRecord<T = Record<string, unknown>>(
 		repo: Did,

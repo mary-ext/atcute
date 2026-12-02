@@ -175,6 +175,17 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				return errRes;
 			}
 
+			if (url.pathname === '/xrpc/com.atproto.space.listRecords') {
+				return Response.json({
+					records: currentRecords.map((r) => ({
+						collection: 'app.bsky.feed.post',
+						rkey: r.rkey,
+						cid: CID.toString(CID.createSync(CID.CODEC_DCBOR, CBOR.encode(r.value))),
+						value: url.searchParams.get('excludeValues') === 'true' ? undefined : r.value,
+					})),
+				});
+			}
+
 			if (url.pathname === '/xrpc/com.atproto.space.getRecord') {
 				const rkey = url.searchParams.get('rkey')!;
 				const found = currentRecords.find((r) => r.rkey === rkey);

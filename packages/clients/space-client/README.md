@@ -72,6 +72,11 @@ const reader = new SpaceReader({
 // list active and removed writers (deduplicated across pages)
 const { writers } = await reader.writers();
 
+// list records from a writer's repo
+const { records } = await reader.listRecords(writers[0]!.repo, {
+	collection: 'com.example.forum.post',
+});
+
 // fetch a single MAC + CID verified record (`null` on RecordNotFound)
 const post = await reader.getRecord(writers[0]!.repo, 'com.example.forum.post', '3kbcq3p7ad42b');
 
