@@ -83,13 +83,14 @@ const { records } = await reader.listRecords(writers[0]!.repo, {
 // fetch a single MAC + CID verified record (`null` on RecordNotFound)
 const post = await reader.getRecord(writers[0]!.repo, 'com.example.forum.post', '3kbcq3p7ad42b');
 
-// fetch a blob with a byte cap and CID verification (`null` on BlobNotFound)
+// fetch a blob with a byte cap
 const blob = await reader.getBlob(writers[0]!.repo, cid, {
 	maxBytes: 10 * 1024 * 1024,
 });
 ```
 
-for large blobs, use `reader.getBlobStream(repo, cid)` to stream directly without buffering.
+for large or unverified blobs, use `reader.getBlobStream(repo, cid)` to stream directly without
+buffering.
 
 ### syncing a writer's repository
 

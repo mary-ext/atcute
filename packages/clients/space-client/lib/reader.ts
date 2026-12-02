@@ -37,7 +37,7 @@ import {
 	type VerifiedSpaceRepoEntry,
 	readSpaceRepo,
 } from '@atcute/space/repo';
-import { concat, toSha256 } from '@atcute/uint8array';
+import { concat } from '@atcute/uint8array';
 
 import type {
 	ResolveSpaceCredentialOptions,
@@ -156,12 +156,6 @@ export interface SpaceBlobStream {
 export interface GetSpaceBlobOptions extends SpaceReadCallOptions {
 	/** abort and throw {@link SpaceBlobTooLargeError} if the blob exceeds this byte size */
 	readonly maxBytes?: number;
-	/**
-	 * verify the fetched bytes against the requested CID's SHA-256 digest
-	 *
-	 * @default true
-	 */
-	readonly verifyCid?: boolean;
 }
 
 // #endregion
@@ -861,14 +855,22 @@ export class SpaceReader {
 	 * @param cid blob CID string
 	 * @param options additional options
 	 * @returns blob bytes and optional content type, or `null` if `BlobNotFound`
+	 * @throws {TypeError} if `cid` is not a valid CIDv1 SHA-256 raw/DAG-CBOR CID
 	 * @throws {SpaceBlobTooLargeError} if the blob exceeds `maxBytes`
-	 * @throws {SpaceBlobCidMismatchError} if `verifyCid` is enabled and the bytes do not match `cid`
+	 * @throws {SpaceBlobCidMismatchError} if the fetched bytes do not match `cid`
 	 */
 	async getBlob(
 		repo: Did,
 		cid: string,
 		options?: GetSpaceBlobOptions,
 	): Promise<{ bytes: Uint8Array<ArrayBuffer>; contentType?: string } | null> {
+		let expected: CID.Cid;
+		try {
+			expected = CID.fromString(cid);
+		} catch (cause) {
+			throw new TypeError(`invalid blob cid: ${cid}`, { cause });
+		}
+
 		const res = await this.getBlobStream(repo, cid, options);
 		if (res === null) {
 			return null;
@@ -905,24 +907,13 @@ export class SpaceReader {
 		}
 
 		const bytes = concat(chunks, total);
+		const actual = await CID.create(
+			expected.codec === CID.CODEC_DCBOR ? CID.CODEC_DCBOR : CID.CODEC_RAW,
+			bytes,
+		);
 
-		if (options?.verifyCid !== false) {
-			let expected: CID.Cid;
-			try {
-				expected = CID.fromString(cid);
-			} catch {
-				throw new SpaceBlobCidMismatchError(cid);
-			}
-
-			const digest = await toSha256(bytes);
-			const actual = CID.fromDigest(
-				expected.codec === CID.CODEC_DCBOR ? CID.CODEC_DCBOR : CID.CODEC_RAW,
-				digest,
-			);
-
-			if (!CID.equals(actual, expected)) {
-				throw new SpaceBlobCidMismatchError(cid);
-			}
+		if (!CID.equals(actual, expected)) {
+			throw new SpaceBlobCidMismatchError(cid);
 		}
 
 		return {

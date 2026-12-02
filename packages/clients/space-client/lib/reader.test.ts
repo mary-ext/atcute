@@ -47,6 +47,8 @@ const REV_2: Tid = '3kbcq3p7ad42c';
 
 const BLOB_BYTES = encodeUtf8('hello space blob');
 const BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, BLOB_BYTES));
+const MISSING_BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, encodeUtf8('missing blob')));
+const TAMPERED_BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, encodeUtf8('expected tampered blob')));
 
 type OpsMode = 'normal' | 'truncated' | 'tampered' | 'missing_value' | 'not_found';
 
@@ -55,6 +57,7 @@ interface MockEnv {
 	seenAcceptSignatures: string[];
 	seenPopSignatures: string[];
 	seenListWritersCursors: (string | null)[];
+	getBlobFetchCount: () => number;
 	rotateKem: () => Promise<void>;
 	hideCachedKem: () => void;
 	revokeNextRequest: () => void;
@@ -89,6 +92,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	let currentRecords: { rkey: string; value: Record<string, unknown> }[] = [{ rkey: 'a', value: RECORD_1 }];
 	let opsMode: OpsMode = 'normal';
 	let stuckWritersCursor = false;
+	let blobFetchCount = 0;
 	let authorityError: 'none' | 'deleted' | 'takendown' | 'migrated' = 'none';
 	let writerError:
 		| null
@@ -379,11 +383,12 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			}
 
 			if (url.pathname === '/xrpc/com.atproto.space.getBlob') {
+				blobFetchCount++;
 				const cid = url.searchParams.get('cid');
-				if (cid === 'bafkreimissingaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') {
+				if (cid === MISSING_BLOB_CID) {
 					return Response.json({ error: 'BlobNotFound' }, { status: 400 });
 				}
-				if (cid === 'bafkreitamperedaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') {
+				if (cid === TAMPERED_BLOB_CID) {
 					return new Response(encodeUtf8('wrong bytes'), {
 						status: 200,
 						headers: { 'content-type': 'text/plain' },
@@ -468,6 +473,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		seenAcceptSignatures,
 		seenPopSignatures,
 		seenListWritersCursors,
+		getBlobFetchCount() {
+			return blobFetchCount;
+		},
 		async rotateKem() {
 			kemKey = await P256PrivateKeyExportable.createKeypair();
 			kemPriv = await kemKey.exportPrivateKey('raw');
@@ -647,23 +655,25 @@ describe('SpaceReader', () => {
 		expect(await env.reader.pullRepo(WRITER)).toBeNull();
 	});
 
-	it('streams and verifies blobs with maxBytes and verifyCid checks', async () => {
-		const { reader } = await createMockEnv();
+	it('streams and verifies blobs with maxBytes and always-on CID verification', async () => {
+		const env = await createMockEnv();
+		const { reader } = env;
 
 		expect(await reader.listBlobs(WRITER)).toEqual({ cids: [BLOB_CID] });
 
 		const blob = await reader.getBlob(WRITER, BLOB_CID, { maxBytes: 1024 });
 		expect(blob).toEqual({ bytes: BLOB_BYTES, contentType: 'text/plain' });
 
-		expect(
-			await reader.getBlob(WRITER, 'bafkreimissingaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
-		).toBeNull();
+		expect(await reader.getBlob(WRITER, MISSING_BLOB_CID)).toBeNull();
 
 		await expect(reader.getBlob(WRITER, BLOB_CID, { maxBytes: 4 })).rejects.toThrow(SpaceBlobTooLargeError);
 
-		await expect(
-			reader.getBlob(WRITER, 'bafkreitamperedaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
-		).rejects.toThrow(SpaceBlobCidMismatchError);
+		await expect(reader.getBlob(WRITER, TAMPERED_BLOB_CID)).rejects.toThrow(SpaceBlobCidMismatchError);
+
+		// malformed CID fails fast before making an outbound fetch
+		const countBefore = env.getBlobFetchCount();
+		await expect(reader.getBlob(WRITER, 'not-a-valid-cid')).rejects.toThrow(TypeError);
+		expect(env.getBlobFetchCount()).toBe(countBefore);
 	});
 
 	it('surfaces SpaceMacError when MAC fails even after DID refresh', async () => {
