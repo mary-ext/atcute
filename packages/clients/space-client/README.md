@@ -21,8 +21,8 @@ repositories in a space:
 ### setting up a credential provider
 
 provide a `DidDocumentResolver` (from `@atcute/identity-resolver`) and a delegation token source.
-wrap with `cacheSpaceCredentialProvider` for long-lived syncers, or leave uncached for per-request
-readers:
+wrap with `cacheSpaceCredentialProvider` for long-lived syncers (and call `clear()` on logout or
+session switch), or leave uncached for per-request readers:
 
 ```ts
 import {
@@ -52,9 +52,9 @@ const credentialProvider = cacheSpaceCredentialProvider(
 );
 ```
 
-if you already have a pre-fetched single-use delegation token (e.g. forwarded to a backend service),
-use `onceDelegationTokenProvider(token)`. for spaces restricted to specific OAuth clients, pass
-`clientAttestationProvider: clientAttestationProviderFromKeypair({ clientId, keypair, kid })`.
+for spaces restricted to specific OAuth clients, pass `clientAttestationProvider` using
+`clientAttestationProviderFromKeypair` or `clientAttestationProviderFromSigner` (for external JWT
+signers such as `@atcute/oauth-crypto` + `@atcute/oauth-keyset`).
 
 ### reading records and blobs
 

@@ -3,6 +3,7 @@ import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute
 import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import type { Did, SpaceRef } from '@atcute/lexicons/syntax';
+import { SpaceTokenError } from '@atcute/space';
 import { createSpaceCredential, parseSpaceToken, verifySpaceToken } from '@atcute/space/token';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	cacheSpaceCredentialProvider,
 	clientAttestationProviderFromKeypair,
+	clientAttestationProviderFromSigner,
 	createSpaceCredentialProvider,
 	delegationTokenProviderFromClient,
 } from './credentials.ts';
@@ -17,6 +19,7 @@ import { SpaceHostResolutionError } from './errors.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
 const SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/general`;
+const SPACE_2: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/random`;
 
 const makeDidDoc = (did: Did, pds?: string): DidDocument => ({
 	'@context': ['https://www.w3.org/ns/did/v1'],
@@ -35,7 +38,7 @@ describe('space credential providers', () => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			if (url.endsWith('/xrpc/com.atproto.space.authorizeSpaceSync')) {
 				const body: {
-					space: string;
+					space: SpaceRef;
 					credentialKey: `did:key:${string}`;
 					delegationToken?: string;
 					clientAttestation?: string;
@@ -52,7 +55,7 @@ describe('space credential providers', () => {
 
 				const jwt = await createSpaceCredential({
 					iss: AUTHORITY,
-					sub: SPACE,
+					sub: body.space,
 					keyId: body.credentialKey,
 					keypair: authorityKey,
 					expiresInSec: 600,
@@ -95,6 +98,130 @@ describe('space credential providers', () => {
 		});
 		expect(c1.spaceRev).toBe('3kbcq3p7ad42b');
 		expect(parseSpaceToken('credential', c1.token).payload.sub).toBe(SPACE);
+
+		// clear() evicts all cached credentials
+		cached.clear?.();
+		const c3 = await cached.getCredential(SPACE);
+		expect(c3).not.toBe(c1);
+		expect(authorizeCalls).toHaveLength(2);
+	});
+
+	it('does not cache stale in-flight credentials after clear()', async () => {
+		let resolveFirst!: (cred: Awaited<ReturnType<typeof cached.getCredential>>) => void;
+		let callCount = 0;
+
+		const keypair = await P256PrivateKeyExportable.createKeypair();
+		const keyId = await keypair.exportPublicKey('did');
+		const makeCred = (token: string) => ({
+			token,
+			space: SPACE,
+			keypair,
+			keyId,
+			issuedAt: Date.now(),
+			expiresAt: Date.now() + 60_000,
+		});
+
+		const cached = cacheSpaceCredentialProvider({
+			getCredential() {
+				callCount++;
+				if (callCount === 1) {
+					return new Promise((resolve) => {
+						resolveFirst = resolve;
+					});
+				}
+				return Promise.resolve(makeCred('fresh-token'));
+			},
+		});
+
+		const firstPromise = cached.getCredential(SPACE);
+		cached.clear?.();
+		resolveFirst(makeCred('stale-token'));
+		await firstPromise;
+
+		const next = await cached.getCredential(SPACE);
+		expect(next.token).toBe('fresh-token');
+		expect(callCount).toBe(2);
+	});
+
+	it('caps renewal leeway for short-lived credentials and bounds cache size', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let calls = 0;
+
+		const mockFetch: typeof fetch = async (input, init) => {
+			calls++;
+			const body: { space: SpaceRef; credentialKey: `did:key:${string}` } = await new Request(
+				input,
+				init,
+			).json();
+			const jwt = await createSpaceCredential({
+				iss: AUTHORITY,
+				sub: body.space,
+				keyId: body.credentialKey,
+				keypair: authorityKey,
+				expiresInSec: 10, // shorter than default 15s leeway
+			});
+			return Response.json({ credential: jwt });
+		};
+
+		const cached = cacheSpaceCredentialProvider(
+			createSpaceCredentialProvider({
+				didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+				fetch: mockFetch,
+			}),
+			{ leewayMs: 15_000, maxEntries: 1 },
+		);
+
+		const a1 = await cached.getCredential(SPACE);
+		const a2 = await cached.getCredential(SPACE);
+		expect(a1).toBe(a2);
+		expect(calls).toBe(1);
+
+		// inserting SPACE_2 evicts SPACE under maxEntries: 1
+		await cached.getCredential(SPACE_2);
+		expect(calls).toBe(2);
+		const a3 = await cached.getCredential(SPACE);
+		expect(a3).not.toBe(a1);
+		expect(calls).toBe(3);
+	});
+
+	it('rejects credentials whose cnf.kid does not match the requested key', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const wrongHolderKey = await P256PrivateKeyExportable.createKeypair();
+		const wrongHolderDid = await wrongHolderKey.exportPublicKey('did');
+
+		const provider = createSpaceCredentialProvider({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			fetch: async () => {
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: wrongHolderDid,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt });
+			},
+		});
+
+		await expect(provider.getCredential(SPACE)).rejects.toThrow(SpaceTokenError);
+	});
+
+	it('supports custom JWT signers via clientAttestationProviderFromSigner', async () => {
+		const sign = vi.fn(async (unsigned) => {
+			expect(unsigned.header).toEqual({ typ: 'atproto-client-attestation+jwt', kid: 'kms-1' });
+			expect(unsigned.payload.iss).toBe('https://app.example/client-metadata.json');
+			expect(unsigned.payload.sub).toBe('https://app.example/client-metadata.json');
+			expect(unsigned.payload.aud).toBe(`${AUTHORITY}#atproto_pds`);
+			return 'signed.jwt.value';
+		});
+
+		const provider = clientAttestationProviderFromSigner({
+			clientId: 'https://app.example/client-metadata.json',
+			kid: 'kms-1',
+			sign,
+		});
+
+		expect(await provider(`${AUTHORITY}#atproto_pds`)).toBe('signed.jwt.value');
+		expect(sign).toHaveBeenCalledTimes(1);
 	});
 
 	it('fetches delegation tokens via delegationTokenProviderFromClient', async () => {

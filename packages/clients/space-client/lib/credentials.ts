@@ -1,5 +1,5 @@
 import type { ComAtprotoSpaceAuthorizeSpaceSync } from '@atcute/atproto';
-import { Client, ok, simpleFetchHandler } from '@atcute/client';
+import { Client, ClientResponseError, ok, simpleFetchHandler } from '@atcute/client';
 import {
 	type DidKeyString,
 	type P256PrivateKey,
@@ -16,7 +16,14 @@ import {
 	isSpaceRef,
 	parseSpaceRef,
 } from '@atcute/lexicons/syntax';
-import { createClientAttestation, parseSpaceToken, spaceHostAud } from '@atcute/space/token';
+import { SpaceTokenError } from '@atcute/space';
+import {
+	type UnsignedSpaceToken,
+	buildClientAttestation,
+	createClientAttestation,
+	parseSpaceToken,
+	spaceHostAud,
+} from '@atcute/space/token';
 
 import { SpaceHostResolutionError } from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
@@ -27,6 +34,8 @@ export interface SpaceCredential {
 	readonly space: SpaceRef;
 	readonly keypair: P256PrivateKey;
 	readonly keyId: DidKeyString;
+	/** issuance timestamp in milliseconds since Unix epoch */
+	readonly issuedAt: number;
 	/** expiration timestamp in milliseconds since Unix epoch */
 	readonly expiresAt: number;
 	/** current space revision returned by `authorizeSpaceSync`, if any */
@@ -67,6 +76,7 @@ export interface GetSpaceCredentialOptions {
 export interface SpaceCredentialProvider {
 	getCredential(space: SpaceRef, options?: GetSpaceCredentialOptions): Promise<SpaceCredential>;
 	invalidate?(space: SpaceRef): void;
+	clear?(): void;
 }
 
 /** options for {@link createSpaceCredentialProvider} */
@@ -145,12 +155,25 @@ export const createSpaceCredentialProvider = (
 			);
 
 			const parsedToken = parseSpaceToken('credential', output.credential);
+			if (parsedToken.payload.iss !== spaceDid) {
+				throw new SpaceTokenError(`space credential iss does not match space authority`, 'BadJwtIss');
+			}
+			if (parsedToken.payload.sub !== space) {
+				throw new SpaceTokenError(`space credential sub does not match requested space`, 'BadJwtSub');
+			}
+			if (parsedToken.payload.cnf.kid !== keyId) {
+				throw new SpaceTokenError(
+					`space credential cnf.kid does not match requested credentialKey`,
+					'BadJwtCnf',
+				);
+			}
 
 			return {
 				token: output.credential,
 				space,
 				keypair,
 				keyId,
+				issuedAt: parsedToken.payload.iat * 1000,
 				expiresAt: parsedToken.payload.exp * 1000,
 				spaceRev: output.spaceRev,
 			};
@@ -161,19 +184,26 @@ export const createSpaceCredentialProvider = (
 /** options for {@link cacheSpaceCredentialProvider} */
 export interface CacheSpaceCredentialProviderOptions {
 	/**
-	 * refresh cached credentials when within this many milliseconds of expiration
+	 * refresh cached credentials when within this many milliseconds of expiration (capped at half the
+	 * credential's lifetime)
 	 *
 	 * @default 15_000
 	 */
 	readonly leewayMs?: number;
+	/**
+	 * maximum number of credentials to retain in memory before evicting expired or oldest entries
+	 *
+	 * @default 1024
+	 */
+	readonly maxEntries?: number;
 }
 
 /**
- * wraps a {@link SpaceCredentialProvider} with an in-memory cache keyed by `SpaceRef`, in-flight request
- * deduplication, and proactive refresh before expiration.
+ * wraps a {@link SpaceCredentialProvider} with a bounded in-memory cache keyed by `SpaceRef`, in-flight
+ * request deduplication, proactive refresh before expiration, and `clear()` for session switches.
  *
  * @param provider underlying credential provider
- * @param options optional cache tuning (`leewayMs`)
+ * @param options optional cache tuning (`leewayMs`, `maxEntries`)
  * @returns cached space credential provider
  */
 export const cacheSpaceCredentialProvider = (
@@ -181,11 +211,30 @@ export const cacheSpaceCredentialProvider = (
 	options?: CacheSpaceCredentialProviderOptions,
 ): SpaceCredentialProvider => {
 	const leewayMs = options?.leewayMs ?? 15_000;
+	const maxEntries = options?.maxEntries ?? 1024;
 	const cached = new Map<SpaceRef, SpaceCredential>();
 	const inflight = new Map<SpaceRef, Promise<SpaceCredential>>();
+	let generation = 0;
 
-	const isFresh = (cred: SpaceCredential): boolean => {
-		return Date.now() + leewayMs < cred.expiresAt;
+	const isFresh = (cred: SpaceCredential, now: number): boolean => {
+		const effectiveLeeway = Math.min(leewayMs, Math.max(0, (cred.expiresAt - cred.issuedAt) / 2));
+		return now + effectiveLeeway < cred.expiresAt;
+	};
+
+	const prune = (now: number): void => {
+		for (const [key, cred] of cached) {
+			if (!isFresh(cred, now)) {
+				cached.delete(key);
+			}
+		}
+
+		while (cached.size > maxEntries) {
+			const oldest = cached.keys().next();
+			if (oldest.done) {
+				break;
+			}
+			cached.delete(oldest.value);
+		}
 	};
 
 	return {
@@ -193,8 +242,11 @@ export const cacheSpaceCredentialProvider = (
 			const forceRefresh = callOptions?.forceRefresh === true;
 			if (!forceRefresh) {
 				const existing = cached.get(space);
-				if (existing !== undefined && isFresh(existing)) {
-					return Promise.resolve(existing);
+				if (existing !== undefined) {
+					if (isFresh(existing, Date.now())) {
+						return Promise.resolve(existing);
+					}
+					cached.delete(space);
 				}
 
 				const pending = inflight.get(space);
@@ -203,15 +255,23 @@ export const cacheSpaceCredentialProvider = (
 				}
 			}
 
+			const gen = generation;
 			const promise = provider.getCredential(space, callOptions).then(
 				(cred) => {
-					cached.set(space, cred);
-					if (inflight.get(space) === promise) {
+					if (gen === generation && inflight.get(space) === promise) {
 						inflight.delete(space);
+						cached.delete(space);
+						cached.set(space, cred);
+						if (cached.size > maxEntries) {
+							prune(Date.now());
+						}
 					}
 					return cred;
 				},
 				(err) => {
+					if (err instanceof ClientResponseError && err.error === 'SpaceDeleted') {
+						cached.delete(space);
+					}
 					if (inflight.get(space) === promise) {
 						inflight.delete(space);
 					}
@@ -225,7 +285,15 @@ export const cacheSpaceCredentialProvider = (
 
 		invalidate(space) {
 			cached.delete(space);
+			inflight.delete(space);
 			provider.invalidate?.(space);
+		},
+
+		clear() {
+			generation++;
+			cached.clear();
+			inflight.clear();
+			provider.clear?.();
 		},
 	};
 };
@@ -270,5 +338,32 @@ export const clientAttestationProviderFromKeypair = (options: {
 			kid: options.kid,
 			expiresInSec: options.expiresInSec,
 		});
+	};
+};
+
+/**
+ * creates a {@link ClientAttestationProvider} backed by an external JWT signer (such as `@atcute/oauth-crypto`
+ * with `@atcute/oauth-keyset`, `jose`, or a KMS).
+ *
+ * @param options OAuth `clientId`, `sign` callback, optional JWKS `kid`, and optional lifetime
+ * @returns client attestation provider
+ */
+export const clientAttestationProviderFromSigner = (options: {
+	readonly clientId: string;
+	readonly sign: (
+		token: UnsignedSpaceToken<'clientAttestation'>,
+		options?: { signal?: AbortSignal },
+	) => string | Promise<string>;
+	readonly kid?: string;
+	readonly expiresInSec?: number;
+}): ClientAttestationProvider => {
+	return async (aud, callOptions) => {
+		const unsigned = buildClientAttestation({
+			clientId: options.clientId,
+			aud,
+			kid: options.kid,
+			expiresInSec: options.expiresInSec,
+		});
+		return options.sign(unsigned, callOptions);
 	};
 };
