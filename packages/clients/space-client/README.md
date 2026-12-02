@@ -94,27 +94,42 @@ buffering.
 
 ### syncing a writer's repository
 
-`pullRepo()` tries an incremental `listRepoOps` sync against a persisted `{ rev, state }` checkpoint
-and automatically falls back to a full `getRepo()` snapshot if there is no checkpoint, the oplog was
-truncated, or the `LtHash` diverges (returning `null` on `RepoNotFound`):
+`pullRepo()` tries an incremental `listRepoOps` sync against a provided checkpoint and automatically
+falls back to a full `getRepo()` snapshot if there is no checkpoint, the oplog diverged or failed
+verification, or an optional `lookup` guard detects local drift:
 
 ```ts
-const result = await reader.pullRepo(writerDid, savedCheckpoint);
-if (!result) {
-	// repo was removed or not found
-} else {
-	switch (result.mode) {
-		case 'unchanged': {
-			break;
+const result = await reader.pullRepo(writerDid, { checkpoint });
+switch (result.type) {
+	case 'unchanged': {
+		break;
+	}
+	case 'changes': {
+		for (const change of result.changes) {
+			switch (change.type) {
+				case 'put': {
+					await db.putRecord(writerDid, change.collection, change.rkey, change.cid, change.value);
+					break;
+				}
+				case 'delete': {
+					await db.deleteRecord(writerDid, change.collection, change.rkey);
+					break;
+				}
+			}
 		}
-		case 'incremental': {
-			// apply result.ops and persist { rev: result.commit.rev, state: result.state }
-			break;
-		}
-		case 'full': {
-			// replace local records with result.records and persist { rev: result.commit.rev, state: result.state }
-			break;
-		}
+		await db.saveCheckpoint(writerDid, { rev: result.commit.rev, state: result.state });
+		break;
+	}
+	case 'snapshot': {
+		await db.replaceRepo(writerDid, result.records, {
+			rev: result.commit.rev,
+			state: result.state,
+		});
+		break;
+	}
+	case 'empty': {
+		await db.clearRepo(writerDid);
+		break;
 	}
 }
 ```

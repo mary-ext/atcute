@@ -18,7 +18,7 @@ import {
 } from '@atcute/lexicons/syntax';
 import { SpaceMacError, SpaceRepoVerificationError } from '@atcute/space';
 import { encapsulate, p256DidKeyFromVerificationMaterial } from '@atcute/space/kem';
-import { LtHash } from '@atcute/space/lthash';
+import { LtHash, formatRecordPath } from '@atcute/space/lthash';
 import {
 	COMMIT_MAC_PROFILE,
 	MAC_REQUEST_HEADER,
@@ -118,6 +118,12 @@ export interface VerifiedSpaceRecord<T = Record<string, unknown>> {
 	readonly value: T;
 }
 
+/** looks up the locally stored CID for a record path */
+export type SpaceCidLookup = (
+	collection: Nsid,
+	rkey: RecordKey,
+) => string | CID.Cid | null | undefined | Promise<string | CID.Cid | null | undefined>;
+
 /** local sync checkpoint passed to {@link SpaceReader.pullRepo} */
 export interface PullRepoCheckpoint {
 	readonly rev: Tid;
@@ -125,24 +131,54 @@ export interface PullRepoCheckpoint {
 	readonly state: Uint8Array;
 }
 
+/** options for {@link SpaceReader.pullRepo} */
+export interface PullRepoOptions extends SpaceReadCallOptions {
+	/** locally persisted sync checkpoint; omit for an initial full snapshot */
+	readonly checkpoint?: PullRepoCheckpoint;
+	/** optional lookup checking each first-seen op's `prev` CID against local storage */
+	readonly lookup?: SpaceCidLookup;
+	/** page size passed to `listRepoOps` */
+	readonly limit?: number;
+}
+
+/** net per-record change returned by an incremental {@link SpaceReader.pullRepo} */
+export type SpaceRepoChange =
+	| {
+			readonly type: 'put';
+			readonly collection: Nsid;
+			readonly rkey: RecordKey;
+			readonly cid: string;
+			readonly prev: string | null;
+			readonly value: Record<string, unknown>;
+	  }
+	| {
+			readonly type: 'delete';
+			readonly collection: Nsid;
+			readonly rkey: RecordKey;
+			readonly prev: string;
+	  };
+
 /** result of {@link SpaceReader.pullRepo} */
 export type PullRepoResult =
 	| {
-			readonly mode: 'unchanged';
+			readonly type: 'unchanged';
 			readonly commit: SpaceRepoCommit;
 			readonly state: Uint8Array<ArrayBuffer>;
 	  }
 	| {
-			readonly mode: 'incremental';
+			readonly type: 'changes';
 			readonly commit: SpaceRepoCommit;
 			readonly state: Uint8Array<ArrayBuffer>;
-			readonly ops: SpaceRepoOpEntry[];
+			readonly changes: SpaceRepoChange[];
 	  }
 	| {
-			readonly mode: 'full';
+			readonly type: 'snapshot';
 			readonly commit: SpaceRepoCommit;
 			readonly state: Uint8Array<ArrayBuffer>;
 			readonly records: VerifiedSpaceRepoEntry[];
+	  }
+	| {
+			readonly type: 'empty';
 	  };
 
 /** streaming blob response returned by {@link SpaceReader.getBlobStream} */
@@ -205,34 +241,39 @@ const decodeWireCommit = (wire: ComAtprotoSpaceDefs.Commit): SpaceRepoCommit => 
 	};
 };
 
-const verifyOpValueCid = (op: SpaceRepoOpEntry): void => {
-	if (op.cid === null || op.value === undefined) {
-		return;
+const normalizeCid = (cid: string | CID.Cid | null | undefined): string | null => {
+	if (cid === null || cid === undefined) {
+		return null;
 	}
+	if (typeof cid === 'string') {
+		return cid;
+	}
+	return CID.toString(cid);
+};
 
-	if (!isPlainObject(op.value)) {
-		throw new SpaceRepoVerificationError(`op value for ${op.collection}/${op.rkey} is not a record object`);
+const isValidOpValueCid = (cidStr: string, value: unknown): value is Record<string, unknown> => {
+	if (!isPlainObject(value)) {
+		return false;
 	}
 
 	let expectedCid: CID.Cid;
 	try {
-		expectedCid = CID.fromString(op.cid);
-	} catch (cause) {
-		throw new SpaceRepoVerificationError(`invalid op cid: ${op.cid}`, { cause });
+		expectedCid = CID.fromString(cidStr);
+	} catch {
+		return false;
 	}
 	if (expectedCid.codec !== CID.CODEC_DCBOR) {
-		throw new SpaceRepoVerificationError(`invalid op cid: ${op.cid}`);
+		return false;
 	}
 
 	let actualCid: CID.Cid;
 	try {
-		actualCid = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(op.value));
-	} catch (cause) {
-		throw new SpaceRepoVerificationError(`invalid op value for ${op.collection}/${op.rkey}`, { cause });
+		actualCid = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(value));
+	} catch {
+		return false;
 	}
-	if (!CID.equals(actualCid, expectedCid)) {
-		throw new SpaceRepoVerificationError(`op value for ${op.collection}/${op.rkey} does not match its cid`);
-	}
+
+	return CID.equals(actualCid, expectedCid);
 };
 
 // RFC 9421 PoP headers cover only `authorization` and `atproto-space-audience`, so they can be
@@ -680,22 +721,33 @@ export class SpaceReader {
 	 * syncs a writer's space repository.
 	 *
 	 * @param repo writer DID
-	 * @param checkpoint optional checkpoint
 	 * @param options additional options
-	 * @returns the sync result
-	 * @throws {SpaceRepoVerificationError} if an op's value does not match its CID or the repo rolled back
+	 * @returns sync result
+	 * @throws {TypeError} if `options.checkpoint.state` is not 2048 bytes long
+	 * @throws {SpaceRepoVerificationError} if the repo rolled back or the fallback archive fails verification
 	 */
-	async pullRepo(
-		repo: Did,
-		checkpoint?: PullRepoCheckpoint,
-		options?: SpaceReadCallOptions & { excludeValues?: boolean; limit?: number },
-	): Promise<PullRepoResult | null> {
+	async pullRepo(repo: Did, options?: PullRepoOptions): Promise<PullRepoResult> {
+		const checkpoint = options?.checkpoint;
 		if (checkpoint !== undefined) {
-			const allOps: SpaceRepoOpEntry[] = [];
+			const lthash = LtHash.fromState(checkpoint.state);
+			const collapsed = new Map<
+				string,
+				{
+					collection: Nsid;
+					rkey: RecordKey;
+					cid: string | null;
+					prev: string | null;
+					value: unknown;
+				}
+			>();
+			const seenCursors = new Set<string>();
+			const lookup = options?.lookup;
+
 			let cursor: string | undefined;
 			let commit: SpaceRepoCommit | undefined;
 			let prevOpRev: Tid | undefined;
-			let validOrder = true;
+			let opCount = 0;
+			let diverged = false;
 
 			while (true) {
 				let page: { commit: SpaceRepoCommit; ops: SpaceRepoOpEntry[]; cursor?: string };
@@ -705,11 +757,14 @@ export class SpaceReader {
 						since: checkpoint.rev,
 						cursor,
 						limit: options?.limit,
-						excludeValues: options?.excludeValues,
 					});
 				} catch (err) {
 					if (err instanceof SpaceRepoUnavailableError && err.reason === 'not-found') {
-						return null;
+						return { type: 'empty' };
+					}
+					if (err instanceof ClientResponseError && err.error === 'InvalidCursor') {
+						diverged = true;
+						break;
 					}
 					throw err;
 				}
@@ -720,60 +775,99 @@ export class SpaceReader {
 						`repo commit rev rolled back from ${checkpoint.rev} to ${commit.rev}`,
 					);
 				}
+				if (prevOpRev !== undefined && commit.rev < prevOpRev) {
+					diverged = true;
+					break;
+				}
+
 				for (const op of page.ops) {
-					if (op.rev <= checkpoint.rev || (prevOpRev !== undefined && op.rev < prevOpRev)) {
-						validOrder = false;
+					if (
+						op.rev <= checkpoint.rev ||
+						op.rev > commit.rev ||
+						(prevOpRev !== undefined && op.rev < prevOpRev)
+					) {
+						diverged = true;
 						break;
 					}
 					prevOpRev = op.rev;
-					verifyOpValueCid(op);
-					allOps.push(op);
+					opCount++;
+
+					const path = formatRecordPath(op.collection, op.rkey);
+					const existing = collapsed.get(path);
+					if (existing !== undefined) {
+						if (op.prev !== existing.cid) {
+							diverged = true;
+							break;
+						}
+					} else if (lookup !== undefined) {
+						const currentCid = normalizeCid(await lookup(op.collection, op.rkey));
+						if (op.prev !== currentCid) {
+							diverged = true;
+							break;
+						}
+					}
+
+					lthash.applyOp(op);
+					collapsed.set(path, {
+						collection: op.collection,
+						rkey: op.rkey,
+						cid: op.cid,
+						prev: existing !== undefined ? existing.prev : op.prev,
+						value: op.cid !== null ? op.value : undefined,
+					});
 				}
 
-				if (!validOrder || page.cursor === undefined || page.cursor === cursor || page.ops.length === 0) {
+				if (diverged) {
 					break;
 				}
+				if (page.cursor === undefined) {
+					break;
+				}
+				if (page.ops.length === 0 || seenCursors.has(page.cursor)) {
+					diverged = true;
+					break;
+				}
+				seenCursors.add(page.cursor);
 				cursor = page.cursor;
 			}
 
-			if (validOrder && commit !== undefined) {
-				const lthash = LtHash.fromState(checkpoint.state).applyOps(allOps);
-				if (lthash.matchesDigest(commit.data)) {
-					if (allOps.length === 0 && commit.rev === checkpoint.rev) {
-						return { mode: 'unchanged', commit, state: lthash.state() };
+			if (!diverged && commit !== undefined && lthash.matchesDigest(commit.data)) {
+				if (opCount === 0 && commit.rev === checkpoint.rev) {
+					return { type: 'unchanged', commit, state: lthash.state() };
+				}
+
+				const changes: SpaceRepoChange[] = [];
+				for (const entry of collapsed.values()) {
+					// a record created then deleted, or reverted to its starting CID, has no net change
+					if (entry.cid === entry.prev) {
+						continue;
 					}
 
-					if (options?.excludeValues !== true) {
-						// when multiple ops in a window touch the same record, the host may omit `value`;
-						// backfill the final live op per record path via verified `getRecord`.
-						const lastOpIndexByPath = new Map<string, number>();
-						for (let i = 0; i < allOps.length; i++) {
-							const op = allOps[i]!;
-							lastOpIndexByPath.set(`${op.collection}/${op.rkey}`, i);
+					if (entry.cid !== null) {
+						if (!isValidOpValueCid(entry.cid, entry.value)) {
+							diverged = true;
+							break;
 						}
-
-						let backfilled = true;
-						const resolvedOps = allOps.slice();
-						for (const idx of lastOpIndexByPath.values()) {
-							const op = resolvedOps[idx]!;
-							if (op.cid !== null && op.value === undefined) {
-								const rec = await this.getRecord(repo, op.collection, op.rkey, {
-									signal: options?.signal,
-								});
-								if (rec === null || rec.cid !== op.cid) {
-									backfilled = false;
-									break;
-								}
-								resolvedOps[idx] = { ...op, value: rec.value };
-							}
-						}
-
-						if (backfilled) {
-							return { mode: 'incremental', commit, state: lthash.state(), ops: resolvedOps };
-						}
-					} else {
-						return { mode: 'incremental', commit, state: lthash.state(), ops: allOps };
+						changes.push({
+							type: 'put',
+							collection: entry.collection,
+							rkey: entry.rkey,
+							cid: entry.cid,
+							prev: entry.prev,
+							value: entry.value,
+						});
+					} else if (entry.prev !== null) {
+						changes.push({
+							type: 'delete',
+							collection: entry.collection,
+							rkey: entry.rkey,
+							prev: entry.prev,
+						});
 					}
+				}
+
+				if (!diverged) {
+					return { type: 'changes', commit, state: lthash.state(), changes };
 				}
 			}
 		}
@@ -784,10 +878,10 @@ export class SpaceReader {
 			records: VerifiedSpaceRepoEntry[];
 		};
 		try {
-			full = await this.getRepo(repo, options);
+			full = await this.getRepo(repo, { signal: options?.signal });
 		} catch (err) {
 			if (err instanceof SpaceRepoUnavailableError && err.reason === 'not-found') {
-				return null;
+				return { type: 'empty' };
 			}
 			throw err;
 		}
@@ -799,7 +893,7 @@ export class SpaceReader {
 		}
 
 		return {
-			mode: 'full',
+			type: 'snapshot',
 			commit: full.commit,
 			state: full.state,
 			records: full.records,

@@ -39,18 +39,29 @@ const SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/general`;
 
 const RECORD_1 = { text: 'hello' };
 const RECORD_2 = { text: 'world' };
+const RECORD_3 = { text: 'updated' };
 const RECORD_1_CID = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(RECORD_1));
 const RECORD_2_CID = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(RECORD_2));
+const RECORD_3_CID = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(RECORD_3));
 
 const REV_1: Tid = '3kbcq3p7ad42b';
 const REV_2: Tid = '3kbcq3p7ad42c';
+const REV_3: Tid = '3kbcq3p7ad42d';
 
 const BLOB_BYTES = encodeUtf8('hello space blob');
 const BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, BLOB_BYTES));
 const MISSING_BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, encodeUtf8('missing blob')));
 const TAMPERED_BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, encodeUtf8('expected tampered blob')));
 
-type OpsMode = 'normal' | 'truncated' | 'tampered' | 'missing_value' | 'not_found';
+type OpsMode =
+	| 'normal'
+	| 'truncated'
+	| 'tampered'
+	| 'missing_value'
+	| 'not_found'
+	| 'invalid_cursor'
+	| 'stuck_cursor'
+	| 'custom';
 
 interface MockEnv {
 	reader: SpaceReader;
@@ -63,6 +74,7 @@ interface MockEnv {
 	revokeNextRequest: () => void;
 	setWriterRev: (rev: Tid, records: { rkey: string; value: Record<string, unknown> }[]) => void;
 	setOpsMode: (mode: OpsMode) => void;
+	setCustomOps: (ops: Record<string, unknown>[]) => void;
 	setStuckWritersCursor: (stuck: boolean) => void;
 	setAuthorityError: (mode: 'none' | 'deleted' | 'takendown' | 'migrated') => void;
 	setWriterError: (
@@ -91,6 +103,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	let currentRev: Tid = REV_1;
 	let currentRecords: { rkey: string; value: Record<string, unknown> }[] = [{ rkey: 'a', value: RECORD_1 }];
 	let opsMode: OpsMode = 'normal';
+	let customOps: Record<string, unknown>[] = [];
 	let stuckWritersCursor = false;
 	let blobFetchCount = 0;
 	let authorityError: 'none' | 'deleted' | 'takendown' | 'migrated' = 'none';
@@ -311,6 +324,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				if (opsMode === 'not_found') {
 					return Response.json({ error: 'RepoNotFound' }, { status: 400 });
 				}
+				if (opsMode === 'invalid_cursor') {
+					return Response.json({ error: 'InvalidCursor', message: 'compacted' }, { status: 400 });
+				}
 
 				const { commit } = await buildCommit();
 				const since = url.searchParams.get('since');
@@ -322,7 +338,22 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				}
 
 				let ops: Record<string, unknown>[] = [];
-				if (since !== currentRev && opsMode !== 'truncated') {
+				let nextCursor: string | undefined;
+				if (opsMode === 'custom') {
+					ops = customOps;
+				} else if (opsMode === 'stuck_cursor') {
+					ops = [
+						{
+							rev: REV_2,
+							collection: 'app.bsky.feed.post',
+							rkey: 'b',
+							cid: CID.toString(RECORD_2_CID),
+							prev: null,
+							value: RECORD_2,
+						},
+					];
+					nextCursor = 'stuck';
+				} else if (since !== currentRev && opsMode !== 'truncated') {
 					if (opsMode === 'tampered') {
 						ops = [
 							{
@@ -359,7 +390,11 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				}
 
 				return Response.json(
-					{ commit: { ...commit, data: { $bytes: CBOR.toBytes(commit.data).$bytes } }, ops },
+					{
+						commit: { ...commit, data: { $bytes: CBOR.toBytes(commit.data).$bytes } },
+						ops,
+						...(nextCursor !== undefined ? { cursor: nextCursor } : {}),
+					},
 					{ headers: macHeaders },
 				);
 			}
@@ -495,6 +530,10 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		setOpsMode(mode) {
 			opsMode = mode;
 		},
+		setCustomOps(ops) {
+			opsMode = 'custom';
+			customOps = ops;
+		},
 		setStuckWritersCursor(stuck) {
 			stuckWritersCursor = stuck;
 		},
@@ -576,83 +615,237 @@ describe('SpaceReader', () => {
 		expect(env.seenAcceptSignatures[0]).not.toBe(env.seenAcceptSignatures[1]);
 	});
 
-	it('pulls full, unchanged, incremental, backfilled, not-found, and rejects tampered/rolled-back repos', async () => {
+	it('pulls snapshot, unchanged, collapsed changes, empty, fallbacks, lookup guard, and rejects rollback', async () => {
 		const env = await createMockEnv();
 
-		// initial full pull
-		const full = await env.reader.pullRepo(WRITER);
-		expect(full?.mode).toBe('full');
-		if (!full || full.mode !== 'full') {
+		// initial full snapshot
+		const snapshot = await env.reader.pullRepo(WRITER);
+		expect(snapshot.type).toBe('snapshot');
+		if (snapshot.type !== 'snapshot') {
 			return;
 		}
-		expect(full.records).toHaveLength(1);
-		expect(LtHash.fromState(full.state).matchesDigest(full.commit.data)).toBe(true);
+		expect(snapshot.records).toHaveLength(1);
+		expect(LtHash.fromState(snapshot.state).matchesDigest(snapshot.commit.data)).toBe(true);
 
-		// unchanged pull
-		const unchanged = await env.reader.pullRepo(WRITER, {
-			rev: full.commit.rev,
-			state: full.state,
+		const checkpoint = { rev: snapshot.commit.rev, state: snapshot.state };
+
+		// invalid checkpoint state fails fast with TypeError
+		await expect(
+			env.reader.pullRepo(WRITER, { checkpoint: { rev: REV_1, state: new Uint8Array(10) } }),
+		).rejects.toThrow(TypeError);
+
+		// unchanged pull (same rev, 0 ops)
+		const unchanged = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(unchanged.type).toBe('unchanged');
+
+		// rev bumped with 0 ops and identical LtHash (e.g. account migration) returns changes: []
+		env.setWriterRev(REV_2, [{ rkey: 'a', value: RECORD_1 }]);
+		env.setCustomOps([]);
+		const migrated = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(migrated.type).toBe('changes');
+		if (migrated.type === 'changes') {
+			expect(migrated.commit.rev).toBe(REV_2);
+			expect(migrated.changes).toEqual([]);
+		}
+
+		// incremental pull with collapsed changes:
+		// - b: create (value omitted) -> update (value present) => single put with prev: null
+		// - a: update -> delete => single delete with prev: RECORD_1_CID
+		// - c: create -> delete => cancelled out (omitted)
+		env.setWriterRev(REV_3, [{ rkey: 'b', value: RECORD_3 }]);
+		env.setCustomOps([
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'b',
+				cid: CID.toString(RECORD_2_CID),
+				prev: null,
+			},
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'c',
+				cid: CID.toString(RECORD_2_CID),
+				prev: null,
+			},
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'a',
+				cid: CID.toString(RECORD_2_CID),
+				prev: CID.toString(RECORD_1_CID),
+			},
+			{
+				rev: REV_3,
+				collection: 'app.bsky.feed.post',
+				rkey: 'b',
+				cid: CID.toString(RECORD_3_CID),
+				prev: CID.toString(RECORD_2_CID),
+				value: RECORD_3,
+			},
+			{
+				rev: REV_3,
+				collection: 'app.bsky.feed.post',
+				rkey: 'c',
+				cid: null,
+				prev: CID.toString(RECORD_2_CID),
+			},
+			{
+				rev: REV_3,
+				collection: 'app.bsky.feed.post',
+				rkey: 'a',
+				cid: null,
+				prev: CID.toString(RECORD_2_CID),
+			},
+		]);
+
+		const collapsed = await env.reader.pullRepo(WRITER, {
+			checkpoint,
+			lookup: (_col, rkey) => (rkey === 'a' ? RECORD_1_CID : null),
 		});
-		expect(unchanged?.mode).toBe('unchanged');
+		expect(collapsed.type).toBe('changes');
+		if (collapsed.type === 'changes') {
+			expect(LtHash.fromState(collapsed.state).matchesDigest(collapsed.commit.data)).toBe(true);
+			expect(collapsed.changes).toEqual([
+				{
+					type: 'put',
+					collection: 'app.bsky.feed.post',
+					rkey: 'b',
+					cid: CID.toString(RECORD_3_CID),
+					prev: null,
+					value: RECORD_3,
+				},
+				{
+					type: 'delete',
+					collection: 'app.bsky.feed.post',
+					rkey: 'a',
+					prev: CID.toString(RECORD_1_CID),
+				},
+			]);
+		}
 
-		// incremental pull after new record added
+		// mismatched lookup guard (local drift) falls back to full snapshot
+		const driftFallback = await env.reader.pullRepo(WRITER, {
+			checkpoint,
+			lookup: () => CID.toString(RECORD_2_CID),
+		});
+		expect(driftFallback.type).toBe('snapshot');
+		if (driftFallback.type === 'snapshot') {
+			expect(driftFallback.records).toHaveLength(1);
+			expect(driftFallback.records[0]?.rkey).toBe('b');
+		}
+
+		// delete -> recreate with same CID cancels out (no net change)
+		env.setWriterRev(REV_2, [{ rkey: 'a', value: RECORD_1 }]);
+		env.setCustomOps([
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'a',
+				cid: null,
+				prev: CID.toString(RECORD_1_CID),
+			},
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'a',
+				cid: CID.toString(RECORD_1_CID),
+				prev: null,
+				value: RECORD_1,
+			},
+		]);
+		const reverted = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(reverted.type).toBe('changes');
+		if (reverted.type === 'changes') {
+			expect(reverted.changes).toEqual([]);
+		}
+
+		// broken intra-window prev chain falls back to snapshot
 		env.setWriterRev(REV_2, [
 			{ rkey: 'a', value: RECORD_1 },
 			{ rkey: 'b', value: RECORD_2 },
 		]);
-		const inc = await env.reader.pullRepo(WRITER, {
-			rev: full.commit.rev,
-			state: full.state,
-		});
-		expect(inc?.mode).toBe('incremental');
-		if (inc?.mode === 'incremental') {
-			expect(inc.ops).toHaveLength(1);
-			expect(LtHash.fromState(inc.state).matchesDigest(inc.commit.data)).toBe(true);
-		}
+		env.setCustomOps([
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'b',
+				cid: CID.toString(RECORD_3_CID),
+				prev: null,
+			},
+			{
+				rev: REV_2,
+				collection: 'app.bsky.feed.post',
+				rkey: 'b',
+				cid: CID.toString(RECORD_2_CID),
+				prev: CID.toString(RECORD_1_CID),
+				value: RECORD_2,
+			},
+		]);
+		const brokenChainFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(brokenChainFallback.type).toBe('snapshot');
 
-		// missing op.value is backfilled via verified getRecord
+		// out-of-order op rev falls back to snapshot
+		env.setCustomOps([
+			{
+				rev: REV_1,
+				collection: 'app.bsky.feed.post',
+				rkey: 'b',
+				cid: CID.toString(RECORD_2_CID),
+				prev: null,
+				value: RECORD_2,
+			},
+		]);
+		const outOfOrderFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(outOfOrderFallback.type).toBe('snapshot');
+
+		// missing value on surviving put falls back to full snapshot
 		env.setOpsMode('missing_value');
-		const backfilled = await env.reader.pullRepo(WRITER, {
-			rev: full.commit.rev,
-			state: full.state,
-		});
-		expect(backfilled?.mode).toBe('incremental');
-		if (backfilled?.mode === 'incremental') {
-			expect(backfilled.ops[0]?.value).toEqual(RECORD_2);
+		const missingValueFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(missingValueFallback.type).toBe('snapshot');
+		if (missingValueFallback.type === 'snapshot') {
+			expect(missingValueFallback.records).toHaveLength(2);
 		}
 
-		// tampered op.value (does not match op.cid) throws SpaceRepoVerificationError
+		// tampered op.value (CID mismatch) falls back to full snapshot instead of throwing
 		env.setOpsMode('tampered');
-		await expect(
-			env.reader.pullRepo(WRITER, {
-				rev: full.commit.rev,
-				state: full.state,
-			}),
-		).rejects.toThrow(SpaceRepoVerificationError);
-
-		// truncated oplog -> LtHash diverges -> automatic fallback to full getRepo
-		env.setOpsMode('truncated');
-		const fallback = await env.reader.pullRepo(WRITER, {
-			rev: full.commit.rev,
-			state: full.state,
-		});
-		expect(fallback?.mode).toBe('full');
-		if (fallback?.mode === 'full') {
-			expect(fallback.records).toHaveLength(2);
+		const tamperedFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(tamperedFallback.type).toBe('snapshot');
+		if (tamperedFallback.type === 'snapshot') {
+			expect(tamperedFallback.records).toHaveLength(2);
 		}
 
-		// rollback on full fallback throws SpaceRepoVerificationError
+		// truncated oplog -> LtHash diverges -> automatic fallback to snapshot
+		env.setOpsMode('truncated');
+		const truncatedFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(truncatedFallback.type).toBe('snapshot');
+		if (truncatedFallback.type === 'snapshot') {
+			expect(truncatedFallback.records).toHaveLength(2);
+		}
+
+		// InvalidCursor during listRepoOps falls back to snapshot
+		env.setOpsMode('invalid_cursor');
+		const invalidCursorFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(invalidCursorFallback.type).toBe('snapshot');
+
+		// stuck cursor during listRepoOps falls back to snapshot
+		env.setOpsMode('stuck_cursor');
+		const stuckCursorFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		expect(stuckCursorFallback.type).toBe('snapshot');
+
+		// rollback throws SpaceRepoVerificationError
+		env.setOpsMode('normal');
 		env.setWriterRev(REV_1, [{ rkey: 'a', value: RECORD_1 }]);
 		await expect(
 			env.reader.pullRepo(WRITER, {
-				rev: REV_2,
-				state: full.state,
+				checkpoint: { rev: REV_2, state: snapshot.state },
 			}),
-		).rejects.toThrow(/rolled back/);
+		).rejects.toThrow(SpaceRepoVerificationError);
 
-		// RepoNotFound returns null
+		// RepoNotFound returns explicit empty result (both with and without checkpoint)
 		env.setOpsMode('not_found');
-		expect(await env.reader.pullRepo(WRITER)).toBeNull();
+		expect(await env.reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
+		expect(await env.reader.pullRepo(WRITER, { checkpoint })).toEqual({ type: 'empty' });
 	});
 
 	it('streams and verifies blobs with maxBytes and always-on CID verification', async () => {
@@ -726,9 +919,9 @@ describe('SpaceReader', () => {
 			}
 		}
 
-		// pullRepo still returns null for not-found, but throws SpaceRepoUnavailableError for takendown
+		// pullRepo returns empty for not-found, but throws SpaceRepoUnavailableError for takendown
 		env.setWriterError('RepoNotFound');
-		expect(await env.reader.pullRepo(WRITER)).toBeNull();
+		expect(await env.reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
 
 		env.setWriterError('RepoTakendown');
 		await expect(env.reader.pullRepo(WRITER)).rejects.toThrow(SpaceRepoUnavailableError);
