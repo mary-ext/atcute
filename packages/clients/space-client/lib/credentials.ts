@@ -13,10 +13,12 @@ import {
 	type GenericUri,
 	type SpaceRef,
 	type Tid,
+	isDid,
 	isSpaceRef,
 	parseSpaceRef,
 } from '@atcute/lexicons/syntax';
 import { SpaceTokenError } from '@atcute/space';
+import { createCredentialPopHeaders, formatSpaceCredentialAuth } from '@atcute/space/mac';
 import {
 	type UnsignedSpaceToken,
 	buildClientAttestation,
@@ -609,6 +611,63 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 		}
 	}
 }
+
+// #endregion
+
+// #region credential PoP headers
+
+// RFC 9421 PoP headers cover only `authorization` and `atproto-space-audience`, so they can be
+// safely reused per (credential, audience) for the lifetime of the credential object.
+const popHeaderCache = new WeakMap<SpaceCredential, Map<Did, Promise<Record<string, string>>>>();
+
+/**
+ * creates the `Authorization`, `Atproto-Space-Audience`, `Signature-Input`, and `Signature`
+ * proof-of-possession headers presenting `credential` to `audience`.
+ *
+ * because the RFC 9421 signature covers only the credential and audience DID, headers are computed once per
+ * `(credential, audience)` pair and cached for the lifetime of `credential`. returns a fresh shallow copy on
+ * each call so callers may safely add request-specific headers.
+ *
+ * @param credential active space credential bound to a P-256 keypair
+ * @param audience target DID (repo owner DID, space authority DID, or your service's DID)
+ * @returns headers record ready to attach to a request
+ * @throws {TypeError} if `audience` is not a valid DID
+ */
+export const credentialHeaders = async (
+	credential: SpaceCredential,
+	audience: Did,
+): Promise<Record<string, string>> => {
+	if (!isDid(audience)) {
+		throw new TypeError(`invalid audience DID: ${audience}`);
+	}
+
+	let byAudience = popHeaderCache.get(credential);
+	if (byAudience === undefined) {
+		byAudience = new Map();
+		popHeaderCache.set(credential, byAudience);
+	}
+
+	let cached = byAudience.get(audience);
+	if (cached === undefined) {
+		const promise = createCredentialPopHeaders({
+			authorization: formatSpaceCredentialAuth(credential.token),
+			audience,
+			keypair: credential.keypair,
+		}).then(
+			({ headers }) => headers,
+			(err) => {
+				if (byAudience.get(audience) === promise) {
+					byAudience.delete(audience);
+				}
+				throw err;
+			},
+		);
+		byAudience.set(audience, promise);
+		cached = promise;
+	}
+
+	return { ...(await cached) };
+};
 
 // #endregion
 

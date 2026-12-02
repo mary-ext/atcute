@@ -25,9 +25,7 @@ import {
 	MAC_REQUEST_HEADER,
 	RECORD_MAC_PROFILE,
 	type SpaceMacProfile,
-	createCredentialPopHeaders,
 	formatMacRequest,
-	formatSpaceCredentialAuth,
 	verifyCommit,
 	verifyRecord,
 } from '@atcute/space/mac';
@@ -40,10 +38,11 @@ import {
 } from '@atcute/space/repo';
 import { concat } from '@atcute/uint8array';
 
-import type {
-	ResolveSpaceCredentialOptions,
-	SpaceCredential,
-	SpaceCredentialResolver,
+import {
+	type ResolveSpaceCredentialOptions,
+	type SpaceCredential,
+	type SpaceCredentialResolver,
+	credentialHeaders,
 } from './credentials.ts';
 import {
 	SpaceAccessDeniedError,
@@ -297,36 +296,6 @@ const isValidOpValueCid = (cidStr: string, value: unknown): value is Record<stri
 	}
 
 	return CID.equals(actualCid, expectedCid);
-};
-
-// RFC 9421 PoP headers cover only `authorization` and `atproto-space-audience`, so they can be
-// safely reused per (credential, audience) for the lifetime of the credential object.
-const popHeaderCache = new WeakMap<SpaceCredential, Map<Did, Promise<Record<string, string>>>>();
-
-const getCredentialPopHeaders = (cred: SpaceCredential, audience: Did): Promise<Record<string, string>> => {
-	let byAudience = popHeaderCache.get(cred);
-	if (byAudience === undefined) {
-		byAudience = new Map();
-		popHeaderCache.set(cred, byAudience);
-	}
-
-	let cached = byAudience.get(audience);
-	if (cached === undefined) {
-		cached = createCredentialPopHeaders({
-			authorization: formatSpaceCredentialAuth(cred.token),
-			audience,
-			keypair: cred.keypair,
-		}).then(
-			({ headers }) => headers,
-			(err) => {
-				byAudience.delete(audience);
-				throw err;
-			},
-		);
-		byAudience.set(audience, cached);
-	}
-
-	return cached;
 };
 
 // #endregion
@@ -1170,7 +1139,7 @@ export class SpaceReader {
 				this.#credentialResolver.resolve(this.space, { signal, noCache }),
 			]);
 
-			const headers = await getCredentialPopHeaders(cred, audience);
+			const headers = await credentialHeaders(cred, audience);
 			const client = new Client({ handler: simpleFetchHandler({ service: pds, fetch: this.#fetch }) });
 
 			const response = await run(client, headers);

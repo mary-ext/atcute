@@ -1,9 +1,10 @@
 import { Client, simpleFetchHandler } from '@atcute/client';
-import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable, parseDidKey } from '@atcute/crypto';
 import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import type { Did, SpaceRef } from '@atcute/lexicons/syntax';
 import { SpaceTokenError } from '@atcute/space';
+import { verifySpaceCredential } from '@atcute/space/credential';
 import { createSpaceCredential, parseSpaceToken, verifySpaceToken } from '@atcute/space/token';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import {
 	authorizeSpaceSync,
 	clientAttestationProviderFromKeypair,
 	clientAttestationProviderFromSigner,
+	credentialHeaders,
 	delegationTokenProviderFromClient,
 	delegationTokenProviderFromKeypair,
 } from './credentials.ts';
@@ -592,5 +594,90 @@ describe('space credential resolver', () => {
 		});
 		const cred = await loopback.resolve(SPACE);
 		expect(cred.space).toBe(SPACE);
+	});
+});
+
+describe('credentialHeaders', () => {
+	const SERVICE_A: Did = 'did:web:appview-a.example.com';
+	const SERVICE_B: Did = 'did:web:appview-b.example.com';
+
+	it('creates verifiable PoP headers, caches per (credential, audience), and returns fresh shallow copies', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const authorityDidKey = await authorityKey.exportPublicKey('did');
+		const holderKey = await P256PrivateKeyExportable.createKeypair();
+		const holderDidKey = await holderKey.exportPublicKey('did');
+
+		const signSpy = vi.spyOn(holderKey, 'sign');
+		const token = await createSpaceCredential({
+			iss: AUTHORITY,
+			sub: SPACE,
+			keyId: holderDidKey,
+			keypair: authorityKey,
+		});
+		const credential = {
+			token,
+			space: SPACE,
+			keypair: holderKey,
+			keyId: holderDidKey,
+			issuedAt: Date.now(),
+			expiresAt: Date.now() + 600_000,
+		};
+
+		const h1 = await credentialHeaders(credential, SERVICE_A);
+		const h2 = await credentialHeaders(credential, SERVICE_A);
+		expect(signSpy).toHaveBeenCalledTimes(1);
+		expect(h1).toEqual(h2);
+		expect(h1).not.toBe(h2);
+
+		// mutating the returned record does not pollute cached headers
+		h1['x-extra'] = '1';
+		const h3 = await credentialHeaders(credential, SERVICE_A);
+		expect(h3['x-extra']).toBeUndefined();
+
+		// different audience signs separately
+		const hb = await credentialHeaders(credential, SERVICE_B);
+		expect(signSpy).toHaveBeenCalledTimes(2);
+		expect(hb['atproto-space-audience']).toBe(SERVICE_B);
+
+		const verified = await verifySpaceCredential(h3, {
+			audience: SERVICE_A,
+			space: SPACE,
+			getSigningKey: () => parseDidKey(authorityDidKey),
+		});
+		expect(verified.space).toBe(SPACE);
+		expect(verified.audience).toBe(SERVICE_A);
+	});
+
+	it('evicts failed signing attempts from the cache and validates audience DIDs', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const holderKey = await P256PrivateKeyExportable.createKeypair();
+		const holderDidKey = await holderKey.exportPublicKey('did');
+		const token = await createSpaceCredential({
+			iss: AUTHORITY,
+			sub: SPACE,
+			keyId: holderDidKey,
+			keypair: authorityKey,
+		});
+		const credential = {
+			token,
+			space: SPACE,
+			keypair: holderKey,
+			keyId: holderDidKey,
+			issuedAt: Date.now(),
+			expiresAt: Date.now() + 600_000,
+		};
+
+		await expect(credentialHeaders(credential, 'did:bad:not valid')).rejects.toThrow(TypeError);
+
+		const origSign = holderKey.sign.bind(holderKey);
+		const signSpy = vi
+			.spyOn(holderKey, 'sign')
+			.mockRejectedValueOnce(new Error('transient crypto failure'))
+			.mockImplementationOnce(origSign);
+
+		await expect(credentialHeaders(credential, SERVICE_A)).rejects.toThrow('transient crypto failure');
+		const recovered = await credentialHeaders(credential, SERVICE_A);
+		expect(recovered['atproto-space-audience']).toBe(SERVICE_A);
+		expect(signSpy).toHaveBeenCalledTimes(2);
 	});
 });
