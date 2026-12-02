@@ -102,7 +102,17 @@ const getHeader = (headers: HttpHeadersLike, name: string): string | string[] | 
 	if (headers instanceof Headers) {
 		return headers.get(name);
 	}
-	return headers[name] ?? headers[name.toLowerCase()];
+	const lower = name.toLowerCase();
+	const direct = headers[name] ?? headers[lower];
+	if (direct !== undefined) {
+		return direct;
+	}
+	for (const key in headers) {
+		if (key.toLowerCase() === lower) {
+			return headers[key];
+		}
+	}
+	return undefined;
 };
 
 const hmacSha256 = async (
