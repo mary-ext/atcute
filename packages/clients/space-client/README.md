@@ -92,29 +92,32 @@ for large blobs, use `reader.getBlobStream(repo, cid)` to stream directly withou
 
 `pullRepo()` tries an incremental `listRepoOps` sync against a persisted `{ rev, state }` checkpoint
 and automatically falls back to a full `getRepo()` snapshot if there is no checkpoint, the oplog was
-truncated, or the `LtHash` diverges:
+truncated, or the `LtHash` diverges (returning `null` on `RepoNotFound`):
 
 ```ts
 const result = await reader.pullRepo(writerDid, savedCheckpoint);
-
-switch (result.mode) {
-	case 'unchanged': {
-		break;
-	}
-	case 'incremental': {
-		// apply result.ops and persist { rev: result.commit.rev, state: result.state }
-		break;
-	}
-	case 'full': {
-		// replace local records with result.records and persist { rev: result.commit.rev, state: result.state }
-		break;
+if (!result) {
+	// repo was removed or not found
+} else {
+	switch (result.mode) {
+		case 'unchanged': {
+			break;
+		}
+		case 'incremental': {
+			// apply result.ops and persist { rev: result.commit.rev, state: result.state }
+			break;
+		}
+		case 'full': {
+			// replace local records with result.records and persist { rev: result.commit.rev, state: result.state }
+			break;
+		}
 	}
 }
 ```
 
 for large repositories where you want to process records without buffering them all in memory, use
-`reader.getRepoStream(writerDid)` (which verifies the commit MAC up front and returns the verified
-`LtHash` when `records` finishes draining).
+`reader.getRepoStream(writerDid)` (which verifies the commit MAC up front and exposes
+`reader.lthash()` once `records` finishes iterating).
 
 ### receiving space update notifications
 

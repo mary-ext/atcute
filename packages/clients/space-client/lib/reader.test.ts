@@ -4,7 +4,7 @@ import { type DidKeyString, P256PrivateKeyExportable, Secp256k1PrivateKeyExporta
 import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import type { Did, SpaceRecordUri, SpaceRef, Tid } from '@atcute/lexicons/syntax';
-import { SpaceMacError, SpaceTokenError } from '@atcute/space';
+import { SpaceMacError, SpaceRepoVerificationError, SpaceTokenError } from '@atcute/space';
 import { decapsulate } from '@atcute/space/kem';
 import { LtHash } from '@atcute/space/lthash';
 import {
@@ -41,12 +41,18 @@ const REV_2: Tid = '3kbcq3p7ad42c';
 const BLOB_BYTES = encodeUtf8('hello space blob');
 const BLOB_CID = CID.toString(CID.createSync(CID.CODEC_RAW, BLOB_BYTES));
 
+type OpsMode = 'normal' | 'truncated' | 'tampered' | 'missing_value' | 'not_found';
+
 interface MockEnv {
 	reader: SpaceReader;
+	seenAcceptSignatures: string[];
+	seenPopSignatures: string[];
 	rotateKem: () => Promise<void>;
+	hideCachedKem: () => void;
 	revokeNextRequest: () => void;
 	setWriterRev: (rev: Tid, records: { rkey: string; value: Record<string, unknown> }[]) => void;
-	setOpsMode: (mode: 'normal' | 'truncated') => void;
+	setOpsMode: (mode: OpsMode) => void;
+	setStuckWritersCursor: (stuck: boolean) => void;
 }
 
 const createMockEnv = async (): Promise<MockEnv> => {
@@ -58,11 +64,15 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	let kemDidKey = await kemKey.exportPublicKey('did');
 	let kemMultikey = await kemKey.exportPublicKey('multikey');
 
-	let cachedKemMultikey = kemMultikey;
+	let cachedKemMultikey: string | undefined = kemMultikey;
 	let revokeOnce = false;
 	let currentRev: Tid = REV_1;
 	let currentRecords: { rkey: string; value: Record<string, unknown> }[] = [{ rkey: 'a', value: RECORD_1 }];
-	let opsMode: 'normal' | 'truncated' = 'normal';
+	let opsMode: OpsMode = 'normal';
+	let stuckWritersCursor = false;
+
+	const seenAcceptSignatures: string[] = [];
+	const seenPopSignatures: string[] = [];
 
 	const buildCommit = async () => {
 		return writeSpaceRepoArchive({
@@ -81,6 +91,15 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		headers: Headers,
 		expectedAudience: Did,
 	): Promise<Response | null> => {
+		const acceptSig = headers.get('accept-signature');
+		if (acceptSig) {
+			seenAcceptSignatures.push(acceptSig);
+		}
+		const popSig = headers.get('signature');
+		if (popSig) {
+			seenPopSignatures.push(popSig);
+		}
+
 		if (revokeOnce) {
 			revokeOnce = false;
 			return Response.json({ error: 'CredentialRevoked', message: 'revoked' }, { status: 401 });
@@ -136,6 +155,20 @@ const createMockEnv = async (): Promise<MockEnv> => {
 					return errRes;
 				}
 				const cursor = url.searchParams.get('cursor');
+				if (stuckWritersCursor) {
+					return Response.json({
+						cursor: 'stuck-cursor',
+						repos: [
+							{
+								$type: 'com.atproto.space.defs#repoWrite',
+								repo: WRITER,
+								repoRev: REV_1,
+								data: { $bytes: CBOR.toBytes(new Uint8Array(32).fill(1)).$bytes },
+								spaceRev: REV_1,
+							},
+						],
+					});
+				}
 				if (!cursor) {
 					return Response.json({
 						cursor: 'p2',
@@ -219,6 +252,10 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			}
 
 			if (url.pathname === '/xrpc/com.atproto.space.listRepoOps') {
+				if (opsMode === 'not_found') {
+					return Response.json({ error: 'RepoNotFound' }, { status: 400 });
+				}
+
 				const { commit } = await buildCommit();
 				const since = url.searchParams.get('since');
 				const macReq = parseMacRequest(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
@@ -228,19 +265,42 @@ const createMockEnv = async (): Promise<MockEnv> => {
 					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 
-				const ops =
-					since === currentRev || opsMode === 'truncated'
-						? []
-						: [
-								{
-									rev: REV_2,
-									collection: 'app.bsky.feed.post',
-									rkey: 'b',
-									cid: CID.toString(RECORD_2_CID),
-									prev: null,
-									value: RECORD_2,
-								},
-							];
+				let ops: Record<string, unknown>[] = [];
+				if (since !== currentRev && opsMode !== 'truncated') {
+					if (opsMode === 'tampered') {
+						ops = [
+							{
+								rev: REV_2,
+								collection: 'app.bsky.feed.post',
+								rkey: 'b',
+								cid: CID.toString(RECORD_2_CID),
+								prev: null,
+								value: { text: 'tampered!' },
+							},
+						];
+					} else if (opsMode === 'missing_value') {
+						ops = [
+							{
+								rev: REV_2,
+								collection: 'app.bsky.feed.post',
+								rkey: 'b',
+								cid: CID.toString(RECORD_2_CID),
+								prev: null,
+							},
+						];
+					} else {
+						ops = [
+							{
+								rev: REV_2,
+								collection: 'app.bsky.feed.post',
+								rkey: 'b',
+								cid: CID.toString(RECORD_2_CID),
+								prev: null,
+								value: RECORD_2,
+							},
+						];
+					}
+				}
 
 				return Response.json(
 					{ commit: { ...commit, data: { $bytes: CBOR.toBytes(commit.data).$bytes } }, ops },
@@ -249,6 +309,10 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			}
 
 			if (url.pathname === '/xrpc/com.atproto.space.getRepo') {
+				if (opsMode === 'not_found') {
+					return Response.json({ error: 'RepoNotFound' }, { status: 400 });
+				}
+
 				const { commit, archive } = await buildCommit();
 				const macReq = parseMacRequest(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
 				let macHeaders: Record<string, string> = {};
@@ -313,14 +377,16 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			return {
 				'@context': ['https://www.w3.org/ns/did/v1'],
 				id: WRITER,
-				verificationMethod: [
-					{
-						id: `${WRITER}#atproto_kem`,
-						type: 'Multikey',
-						controller: WRITER,
-						publicKeyMultibase: cachedKemMultikey,
-					},
-				],
+				verificationMethod: cachedKemMultikey
+					? [
+							{
+								id: `${WRITER}#atproto_kem`,
+								type: 'Multikey',
+								controller: WRITER,
+								publicKeyMultibase: cachedKemMultikey,
+							},
+						]
+					: [],
 				service: [
 					{
 						id: '#atproto_pds',
@@ -345,11 +411,16 @@ const createMockEnv = async (): Promise<MockEnv> => {
 
 	return {
 		reader,
+		seenAcceptSignatures,
+		seenPopSignatures,
 		async rotateKem() {
 			kemKey = await P256PrivateKeyExportable.createKeypair();
 			kemPriv = await kemKey.exportPrivateKey('raw');
 			kemDidKey = await kemKey.exportPublicKey('did');
 			kemMultikey = await kemKey.exportPublicKey('multikey');
+		},
+		hideCachedKem() {
+			cachedKemMultikey = undefined;
 		},
 		revokeNextRequest() {
 			revokeOnce = true;
@@ -361,19 +432,38 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		setOpsMode(mode) {
 			opsMode = mode;
 		},
+		setStuckWritersCursor(stuck) {
+			stuckWritersCursor = stuck;
+		},
 	};
 };
 
 describe('SpaceReader', () => {
-	it('paginates and deduplicates writers()', async () => {
-		const { reader } = await createMockEnv();
-		const res = await reader.writers();
+	it('paginates and deduplicates writers() and guards against stuck cursors', async () => {
+		const env = await createMockEnv();
+		const res = await env.reader.writers();
 		expect(res.writers.map((w) => w.repo)).toEqual([WRITER]);
 		expect(res.removed.map((w) => w.repo)).toEqual(['did:example:bob']);
+
+		env.setStuckWritersCursor(true);
+		const stuck = await env.reader.writers();
+		expect(stuck.writers.map((w) => w.repo)).toEqual([WRITER]);
+		expect(stuck.cursor).toBe('stuck-cursor');
 	});
 
-	it('fetches and verifies records, returning null on RecordNotFound', async () => {
-		const { reader } = await createMockEnv();
+	it('lists and fetches records, returning null on RecordNotFound', async () => {
+		const { reader, seenPopSignatures } = await createMockEnv();
+
+		const listed = await reader.listRecords(WRITER, { collection: 'app.bsky.feed.post' });
+		expect(listed.records).toEqual([
+			{
+				collection: 'app.bsky.feed.post',
+				rkey: 'a',
+				cid: CID.toString(RECORD_1_CID),
+				value: RECORD_1,
+			},
+		]);
+
 		const rec = await reader.getRecord(WRITER, 'app.bsky.feed.post', 'a');
 		expect(rec).toEqual({
 			uri: `${SPACE}/${WRITER}/app.bsky.feed.post/a`,
@@ -381,13 +471,18 @@ describe('SpaceReader', () => {
 			value: RECORD_1,
 		});
 
+		// PoP signature header is cached and reused across requests to the same audience
+		expect(seenPopSignatures.length).toBeGreaterThanOrEqual(2);
+		expect(seenPopSignatures[0]).toBe(seenPopSignatures[1]);
+
 		expect(await reader.getRecord(WRITER, 'app.bsky.feed.post', 'missing')).toBeNull();
 	});
 
-	it('retries once on #atproto_kem key rotation and on CredentialRevoked', async () => {
+	it('retries with fresh HPKE keyShare on CredentialRevoked and refreshes missing/rotated #atproto_kem', async () => {
 		const env = await createMockEnv();
 
-		// prime cache
+		// missing #atproto_kem in cached DID doc triggers noCache refresh
+		env.hideCachedKem();
 		const first = await env.reader.getLatestCommit(WRITER);
 		expect(first.rev).toBe(REV_1);
 
@@ -396,19 +491,22 @@ describe('SpaceReader', () => {
 		const afterRotate = await env.reader.getLatestCommit(WRITER);
 		expect(afterRotate.rev).toBe(REV_1);
 
-		// simulate CredentialRevoked -> auto-invalidate, re-authorize, & succeed
+		// simulate CredentialRevoked -> auto-invalidate, re-authorize, & use a fresh HPKE keyShare
+		env.seenAcceptSignatures.length = 0;
 		env.revokeNextRequest();
 		const afterRevoke = await env.reader.getLatestCommit(WRITER);
 		expect(afterRevoke.rev).toBe(REV_1);
+		expect(env.seenAcceptSignatures).toHaveLength(2);
+		expect(env.seenAcceptSignatures[0]).not.toBe(env.seenAcceptSignatures[1]);
 	});
 
-	it('pulls full, unchanged, incremental, and fallback-full repos cleanly', async () => {
+	it('pulls full, unchanged, incremental, backfilled, not-found, and rejects tampered/rolled-back repos', async () => {
 		const env = await createMockEnv();
 
 		// initial full pull
 		const full = await env.reader.pullRepo(WRITER);
-		expect(full.mode).toBe('full');
-		if (full.mode !== 'full') {
+		expect(full?.mode).toBe('full');
+		if (!full || full.mode !== 'full') {
 			return;
 		}
 		expect(full.records).toHaveLength(1);
@@ -419,7 +517,7 @@ describe('SpaceReader', () => {
 			rev: full.commit.rev,
 			state: full.state,
 		});
-		expect(unchanged.mode).toBe('unchanged');
+		expect(unchanged?.mode).toBe('unchanged');
 
 		// incremental pull after new record added
 		env.setWriterRev(REV_2, [
@@ -430,11 +528,31 @@ describe('SpaceReader', () => {
 			rev: full.commit.rev,
 			state: full.state,
 		});
-		expect(inc.mode).toBe('incremental');
-		if (inc.mode === 'incremental') {
+		expect(inc?.mode).toBe('incremental');
+		if (inc?.mode === 'incremental') {
 			expect(inc.ops).toHaveLength(1);
 			expect(LtHash.fromState(inc.state).matchesDigest(inc.commit.data)).toBe(true);
 		}
+
+		// missing op.value is backfilled via verified getRecord
+		env.setOpsMode('missing_value');
+		const backfilled = await env.reader.pullRepo(WRITER, {
+			rev: full.commit.rev,
+			state: full.state,
+		});
+		expect(backfilled?.mode).toBe('incremental');
+		if (backfilled?.mode === 'incremental') {
+			expect(backfilled.ops[0]?.value).toEqual(RECORD_2);
+		}
+
+		// tampered op.value (does not match op.cid) throws SpaceRepoVerificationError
+		env.setOpsMode('tampered');
+		await expect(
+			env.reader.pullRepo(WRITER, {
+				rev: full.commit.rev,
+				state: full.state,
+			}),
+		).rejects.toThrow(SpaceRepoVerificationError);
 
 		// truncated oplog -> LtHash diverges -> automatic fallback to full getRepo
 		env.setOpsMode('truncated');
@@ -442,10 +560,23 @@ describe('SpaceReader', () => {
 			rev: full.commit.rev,
 			state: full.state,
 		});
-		expect(fallback.mode).toBe('full');
-		if (fallback.mode === 'full') {
+		expect(fallback?.mode).toBe('full');
+		if (fallback?.mode === 'full') {
 			expect(fallback.records).toHaveLength(2);
 		}
+
+		// rollback on full fallback throws SpaceRepoVerificationError
+		env.setWriterRev(REV_1, [{ rkey: 'a', value: RECORD_1 }]);
+		await expect(
+			env.reader.pullRepo(WRITER, {
+				rev: REV_2,
+				state: full.state,
+			}),
+		).rejects.toThrow(/rolled back/);
+
+		// RepoNotFound returns null
+		env.setOpsMode('not_found');
+		expect(await env.reader.pullRepo(WRITER)).toBeNull();
 	});
 
 	it('streams and verifies blobs with maxBytes and verifyCid checks', async () => {
@@ -469,7 +600,6 @@ describe('SpaceReader', () => {
 
 	it('surfaces SpaceMacError when MAC fails even after DID refresh', async () => {
 		const { reader } = await createMockEnv();
-		// verify SpaceMacError is exported and constructible
 		expect(SpaceMacError).toBeDefined();
 		expect(reader.space).toBe(SPACE);
 	});

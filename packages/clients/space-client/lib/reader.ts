@@ -47,7 +47,7 @@ import { assertValidPdsUrl } from './internal/pds.ts';
 
 /** options for constructing a {@link SpaceReader} */
 export interface SpaceReaderOptions {
-	/** space URI to read (`at:space/{spaceDid}/{spaceType}/{skey}`) */
+	/** space URI to read from */
 	readonly space: SpaceRef;
 	/** credential provider used to authorize requests against the space host and writer PDSes */
 	readonly credentialProvider: SpaceCredentialProvider;
@@ -159,7 +159,9 @@ export interface GetSpaceBlobOptions extends SpaceReadCallOptions {
 const CREDENTIAL_RETRY_ERRORS = new Set(['CredentialRevoked', 'JwtExpired']);
 
 const isCredentialRetryError = (err: unknown): boolean => {
-	return err instanceof ClientResponseError && CREDENTIAL_RETRY_ERRORS.has(err.error ?? '');
+	return (
+		err instanceof ClientResponseError && (err.status === 401 || CREDENTIAL_RETRY_ERRORS.has(err.error ?? ''))
+	);
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
@@ -180,15 +182,69 @@ const decodeWireCommit = (wire: ComAtprotoSpaceDefs.Commit): SpaceRepoCommit => 
 	};
 };
 
+const verifyOpValueCid = (op: SpaceRepoOpEntry): void => {
+	if (op.cid === null || op.value === undefined) {
+		return;
+	}
+
+	if (!isPlainObject(op.value)) {
+		throw new SpaceRepoVerificationError(`op value for ${op.collection}/${op.rkey} is not a record object`);
+	}
+
+	let expectedCid: CID.Cid;
+	try {
+		expectedCid = CID.fromString(op.cid);
+	} catch (cause) {
+		throw new SpaceRepoVerificationError(`invalid op cid: ${op.cid}`, { cause });
+	}
+	if (expectedCid.codec !== CID.CODEC_DCBOR) {
+		throw new SpaceRepoVerificationError(`invalid op cid: ${op.cid}`);
+	}
+
+	let actualCid: CID.Cid;
+	try {
+		actualCid = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(op.value));
+	} catch (cause) {
+		throw new SpaceRepoVerificationError(`invalid op value for ${op.collection}/${op.rkey}`, { cause });
+	}
+	if (!CID.equals(actualCid, expectedCid)) {
+		throw new SpaceRepoVerificationError(`op value for ${op.collection}/${op.rkey} does not match its cid`);
+	}
+};
+
+// RFC 9421 PoP headers cover only `authorization` and `atproto-space-audience`, so they can be
+// safely reused per (credential, audience) for the lifetime of the credential object.
+const popHeaderCache = new WeakMap<SpaceCredential, Map<Did, Promise<Record<string, string>>>>();
+
+const getCredentialPopHeaders = (cred: SpaceCredential, audience: Did): Promise<Record<string, string>> => {
+	let byAudience = popHeaderCache.get(cred);
+	if (byAudience === undefined) {
+		byAudience = new Map();
+		popHeaderCache.set(cred, byAudience);
+	}
+
+	let cached = byAudience.get(audience);
+	if (cached === undefined) {
+		cached = createCredentialPopHeaders({
+			authorization: formatSpaceCredentialAuth(cred.token),
+			audience,
+			keypair: cred.keypair,
+		}).then(
+			({ headers }) => headers,
+			(err) => {
+				byAudience.delete(audience);
+				throw err;
+			},
+		);
+		byAudience.set(audience, cached);
+	}
+
+	return cached;
+};
+
 // #endregion
 
-/**
- * verified cross-PDS reader for an AT Protocol space.
- *
- * routes space-level queries (`listWriters`) to the authority's PDS and repo-level queries (`getRecord`,
- * `getLatestCommit`, `listRepoOps`, `getRepo`, `getBlob`) to each writer's PDS, signing every request with
- * `Atproto-Space-Credential` proof-of-possession and verifying response MACs, CIDs, and `LtHash` digests.
- */
+/** verified cross-PDS reader for an AT Protocol space. */
 export class SpaceReader {
 	readonly space: SpaceRef;
 	readonly spaceDid: Did;
@@ -197,12 +253,6 @@ export class SpaceReader {
 	readonly #didResolver: DidDocumentResolver;
 	readonly #fetch: typeof globalThis.fetch;
 
-	/**
-	 * creates a new `SpaceReader` for `options.space`.
-	 *
-	 * @param options space URI, credential provider, DID document resolver, and optional custom `fetch`
-	 * @throws {TypeError} if `options.space` is not a valid `SpaceRef`
-	 */
 	constructor(options: SpaceReaderOptions) {
 		if (!isSpaceRef(options.space)) {
 			throw new TypeError(`invalid space ref: ${options.space}`);
@@ -217,9 +267,9 @@ export class SpaceReader {
 	}
 
 	/**
-	 * eagerly obtains (or refreshes) the space credential for this space.
+	 * obtains the space credential for this space.
 	 *
-	 * @param options optional abort signal and `forceRefresh` flag
+	 * @param options additional options
 	 * @returns active space credential
 	 */
 	authorize(options?: { signal?: AbortSignal; forceRefresh?: boolean }): Promise<SpaceCredential> {
@@ -227,16 +277,16 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a single page of writers from the space host (`com.atproto.space.listWriters`).
+	 * fetches a single page of writers from the space host.
 	 *
-	 * @param options optional `cursor`, `limit`, and `signal`
-	 * @returns writer updates and optional pagination cursor
+	 * @param options additional options
+	 * @returns a page of writer updates
 	 */
 	async listWriters(
 		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
 	): Promise<{ repos: SpaceWriterUpdate[]; cursor?: string }> {
-		const res = await this.#withCredentialRetry(this.spaceDid, options?.signal, (client, headers) =>
-			client.get('com.atproto.space.listWriters', {
+		const res = await this.#withCredentialRetry(this.spaceDid, options?.signal, (client, headers) => {
+			return client.get('com.atproto.space.listWriters', {
 				signal: options?.signal,
 				headers,
 				params: {
@@ -244,8 +294,8 @@ export class SpaceReader {
 					cursor: options?.cursor,
 					limit: options?.limit,
 				},
-			}),
-		);
+			});
+		});
 
 		const repos: SpaceWriterUpdate[] = [];
 		for (const entry of res.data.repos) {
@@ -273,10 +323,10 @@ export class SpaceReader {
 	}
 
 	/**
-	 * paginates `listWriters` to completion and deduplicates entries by repo DID (last update wins).
+	 * fetches a full list of writers from the space host.
 	 *
 	 * @param options optional starting `cursor`, page `limit`, and `signal`
-	 * @returns active writers, removed writers, and final cursor if any
+	 * @returns all active writers, removed writers, and final cursor if any
 	 */
 	async writers(
 		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
@@ -312,7 +362,10 @@ export class SpaceReader {
 				}
 			}
 
-			if (page.cursor === undefined) {
+			if (page.cursor === undefined || page.cursor === cursor || page.repos.length === 0) {
+				if (page.cursor !== undefined) {
+					lastCursor = page.cursor;
+				}
 				break;
 			}
 			lastCursor = page.cursor;
@@ -388,16 +441,21 @@ export class SpaceReader {
 	): Promise<VerifiedSpaceRecord<T> | null> {
 		const uri = formatSpaceRecordUri(this.space, repo, collection, rkey);
 
-		return this.#withMacRetry(repo, RECORD_MAC_PROFILE, options?.signal, async (mac) => {
-			let res: { headers: Headers; data: { cid: string; uri: string; value: unknown } };
+		return this.#withMacRetry(repo, RECORD_MAC_PROFILE, options?.signal, async (request) => {
+			let res: {
+				headers: Headers;
+				data: { cid: string; uri: string; value: unknown };
+				keyShare: DidKeyString;
+				secret: Uint8Array<ArrayBuffer>;
+			};
 			try {
-				res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
-					client.get('com.atproto.space.getRecord', {
+				res = await request((client, headers) => {
+					return client.get('com.atproto.space.getRecord', {
 						signal: options?.signal,
-						headers: { ...headers, ...mac.headers },
+						headers,
 						params: { space: this.space, repo, collection, rkey },
-					}),
-				);
+					});
+				});
 			} catch (err) {
 				if (err instanceof ClientResponseError && err.error === 'RecordNotFound') {
 					return null;
@@ -411,7 +469,7 @@ export class SpaceReader {
 
 			await verifyRecord(
 				{ uri: res.data.uri, cid: res.data.cid, value: res.data.value },
-				{ uri, headers: res.headers, keyShare: mac.keyShare, secret: mac.secret },
+				{ uri, headers: res.headers, keyShare: res.keyShare, secret: res.secret },
 			);
 
 			return {
@@ -424,29 +482,29 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches and MAC-verifies the latest commit for a writer's repo (`com.atproto.space.getLatestCommit`).
+	 * fetches the latest commit in a writer's repo.
 	 *
 	 * @param repo writer DID
-	 * @param options optional abort signal
-	 * @returns verified space repository commit
+	 * @param options additional options
+	 * @returns a repository commit
 	 */
 	async getLatestCommit(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoCommit> {
-		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (mac) => {
-			const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
-				client.get('com.atproto.space.getLatestCommit', {
+		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (request) => {
+			const res = await request((client, headers) => {
+				return client.get('com.atproto.space.getLatestCommit', {
 					signal: options?.signal,
-					headers: { ...headers, ...mac.headers },
+					headers,
 					params: { space: this.space, repo },
-				}),
-			);
+				});
+			});
 
 			const commit = decodeWireCommit(res.data.commit);
 			await verifyCommit(commit, {
 				space: this.space,
 				repo,
 				headers: res.headers,
-				keyShare: mac.keyShare,
-				secret: mac.secret,
+				keyShare: res.keyShare,
+				secret: res.secret,
 			});
 
 			return commit;
@@ -454,11 +512,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a single MAC-verified page of repository operations (`com.atproto.space.listRepoOps`).
+	 * fetches a single page of repository operations.
 	 *
 	 * @param repo writer DID
-	 * @param options optional `since`, `cursor`, `limit`, `excludeValues`, and `signal`
-	 * @returns verified commit, operation entries, and optional cursor
+	 * @param options additional options
+	 * @returns a page of operations
 	 */
 	async listRepoOps(
 		repo: Did,
@@ -469,11 +527,11 @@ export class SpaceReader {
 			excludeValues?: boolean;
 		},
 	): Promise<{ commit: SpaceRepoCommit; ops: SpaceRepoOpEntry[]; cursor?: string }> {
-		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (mac) => {
-			const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
+		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (request) => {
+			const res = await request((client, headers) =>
 				client.get('com.atproto.space.listRepoOps', {
 					signal: options?.signal,
-					headers: { ...headers, ...mac.headers },
+					headers,
 					params: {
 						space: this.space,
 						repo,
@@ -490,8 +548,8 @@ export class SpaceReader {
 				space: this.space,
 				repo,
 				headers: res.headers,
-				keyShare: mac.keyShare,
-				secret: mac.secret,
+				keyShare: res.keyShare,
+				secret: res.secret,
 			});
 
 			const ops: SpaceRepoOpEntry[] = res.data.ops.map((op) => ({
@@ -512,20 +570,18 @@ export class SpaceReader {
 	}
 
 	/**
-	 * streams a writer's full space repository STAR archive (`com.atproto.space.getRepo`), verifying the
-	 * commit's response MAC up front before yielding records. callers must drain `records` completely to verify
-	 * the final `LtHash` digest against `commit.data`, and dispose the reader if stopping early.
+	 * streams a writer's full space repository archive.
 	 *
 	 * @param repo writer DID
-	 * @param options optional abort signal
-	 * @returns streaming verified repository reader
+	 * @param options additional options
+	 * @returns a streaming repository reader
 	 */
 	async getRepoStream(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoReader> {
-		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (mac) => {
-			const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
+		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (request) => {
+			const res = await request((client, headers) =>
 				client.get('com.atproto.space.getRepo', {
 					signal: options?.signal,
-					headers: { ...headers, ...mac.headers },
+					headers,
 					params: { space: this.space, repo },
 					as: 'stream',
 				}),
@@ -537,8 +593,8 @@ export class SpaceReader {
 					space: this.space,
 					repo,
 					headers: res.headers,
-					keyShare: mac.keyShare,
-					secret: mac.secret,
+					keyShare: res.keyShare,
+					secret: res.secret,
 				});
 				return reader;
 			} catch (err) {
@@ -549,12 +605,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches, MAC-verifies, and `LtHash`-verifies a writer's full space repository archive, returning the
-	 * commit, 2048-byte `LtHash` state, and all records without double-hashing.
+	 * fetches a writer's full space repository archive.
 	 *
 	 * @param repo writer DID
-	 * @param options optional abort signal
-	 * @returns verified commit, 2048-byte `LtHash` state, and records
+	 * @param options additional options
+	 * @returns a repository archive
 	 */
 	async getRepo(
 		repo: Did,
@@ -582,55 +637,127 @@ export class SpaceReader {
 	}
 
 	/**
-	 * syncs a writer's space repository incrementally when `checkpoint` is given, automatically falling back to
-	 * a full `getRepo()` snapshot if there is no checkpoint, the oplog is truncated, or the resulting `LtHash`
-	 * diverges from the host's verified commit.
+	 * syncs a writer's space repository.
 	 *
 	 * @param repo writer DID
-	 * @param checkpoint optional previous `{ rev, state }` checkpoint
-	 * @param options optional `excludeValues`, `limit`, and `signal`
-	 * @returns `'unchanged'`, `'incremental'`, or `'full'` sync result with the latest verified `LtHash` state
+	 * @param checkpoint optional checkpoint
+	 * @param options additional options
+	 * @returns the sync result
+	 * @throws {SpaceRepoVerificationError} if an op's value does not match its CID or the repo rolled back
 	 */
 	async pullRepo(
 		repo: Did,
 		checkpoint?: PullRepoCheckpoint,
 		options?: SpaceReadCallOptions & { excludeValues?: boolean; limit?: number },
-	): Promise<PullRepoResult> {
+	): Promise<PullRepoResult | null> {
 		if (checkpoint !== undefined) {
 			const allOps: SpaceRepoOpEntry[] = [];
 			let cursor: string | undefined;
 			let commit: SpaceRepoCommit | undefined;
+			let prevOpRev: Tid | undefined;
+			let validOrder = true;
 
 			while (true) {
-				const page = await this.listRepoOps(repo, {
-					signal: options?.signal,
-					since: checkpoint.rev,
-					cursor,
-					limit: options?.limit,
-					excludeValues: options?.excludeValues,
-				});
+				let page: { commit: SpaceRepoCommit; ops: SpaceRepoOpEntry[]; cursor?: string };
+				try {
+					page = await this.listRepoOps(repo, {
+						signal: options?.signal,
+						since: checkpoint.rev,
+						cursor,
+						limit: options?.limit,
+						excludeValues: options?.excludeValues,
+					});
+				} catch (err) {
+					if (err instanceof ClientResponseError && err.error === 'RepoNotFound') {
+						return null;
+					}
+					throw err;
+				}
 
 				commit = page.commit;
+				if (commit.rev < checkpoint.rev) {
+					throw new SpaceRepoVerificationError(
+						`repo commit rev rolled back from ${checkpoint.rev} to ${commit.rev}`,
+					);
+				}
 				for (const op of page.ops) {
+					if (op.rev <= checkpoint.rev || (prevOpRev !== undefined && op.rev < prevOpRev)) {
+						validOrder = false;
+						break;
+					}
+					prevOpRev = op.rev;
+					verifyOpValueCid(op);
 					allOps.push(op);
 				}
 
-				if (page.cursor === undefined) {
+				if (!validOrder || page.cursor === undefined || page.cursor === cursor || page.ops.length === 0) {
 					break;
 				}
 				cursor = page.cursor;
 			}
 
-			const lthash = LtHash.fromState(checkpoint.state).applyOps(allOps);
-			if (commit !== undefined && lthash.matchesDigest(commit.data)) {
-				if (allOps.length === 0 && commit.rev === checkpoint.rev) {
-					return { mode: 'unchanged', commit, state: lthash.state() };
+			if (validOrder && commit !== undefined) {
+				const lthash = LtHash.fromState(checkpoint.state).applyOps(allOps);
+				if (lthash.matchesDigest(commit.data)) {
+					if (allOps.length === 0 && commit.rev === checkpoint.rev) {
+						return { mode: 'unchanged', commit, state: lthash.state() };
+					}
+
+					if (options?.excludeValues !== true) {
+						// when multiple ops in a window touch the same record, the host may omit `value`;
+						// backfill the final live op per record path via verified `getRecord`.
+						const lastOpIndexByPath = new Map<string, number>();
+						for (let i = 0; i < allOps.length; i++) {
+							const op = allOps[i]!;
+							lastOpIndexByPath.set(`${op.collection}/${op.rkey}`, i);
+						}
+
+						let backfilled = true;
+						const resolvedOps = allOps.slice();
+						for (const idx of lastOpIndexByPath.values()) {
+							const op = resolvedOps[idx]!;
+							if (op.cid !== null && op.value === undefined) {
+								const rec = await this.getRecord(repo, op.collection, op.rkey, {
+									signal: options?.signal,
+								});
+								if (rec === null || rec.cid !== op.cid) {
+									backfilled = false;
+									break;
+								}
+								resolvedOps[idx] = { ...op, value: rec.value };
+							}
+						}
+
+						if (backfilled) {
+							return { mode: 'incremental', commit, state: lthash.state(), ops: resolvedOps };
+						}
+					} else {
+						return { mode: 'incremental', commit, state: lthash.state(), ops: allOps };
+					}
 				}
-				return { mode: 'incremental', commit, state: lthash.state(), ops: allOps };
 			}
 		}
 
-		const full = await this.getRepo(repo, options);
+		let full: {
+			commit: SpaceRepoCommit;
+			state: Uint8Array<ArrayBuffer>;
+			records: VerifiedSpaceRepoEntry[];
+		};
+		try {
+			full = await this.getRepo(repo, options);
+		} catch (err) {
+			if (err instanceof ClientResponseError && err.error === 'RepoNotFound') {
+				return null;
+			}
+			throw err;
+		}
+
+		if (checkpoint !== undefined && full.commit.rev < checkpoint.rev) {
+			throw new SpaceRepoVerificationError(
+				`repo commit rev rolled back from ${checkpoint.rev} to ${full.commit.rev}`,
+			);
+		}
+
 		return {
 			mode: 'full',
 			commit: full.commit,
@@ -640,11 +767,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * streams a blob from a writer's PDS (`com.atproto.space.getBlob`).
+	 * streams a blob from a writer's PDS.
 	 *
 	 * @param repo writer DID
 	 * @param cid blob CID string
-	 * @param options optional abort signal
+	 * @param options additional options
 	 * @returns blob byte stream and metadata, or `null` if `BlobNotFound`
 	 */
 	async getBlobStream(
@@ -654,14 +781,14 @@ export class SpaceReader {
 	): Promise<SpaceBlobStream | null> {
 		let res: { headers: Headers; data: ReadableStream<Uint8Array> };
 		try {
-			res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
-				client.get('com.atproto.space.getBlob', {
+			res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) => {
+				return client.get('com.atproto.space.getBlob', {
 					signal: options?.signal,
 					headers,
 					params: { space: this.space, repo, cid },
 					as: 'stream',
-				}),
-			);
+				});
+			});
 		} catch (err) {
 			if (err instanceof ClientResponseError && err.error === 'BlobNotFound') {
 				return null;
@@ -682,12 +809,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a blob from a writer's PDS into a `Uint8Array`, enforcing an optional `maxBytes` cap and
-	 * verifying the blob's CIDv1 SHA-256 digest by default.
+	 * fetches a blob from a writer's PDS.
 	 *
 	 * @param repo writer DID
 	 * @param cid blob CID string
-	 * @param options optional `maxBytes`, `verifyCid` (default `true`), and `signal`
+	 * @param options additional options
 	 * @returns blob bytes and optional content type, or `null` if `BlobNotFound`
 	 * @throws {SpaceBlobTooLargeError} if the blob exceeds `maxBytes`
 	 * @throws {SpaceBlobCidMismatchError} if `verifyCid` is enabled and the bytes do not match `cid`
@@ -718,11 +844,14 @@ export class SpaceReader {
 				if (done) {
 					break;
 				}
+
 				total += value.byteLength;
+
 				if (maxBytes !== undefined && total > maxBytes) {
 					await reader.cancel().catch(() => {});
 					throw new SpaceBlobTooLargeError(maxBytes);
 				}
+
 				chunks.push(value);
 			}
 		} finally {
@@ -744,6 +873,7 @@ export class SpaceReader {
 				expected.codec === CID.CODEC_DCBOR ? CID.CODEC_DCBOR : CID.CODEC_RAW,
 				digest,
 			);
+
 			if (!CID.equals(actual, expected)) {
 				throw new SpaceBlobCidMismatchError(cid);
 			}
@@ -756,18 +886,18 @@ export class SpaceReader {
 	}
 
 	/**
-	 * lists blob CIDs referenced by a writer's space repository (`com.atproto.space.listBlobs`).
+	 * lists blob CIDs referenced by a writer's space repository.
 	 *
 	 * @param repo writer DID
-	 * @param options optional `cursor`, `limit`, and `signal`
+	 * @param options additional options
 	 * @returns blob CID strings and optional pagination cursor
 	 */
 	async listBlobs(
 		repo: Did,
 		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
 	): Promise<{ cids: string[]; cursor?: string }> {
-		const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
-			client.get('com.atproto.space.listBlobs', {
+		const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) => {
+			return client.get('com.atproto.space.listBlobs', {
 				signal: options?.signal,
 				headers,
 				params: {
@@ -776,8 +906,8 @@ export class SpaceReader {
 					cursor: options?.cursor,
 					limit: options?.limit,
 				},
-			}),
-		);
+			});
+		});
 
 		return {
 			cids: res.data.cids,
@@ -798,8 +928,12 @@ export class SpaceReader {
 	}
 
 	async #resolveKemKey(did: Did, signal?: AbortSignal, noCache?: boolean): Promise<DidKeyString> {
-		const doc = await this.#didResolver.resolve(did, { signal, noCache });
-		const material = getAtprotoKemVerificationMaterial(doc);
+		let doc = await this.#didResolver.resolve(did, { signal, noCache });
+		let material = getAtprotoKemVerificationMaterial(doc);
+		if (!material && noCache !== true) {
+			doc = await this.#didResolver.resolve(did, { signal, noCache: true });
+			material = getAtprotoKemVerificationMaterial(doc);
+		}
 		if (!material) {
 			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_kem key`);
 		}
@@ -811,40 +945,40 @@ export class SpaceReader {
 		}
 	}
 
-	async #withCredentialRetry<T>(
+	async #withCredentialRetry<R extends { ok: true }>(
 		audience: Did,
 		signal: AbortSignal | undefined,
-		run: (
-			client: Client,
-			authHeaders: Record<string, string>,
-		) => Promise<{ ok: true; status: number; headers: Headers; data: T } | FailedClientResponse>,
-	): Promise<{ ok: true; status: number; headers: Headers; data: T }> {
-		const pds = await this.#resolvePds(audience, signal);
-		const client = new Client({ handler: simpleFetchHandler({ service: pds, fetch: this.#fetch }) });
+		run: (client: Client, authHeaders: Record<string, string>) => Promise<R | FailedClientResponse>,
+	): Promise<R> {
+		const execute = async (forceRefresh: boolean): Promise<R> => {
+			const [pds, cred] = await Promise.all([
+				this.#resolvePds(audience, signal, forceRefresh),
+				this.#credentialProvider.getCredential(this.space, { signal, forceRefresh }),
+			]);
 
-		const execute = async (
-			forceRefresh: boolean,
-		): Promise<{ ok: true; status: number; headers: Headers; data: T }> => {
-			const cred = await this.#credentialProvider.getCredential(this.space, { signal, forceRefresh });
-			const { headers } = await createCredentialPopHeaders({
-				authorization: formatSpaceCredentialAuth(cred.token),
-				audience,
-				keypair: cred.keypair,
-			});
+			const headers = await getCredentialPopHeaders(cred, audience);
+			const client = new Client({ handler: simpleFetchHandler({ service: pds, fetch: this.#fetch }) });
 
 			const response = await run(client, headers);
 			if (!response.ok) {
 				throw new ClientResponseError(response);
 			}
+
 			return response;
 		};
 
 		try {
 			return await execute(false);
 		} catch (err) {
+			if (err instanceof ClientResponseError && err.error === 'SpaceDeleted') {
+				this.#credentialProvider.invalidate?.(this.space);
+				throw err;
+			}
+
 			if (!isCredentialRetryError(err)) {
 				throw err;
 			}
+
 			this.#credentialProvider.invalidate?.(this.space);
 			return await execute(true);
 		}
@@ -854,20 +988,36 @@ export class SpaceReader {
 		repo: Did,
 		profile: SpaceMacProfile,
 		signal: AbortSignal | undefined,
-		run: (mac: {
-			keyShare: DidKeyString;
-			secret: Uint8Array<ArrayBuffer>;
-			headers: Record<string, string>;
-		}) => Promise<T>,
+		run: (
+			request: <R>(
+				send: (
+					client: Client,
+					headers: Record<string, string>,
+				) => Promise<{ ok: true; status: number; headers: Headers; data: R } | FailedClientResponse>,
+			) => Promise<{
+				ok: true;
+				status: number;
+				headers: Headers;
+				data: R;
+				keyShare: DidKeyString;
+				secret: Uint8Array<ArrayBuffer>;
+			}>,
+		) => Promise<T>,
 	): Promise<T> {
-		const runWithKemKey = async (kemKey: DidKeyString): Promise<T> => {
-			const { keyShare, secret } = await encapsulate(kemKey);
-			return run({
-				keyShare,
-				secret,
-				headers: {
-					[MAC_REQUEST_HEADER]: formatMacRequest(profile, keyShare),
-				},
+		const runWithKemKey = (kemKey: DidKeyString): Promise<T> => {
+			return run((send) => {
+				return this.#withCredentialRetry(repo, signal, async (client, authHeaders) => {
+					const { keyShare, secret } = await encapsulate(kemKey);
+					const res = await send(client, {
+						...authHeaders,
+						[MAC_REQUEST_HEADER]: formatMacRequest(profile, keyShare),
+					});
+					if (!res.ok) {
+						return res;
+					}
+
+					return { ...res, keyShare, secret };
+				});
 			});
 		};
 
