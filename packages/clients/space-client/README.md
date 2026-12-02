@@ -53,11 +53,15 @@ never share a resolver across different users: a credential carries the principa
 new resolver on session switch, and call `credentialResolver.evict(space)` when a deletion or
 revocation notice arrives.
 
-for service-account self-delegation, use `delegationTokenProviderFromKeypair`. for spaces restricted
-to specific OAuth clients, pass `clientAttestationProvider` using
-`clientAttestationProviderFromKeypair` or `clientAttestationProviderFromSigner` (for external JWT
-signers such as `@atcute/oauth-crypto` + `@atcute/oauth-keyset`). for multi-candidate syncers or
+for service-account self-delegation, use `delegationTokenProviderFromKeypair`. if clients push
+delegation tokens to your backend out-of-band, pass a `delegationTokenProvider` that drains a
+pending-token map. for spaces restricted to specific OAuth clients, pass `clientAttestationProvider`
+using `clientAttestationProviderFromKeypair` or `clientAttestationProviderFromSigner` (for external
+JWT signers such as `@atcute/oauth-crypto` + `@atcute/oauth-keyset`). for multi-candidate syncers or
 custom caching strategies, implement `SpaceCredentialResolver` directly using `authorizeSpaceSync`.
+
+note that PDSes reject `space:` OAuth scopes whose space-type lexicon cannot be resolved via
+`_lexicon` DNS, so publish your space-type lexicon before requesting OAuth access.
 
 ### reading records and blobs
 
@@ -142,7 +146,11 @@ for large repositories where you want to process records without buffering them 
 
 if you register a `notifyRegistrationProvider` on your credential resolver, use
 `SpaceNotifyVerifier` in your webhook routes to validate inbound `confirmRegistration` and
-`notifySpaceUpdate` payloads and compare the body `token` in constant time:
+`notifySpaceUpdate` payloads and compare the body `token` in constant time.
+
+notify registrations lapse with their credential (typically 10 minutes), so renew them periodically
+by calling `credentialResolver.resolve(space)` on a timer — or re-authorize and catch up with
+`reader.writers({ since })` if a `registrationExpired` update arrives:
 
 ```ts
 import { SpaceNotifyVerifier } from '@atcute/space-client/notify';
