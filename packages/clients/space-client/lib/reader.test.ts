@@ -5,14 +5,14 @@ import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import type { Did, SpaceRecordUri, SpaceRef, Tid } from '@atcute/lexicons/syntax';
 import { SpaceMacError } from '@atcute/space';
-import { decapsulateSpaceMacKey } from '@atcute/space/kem';
+import { decapsulate } from '@atcute/space/kem';
 import { LtHash } from '@atcute/space/lthash';
 import {
 	COMMIT_MAC_PROFILE,
 	RECORD_MAC_PROFILE,
 	createCommitMacHeaders,
 	createRecordMacHeaders,
-	parseAcceptSignatureHeader,
+	parseMacRequest,
 	parseSpaceCredentialAuth,
 	verifyCredentialPopHeaders,
 } from '@atcute/space/mac';
@@ -103,8 +103,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			return Response.json({ error: 'BadAudience' }, { status: 401 });
 		}
 
-		const pop = await verifyCredentialPopHeaders(headers, verified.value.payload.cnf.kid);
-		if (!pop.ok) {
+		try {
+			await verifyCredentialPopHeaders(headers, verified.value.payload.cnf.kid);
+		} catch {
 			return Response.json({ error: 'InvalidSignature' }, { status: 401 });
 		}
 
@@ -181,28 +182,22 @@ const createMockEnv = async (): Promise<MockEnv> => {
 
 				const uri: SpaceRecordUri = `${SPACE}/${WRITER}/app.bsky.feed.post/${rkey}`;
 				const cid = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(found.value));
-				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), RECORD_MAC_PROFILE);
+				const macReq = parseMacRequest(headers.get('accept-signature'), RECORD_MAC_PROFILE);
 				let macHeaders: Record<string, string> = {};
-				if (macReq.ok && macReq.value) {
-					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
-					if (secret.ok) {
-						macHeaders = (await createRecordMacHeaders(uri, cid, { ...macReq.value, secret: secret.value }))
-							.headers;
-					}
+				if (macReq) {
+					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					macHeaders = (await createRecordMacHeaders(uri, cid, { ...macReq, secret })).headers;
 				}
 				return Response.json({ uri, cid: CID.toString(cid), value: found.value }, { headers: macHeaders });
 			}
 
 			if (url.pathname === '/xrpc/com.atproto.space.getLatestCommit') {
 				const { commit } = await buildCommit();
-				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+				const macReq = parseMacRequest(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
 				let macHeaders: Record<string, string> = {};
-				if (macReq.ok && macReq.value) {
-					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
-					if (secret.ok) {
-						macHeaders = (await createCommitMacHeaders(commit, { ...macReq.value, secret: secret.value }))
-							.headers;
-					}
+				if (macReq) {
+					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 				return Response.json(
 					{ commit: { ...commit, data: { $bytes: CBOR.toBytes(commit.data).$bytes } } },
@@ -213,14 +208,11 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			if (url.pathname === '/xrpc/com.atproto.space.listRepoOps') {
 				const { commit } = await buildCommit();
 				const since = url.searchParams.get('since');
-				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+				const macReq = parseMacRequest(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
 				let macHeaders: Record<string, string> = {};
-				if (macReq.ok && macReq.value) {
-					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
-					if (secret.ok) {
-						macHeaders = (await createCommitMacHeaders(commit, { ...macReq.value, secret: secret.value }))
-							.headers;
-					}
+				if (macReq) {
+					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 
 				const ops =
@@ -245,14 +237,11 @@ const createMockEnv = async (): Promise<MockEnv> => {
 
 			if (url.pathname === '/xrpc/com.atproto.space.getRepo') {
 				const { commit, archive } = await buildCommit();
-				const macReq = parseAcceptSignatureHeader(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+				const macReq = parseMacRequest(headers.get('accept-signature'), COMMIT_MAC_PROFILE);
 				let macHeaders: Record<string, string> = {};
-				if (macReq.ok && macReq.value) {
-					const secret = await decapsulateSpaceMacKey(kemPriv, macReq.value.keyShare, kemDidKey);
-					if (secret.ok) {
-						macHeaders = (await createCommitMacHeaders(commit, { ...macReq.value, secret: secret.value }))
-							.headers;
-					}
+				if (macReq) {
+					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 				return new Response(archive, {
 					status: 200,

@@ -17,7 +17,7 @@ import {
 	parseSpaceRef,
 } from '@atcute/lexicons/syntax';
 import { SpaceMacError, SpaceRepoVerificationError } from '@atcute/space';
-import { encapsulateSpaceMacKey, p256DidKeyFromVerificationMaterial } from '@atcute/space/kem';
+import { encapsulate, p256DidKeyFromVerificationMaterial } from '@atcute/space/kem';
 import { LtHash } from '@atcute/space/lthash';
 import {
 	COMMIT_MAC_PROFILE,
@@ -25,7 +25,7 @@ import {
 	RECORD_MAC_PROFILE,
 	type SpaceMacProfile,
 	createCredentialPopHeaders,
-	formatAcceptSignatureHeader,
+	formatMacRequest,
 	formatSpaceCredentialAuth,
 	verifyCommit,
 	verifyRecord,
@@ -356,13 +356,10 @@ export class SpaceReader {
 				throw new SpaceRepoVerificationError(`record value at ${uri} is not an object`);
 			}
 
-			const verified = await verifyRecord(
+			await verifyRecord(
 				{ uri: res.data.uri, cid: res.data.cid, value: res.data.value },
 				{ uri, headers: res.headers, keyShare: mac.keyShare, secret: mac.secret },
 			);
-			if (!verified.ok) {
-				throw verified.error;
-			}
 
 			return {
 				uri,
@@ -391,16 +388,13 @@ export class SpaceReader {
 			);
 
 			const commit = decodeWireCommit(res.data.commit);
-			const verified = await verifyCommit(commit, {
+			await verifyCommit(commit, {
 				space: this.space,
 				repo,
 				headers: res.headers,
 				keyShare: mac.keyShare,
 				secret: mac.secret,
 			});
-			if (!verified.ok) {
-				throw verified.error;
-			}
 
 			return commit;
 		});
@@ -439,16 +433,13 @@ export class SpaceReader {
 			);
 
 			const commit = decodeWireCommit(res.data.commit);
-			const verified = await verifyCommit(commit, {
+			await verifyCommit(commit, {
 				space: this.space,
 				repo,
 				headers: res.headers,
 				keyShare: mac.keyShare,
 				secret: mac.secret,
 			});
-			if (!verified.ok) {
-				throw verified.error;
-			}
 
 			const ops: SpaceRepoOpEntry[] = res.data.ops.map((op) => ({
 				rev: op.rev,
@@ -489,16 +480,13 @@ export class SpaceReader {
 
 			const reader = await readSpaceRepo(res.data, { space: this.space, repo });
 			try {
-				const verified = await verifyCommit(reader.commit, {
+				await verifyCommit(reader.commit, {
 					space: this.space,
 					repo,
 					headers: res.headers,
 					keyShare: mac.keyShare,
 					secret: mac.secret,
 				});
-				if (!verified.ok) {
-					throw verified.error;
-				}
 				return reader;
 			} catch (err) {
 				await reader.dispose();
@@ -762,14 +750,11 @@ export class SpaceReader {
 			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_kem key`);
 		}
 
-		const normalized = p256DidKeyFromVerificationMaterial(material);
-		if (!normalized.ok) {
-			throw new SpaceHostResolutionError(`invalid #atproto_kem key for ${did}`, {
-				cause: normalized.error,
-			});
+		try {
+			return p256DidKeyFromVerificationMaterial(material);
+		} catch (cause) {
+			throw new SpaceHostResolutionError(`invalid #atproto_kem key for ${did}`, { cause });
 		}
-
-		return normalized.value;
 	}
 
 	async #withCredentialRetry<T>(
@@ -822,12 +807,12 @@ export class SpaceReader {
 		}) => Promise<T>,
 	): Promise<T> {
 		const runWithKemKey = async (kemKey: DidKeyString): Promise<T> => {
-			const { keyShare, secret } = await encapsulateSpaceMacKey(kemKey);
+			const { keyShare, secret } = await encapsulate(kemKey);
 			return run({
 				keyShare,
 				secret,
 				headers: {
-					[MAC_REQUEST_HEADER]: formatAcceptSignatureHeader(profile, keyShare),
+					[MAC_REQUEST_HEADER]: formatMacRequest(profile, keyShare),
 				},
 			});
 		};

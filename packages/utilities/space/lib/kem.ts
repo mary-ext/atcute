@@ -11,7 +11,7 @@ import {
 import { fromBase64Url, toBase58Btc } from '@atcute/multibase';
 import { concat, encodeUtf8 } from '@atcute/uint8array';
 
-import { type Result, SpaceKemError } from './errors.ts';
+import { SpaceKemError } from './errors.ts';
 
 /** result of an HPKE encapsulation against a recipient's `#atproto_kem` key */
 export interface HpkeEncapsulation {
@@ -179,25 +179,26 @@ const extractUncompressedFromPrivateKey = async (privateKey: CryptoKey): Promise
  * `EcdsaSecp256r1VerificationKey2019`) into a normalized P-256 `did:key`.
  *
  * @param material DID verification material from `getAtprotoKemVerificationMaterial`
- * @returns P-256 `did:key` string, or a `SpaceKemError`
+ * @returns P-256 `did:key` string
+ * @throws {SpaceKemError} if `material` is not a valid P-256 key
  */
 export const p256DidKeyFromVerificationMaterial = (material: {
 	type: string;
 	publicKeyMultibase: string;
-}): Result<DidKeyString, SpaceKemError> => {
+}): DidKeyString => {
 	try {
 		const found = getPublicKeyFromDidController(material);
 		if (found.type !== 'p256') {
-			return { ok: false, error: new SpaceKemError(`KEM key must be a P-256 key`) };
+			throw new SpaceKemError(`KEM key must be a P-256 key`);
 		}
 
 		const uncompressed = toUncompressedP256(found.publicKeyBytes);
-		return { ok: true, value: uncompressedP256ToDidKey(uncompressed) };
+		return uncompressedP256ToDidKey(uncompressed);
 	} catch (cause) {
-		return {
-			ok: false,
-			error: cause instanceof SpaceKemError ? cause : new SpaceKemError(`invalid KEM key`, { cause }),
-		};
+		if (cause instanceof SpaceKemError) {
+			throw cause;
+		}
+		throw new SpaceKemError(`invalid KEM key`, { cause });
 	}
 };
 
@@ -209,7 +210,7 @@ export const p256DidKeyFromVerificationMaterial = (material: {
  * @returns ephemeral `keyShare` `did:key` and 32-byte `secret`
  * @throws {SpaceKemError} if `recipientKemDidKey` is not a valid P-256 `did:key`
  */
-export const encapsulateSpaceMacKey = async (recipientKemDidKey: string): Promise<HpkeEncapsulation> => {
+export const encapsulate = async (recipientKemDidKey: string): Promise<HpkeEncapsulation> => {
 	const pkRm = p256DidKeyToUncompressed(recipientKemDidKey);
 	let recipientPubKey: CryptoKey;
 	try {
@@ -238,13 +239,14 @@ export const encapsulateSpaceMacKey = async (recipientKemDidKey: string): Promis
  * @param senderKeyShare syncer's ephemeral P-256 `did:key` from `Accept-Signature` `keyid`
  * @param recipientKemDidKey optional author `#atproto_kem` `did:key`; required if `recipientPrivateKey` is a
  *   non-extractable `CryptoKey`
- * @returns 32-byte MAC shared secret, or a `SpaceKemError`
+ * @returns 32-byte MAC shared secret
+ * @throws {SpaceKemError} if any key material is invalid or decapsulation fails
  */
-export const decapsulateSpaceMacKey = async (
+export const decapsulate = async (
 	recipientPrivateKey: CryptoKey | Uint8Array,
 	senderKeyShare: string,
 	recipientKemDidKey?: string,
-): Promise<Result<Uint8Array<ArrayBuffer>, SpaceKemError>> => {
+): Promise<Uint8Array<ArrayBuffer>> => {
 	try {
 		const enc = p256DidKeyToUncompressed(senderKeyShare);
 		const senderPubKey = await crypto.subtle.importKey('raw', enc, ECDH_P256, false, []);
@@ -252,7 +254,7 @@ export const decapsulateSpaceMacKey = async (
 		let privKey: CryptoKey;
 		if (recipientPrivateKey instanceof Uint8Array) {
 			if (recipientPrivateKey.length !== 32) {
-				return { ok: false, error: new SpaceKemError(`recipient private key must be 32 bytes`) };
+				throw new SpaceKemError(`recipient private key must be 32 bytes`);
 			}
 			const pkcs8 = concat([PKCS8_P256_PREFIX, recipientPrivateKey]);
 			privKey = await crypto.subtle.importKey('pkcs8', pkcs8, ECDH_P256, recipientKemDidKey === undefined, [
@@ -271,15 +273,11 @@ export const decapsulateSpaceMacKey = async (
 			await crypto.subtle.deriveBits({ name: 'ECDH', public: senderPubKey }, privKey, 256),
 		);
 
-		const secret = await deriveSharedSecret(dh, enc, pkRm);
-		return { ok: true, value: secret };
+		return await deriveSharedSecret(dh, enc, pkRm);
 	} catch (cause) {
-		return {
-			ok: false,
-			error:
-				cause instanceof SpaceKemError
-					? cause
-					: new SpaceKemError(`failed to decapsulate KEM key`, { cause }),
-		};
+		if (cause instanceof SpaceKemError) {
+			throw cause;
+		}
+		throw new SpaceKemError(`failed to decapsulate KEM key`, { cause });
 	}
 };

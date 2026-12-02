@@ -160,29 +160,26 @@ response headers:
 
 ```ts
 import { getAtprotoKemVerificationMaterial } from '@atcute/identity';
-import { encapsulateSpaceMacKey, p256DidKeyFromVerificationMaterial } from '@atcute/space/kem';
+import { encapsulate, p256DidKeyFromVerificationMaterial } from '@atcute/space/kem';
 import {
 	COMMIT_MAC_PROFILE,
 	MAC_REQUEST_HEADER,
-	formatAcceptSignatureHeader,
+	formatMacRequest,
 	verifyCommit,
 } from '@atcute/space/mac';
 
 const kemMaterial = getAtprotoKemVerificationMaterial(authorDidDoc);
 const kemKey = p256DidKeyFromVerificationMaterial(kemMaterial!);
-if (!kemKey.ok) {
-	throw kemKey.error;
-}
 
-const { keyShare, secret } = await encapsulateSpaceMacKey(kemKey.value);
+const { keyShare, secret } = await encapsulate(kemKey);
 
 const response = await fetch(url, {
 	headers: {
-		[MAC_REQUEST_HEADER]: formatAcceptSignatureHeader(COMMIT_MAC_PROFILE, keyShare),
+		[MAC_REQUEST_HEADER]: formatMacRequest(COMMIT_MAC_PROFILE, keyShare),
 	},
 });
 
-const verified = await verifyCommit(commit, {
+await verifyCommit(commit, {
 	space,
 	repo,
 	headers: response.headers,
@@ -200,32 +197,19 @@ parse `Accept-Signature`, decapsulate the shared secret using the account's `#at
 key, and attach the response MAC headers:
 
 ```ts
-import { decapsulateSpaceMacKey } from '@atcute/space/kem';
+import { decapsulate } from '@atcute/space/kem';
 import {
 	COMMIT_MAC_PROFILE,
 	createCommitMacHeaders,
 	macExposedHeaders,
-	parseAcceptSignatureHeader,
+	parseMacRequest,
 } from '@atcute/space/mac';
 
-const req = parseAcceptSignatureHeader(request.headers.get('accept-signature'), COMMIT_MAC_PROFILE);
-if (!req.ok) {
-	// invalid Accept-Signature header
-}
-
-if (req.ok && req.value) {
-	const shared = await decapsulateSpaceMacKey(
-		authorKemPrivateKey,
-		req.value.keyShare,
-		authorKemDidKey,
-	);
-	if (shared.ok) {
-		const { headers } = await createCommitMacHeaders(commit, {
-			...req.value,
-			secret: shared.value,
-		});
-		// for CORS responses, also expose macExposedHeaders(COMMIT_MAC_PROFILE)
-	}
+const req = parseMacRequest(request.headers.get('accept-signature'), COMMIT_MAC_PROFILE);
+if (req) {
+	const secret = await decapsulate(authorKemPrivateKey, req.keyShare, authorKemDidKey);
+	const { headers } = await createCommitMacHeaders(commit, { ...req, secret });
+	// for CORS responses, also expose macExposedHeaders(COMMIT_MAC_PROFILE)
 }
 ```
 
@@ -253,7 +237,7 @@ const { headers } = await createCredentialPopHeaders({
 // host side
 const rawJwt = parseSpaceCredentialAuth(request.headers.get('authorization'));
 // verify `rawJwt` with `verifySpaceToken('credential', ...)` to get `payload.cnf.kid`, then:
-const pop = await verifyCredentialPopHeaders(request.headers, payload.cnf.kid);
+await verifyCredentialPopHeaders(request.headers, payload.cnf.kid);
 ```
 
 ### space tokens

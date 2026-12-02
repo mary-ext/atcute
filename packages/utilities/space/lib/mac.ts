@@ -5,7 +5,7 @@ import { type Did, type SpaceRecordUri, type SpaceRef, isDid } from '@atcute/lex
 import { toBase64Pad } from '@atcute/multibase';
 import { encodeUtf8, equals, timingSafeEquals } from '@atcute/uint8array';
 
-import { type Result, SpaceMacError, SpaceRepoVerificationError, SpaceSignatureError } from './errors.ts';
+import { SpaceMacError, SpaceRepoVerificationError, SpaceSignatureError } from './errors.ts';
 import {
 	type SfBareItem,
 	type SfDictionary,
@@ -162,7 +162,7 @@ const getSignatureBytes = (signatures: SfDictionary, label: string): Uint8Array<
 	return member[0].value;
 };
 
-const findSignature = <E extends Error>(
+const findSignature = (
 	inputField: string | string[] | null | undefined,
 	signatureField: string | string[] | null | undefined,
 	required: {
@@ -171,17 +171,17 @@ const findSignature = <E extends Error>(
 		alg: string;
 		keyId: string;
 	},
-	makeError: (message: string, cause?: unknown) => E,
-): Result<{ signatureParams: string; signature: Uint8Array<ArrayBuffer> }, E> => {
+	makeError: (message: string, cause?: unknown) => Error,
+): { signatureParams: string; signature: Uint8Array<ArrayBuffer> } => {
 	if (typeof inputField !== 'string' || typeof signatureField !== 'string') {
-		return { ok: false, error: makeError(`missing or malformed signature headers`) };
+		throw makeError(`missing or malformed signature headers`);
 	}
 
 	if (
 		inputField.length > MAX_SIGNATURE_HEADER_LENGTH ||
 		signatureField.length > MAX_SIGNATURE_HEADER_LENGTH
 	) {
-		return { ok: false, error: makeError(`signature header exceeds maximum length`) };
+		throw makeError(`signature header exceeds maximum length`);
 	}
 
 	let inputs: SfDictionary;
@@ -190,49 +190,37 @@ const findSignature = <E extends Error>(
 		inputs = parseDictionary(inputField);
 		signatures = parseDictionary(signatureField);
 	} catch (cause) {
-		return { ok: false, error: makeError(`missing or malformed signature headers`, cause) };
+		throw makeError(`missing or malformed signature headers`, cause);
 	}
 
 	const tagged = membersWithTag(inputs, required.tag);
 	if (tagged.length > 1) {
-		return {
-			ok: false,
-			error: makeError(`more than one signature with tag "${required.tag}"`),
-		};
+		throw makeError(`more than one signature with tag "${required.tag}"`);
 	}
 
 	const entry = tagged[0];
 	const signature = entry ? getSignatureBytes(signatures, entry.label) : undefined;
 	if (!entry || !signature) {
-		return {
-			ok: false,
-			error: makeError(`missing or malformed signature with tag "${required.tag}"`),
-		};
+		throw makeError(`missing or malformed signature with tag "${required.tag}"`);
 	}
 
 	const [components, parameters] = entry.params;
 	const expected = formatComponents(required.components);
 	if (formatComponents(components) !== expected) {
-		return {
-			ok: false,
-			error: makeError(`signature must cover exactly ${expected}, in order`),
-		};
+		throw makeError(`signature must cover exactly ${expected}, in order`);
 	}
 
 	if (parameters.has('alg') && parameters.get('alg') !== required.alg) {
-		return { ok: false, error: makeError(`signature algorithm must be ${required.alg}`) };
+		throw makeError(`signature algorithm must be ${required.alg}`);
 	}
 
 	if (parameters.has('keyid') && parameters.get('keyid') !== required.keyId) {
-		return { ok: false, error: makeError(`signature keyid does not match the expected key`) };
+		throw makeError(`signature keyid does not match the expected key`);
 	}
 
 	return {
-		ok: true,
-		value: {
-			signatureParams: serializeInnerList(entry.params),
-			signature,
-		},
+		signatureParams: serializeInnerList(entry.params),
+		signature,
 	};
 };
 
@@ -241,20 +229,17 @@ const bareItem = (fields: SfDictionary, key: string): SfBareItem | undefined => 
 	return member && !isSfInnerList(member) ? member[0] : undefined;
 };
 
-const parseMacDictionary = (
-	value: string | string[] | null | undefined,
-	name: string,
-): Result<SfDictionary, SpaceMacError> => {
+const parseMacDictionary = (value: string | string[] | null | undefined, name: string): SfDictionary => {
 	if (typeof value !== 'string') {
-		return { ok: false, error: new SpaceMacError(`missing or malformed ${name} header`) };
+		throw new SpaceMacError(`missing or malformed ${name} header`);
 	}
 	if (value.length > MAX_SIGNATURE_HEADER_LENGTH) {
-		return { ok: false, error: new SpaceMacError(`${name} header exceeds maximum length`) };
+		throw new SpaceMacError(`${name} header exceeds maximum length`);
 	}
 	try {
-		return { ok: true, value: parseDictionary(value) };
+		return parseDictionary(value);
 	} catch (cause) {
-		return { ok: false, error: new SpaceMacError(`malformed ${name} header`, { cause }) };
+		throw new SpaceMacError(`malformed ${name} header`, { cause });
 	}
 };
 
@@ -279,10 +264,10 @@ export const macExposedHeaders = (
  * formats the `Accept-Signature` request header asking a repo host for a response MAC.
  *
  * @param profile MAC profile (`'atproto-space-commit'` or `'atproto-space-record'`)
- * @param keyShare syncer's ephemeral P-256 `did:key` from `encapsulateSpaceMacKey`
+ * @param keyShare syncer's ephemeral P-256 `did:key` from `encapsulate`
  * @returns formatted `Accept-Signature` header value
  */
-export const formatAcceptSignatureHeader = (profile: SpaceMacProfile, keyShare: DidKeyString): string => {
+export const formatMacRequest = (profile: SpaceMacProfile, keyShare: DidKeyString): string => {
 	const signatureParams = serializeInnerList([
 		macComponents(profile),
 		new Map([
@@ -294,66 +279,57 @@ export const formatAcceptSignatureHeader = (profile: SpaceMacProfile, keyShare: 
 };
 
 /**
- * parses a MAC request for `profile` from an `Accept-Signature` header. returns `ok: true, value: undefined`
- * when no request with `profile`'s tag is present.
+ * parses a MAC request for `profile` from an `Accept-Signature` header. returns `undefined` when no request
+ * with `profile`'s tag is present.
  *
  * @param value raw `Accept-Signature` header value
  * @param profile expected MAC profile
- * @returns parsed MAC request, `undefined` if not requested, or a `SpaceMacError`
+ * @returns parsed MAC request, or `undefined` if not requested
+ * @throws {SpaceMacError} if the header is malformed or contains invalid MAC parameters
  */
-export const parseAcceptSignatureHeader = (
+export const parseMacRequest = (
 	value: string | string[] | null | undefined,
 	profile: SpaceMacProfile,
-): Result<MacRequest | undefined, SpaceMacError> => {
+): MacRequest | undefined => {
 	if (value === undefined || value === null) {
-		return { ok: true, value: undefined };
+		return undefined;
 	}
 
 	const parsed = parseMacDictionary(value, 'Accept-Signature');
-	if (!parsed.ok) {
-		return parsed;
-	}
-
-	const tagged = membersWithTag(parsed.value, profile);
+	const tagged = membersWithTag(parsed, profile);
 	if (tagged.length === 0) {
-		return { ok: true, value: undefined };
+		return undefined;
 	}
 	if (tagged.length > 1) {
-		return {
-			ok: false,
-			error: new SpaceMacError(`more than one MAC requested with tag "${profile}"`),
-		};
+		throw new SpaceMacError(`more than one MAC requested with tag "${profile}"`);
 	}
 
 	const { label, params } = tagged[0]!;
 	const [components, parameters] = params;
 	const expected = formatComponents(macComponents(profile));
 	if (formatComponents(components) !== expected) {
-		return { ok: false, error: new SpaceMacError(`MAC must cover exactly ${expected}`) };
+		throw new SpaceMacError(`MAC must cover exactly ${expected}`);
 	}
 
 	for (const name of parameters.keys()) {
 		if (!MAC_REQUEST_PARAMS.has(name)) {
-			return { ok: false, error: new SpaceMacError(`unsupported MAC parameter: ${name}`) };
+			throw new SpaceMacError(`unsupported MAC parameter: ${name}`);
 		}
 	}
 
 	if (parameters.has('alg') && parameters.get('alg') !== MAC_ALG) {
-		return { ok: false, error: new SpaceMacError(`MAC algorithm must be ${MAC_ALG}`) };
+		throw new SpaceMacError(`MAC algorithm must be ${MAC_ALG}`);
 	}
 
 	const keyShare = parameters.get('keyid');
 	if (typeof keyShare !== 'string' || !isDidKey(keyShare)) {
-		return { ok: false, error: new SpaceMacError(`missing or malformed keyid`) };
+		throw new SpaceMacError(`missing or malformed keyid`);
 	}
 
 	return {
-		ok: true,
-		value: {
-			label,
-			keyShare,
-			signatureParams: serializeInnerList(params),
-		},
+		label,
+		keyShare,
+		signatureParams: serializeInnerList(params),
 	};
 };
 
@@ -423,7 +399,7 @@ export const createRecordMacHeaders = (
 const verifyResponseMac = async (
 	profile: SpaceMacProfile,
 	options: VerifyMacOptions,
-): Promise<Result<SfDictionary, SpaceMacError>> => {
+): Promise<SfDictionary> => {
 	const components = macComponents(profile);
 	const found = findSignature(
 		getHeader(options.headers, 'signature-input'),
@@ -431,87 +407,18 @@ const verifyResponseMac = async (
 		{ tag: profile, components, alg: MAC_ALG, keyId: options.keyShare },
 		(message, cause) => new SpaceMacError(message, { cause }),
 	);
-	if (!found.ok) {
-		return found;
-	}
 
 	const headerName = MAC_COVERED_HEADER[profile];
 	const parsedFields = parseMacDictionary(getHeader(options.headers, headerName), headerName);
-	if (!parsedFields.ok) {
-		return parsedFields;
-	}
 
 	// the `sf` flag covers the header re-serialized in canonical structured-field form
-	const base = signatureBase(
-		components,
-		[serializeDictionary(parsedFields.value)],
-		found.value.signatureParams,
-	);
+	const base = signatureBase(components, [serializeDictionary(parsedFields)], found.signatureParams);
 	const expectedMac = await hmacSha256(options.secret, base);
-	if (!timingSafeEquals(expectedMac, found.value.signature)) {
-		return { ok: false, error: new SpaceMacError(`MAC does not match`) };
+	if (!timingSafeEquals(expectedMac, found.signature)) {
+		throw new SpaceMacError(`MAC does not match`);
 	}
 
 	return parsedFields;
-};
-
-/**
- * verifies a response's commit MAC and checks that `Atproto-Space-Commit` matches `expected`.
- *
- * @param options response headers, encapsulation key share + secret, and expected commit fields
- * @returns `ok: true` if valid, or a `SpaceMacError`
- */
-export const verifyCommitResponseMac = async (
-	options: VerifyMacOptions & { expected: SpaceRepoCommit },
-): Promise<Result<void, SpaceMacError>> => {
-	const verified = await verifyResponseMac(COMMIT_MAC_PROFILE, options);
-	if (!verified.ok) {
-		return verified;
-	}
-
-	const fields = verified.value;
-	const { expected } = options;
-	const data = bareItem(fields, 'data');
-
-	const matches =
-		bareItem(fields, 'ver') === expected.ver &&
-		bareItem(fields, 'repo') === expected.repo &&
-		bareItem(fields, 'space') === expected.space &&
-		bareItem(fields, 'rev') === expected.rev &&
-		data !== undefined &&
-		isSfByteSequence(data) &&
-		equals(data.value, expected.data);
-
-	if (!matches) {
-		return { ok: false, error: new SpaceMacError(`commit does not match its MAC`) };
-	}
-
-	return { ok: true, value: undefined };
-};
-
-/**
- * verifies a response's record MAC and checks that `Atproto-Space-Record` matches `expected`.
- *
- * @param options response headers, encapsulation key share + secret, and expected `uri` and `cid`
- * @returns `ok: true` if valid, or a `SpaceMacError`
- */
-export const verifyRecordResponseMac = async (
-	options: VerifyMacOptions & { expected: { uri: SpaceRecordUri; cid: CID.Cid | string } },
-): Promise<Result<void, SpaceMacError>> => {
-	const verified = await verifyResponseMac(RECORD_MAC_PROFILE, options);
-	if (!verified.ok) {
-		return verified;
-	}
-
-	const fields = verified.value;
-	const expectedCid =
-		typeof options.expected.cid === 'string' ? options.expected.cid : CID.toString(options.expected.cid);
-
-	if (bareItem(fields, 'uri') !== options.expected.uri || bareItem(fields, 'cid') !== expectedCid) {
-		return { ok: false, error: new SpaceMacError(`record does not match its MAC`) };
-	}
-
-	return { ok: true, value: undefined };
 };
 
 /**
@@ -519,32 +426,38 @@ export const verifyRecordResponseMac = async (
  *
  * @param commit commit to verify
  * @param options expected `space` and `repo`, plus response headers and encapsulation key share + secret
- * @returns `ok: true` if valid, or a verification/MAC error
+ * @throws {SpaceRepoVerificationError} if `ver`, `space`, or `repo` does not match
+ * @throws {SpaceMacError} if the response MAC is missing, invalid, or does not match `commit`
  */
 export const verifyCommit = async (
 	commit: SpaceRepoCommit,
 	options: VerifyMacOptions & { space: SpaceRef; repo: Did },
-): Promise<Result<void, SpaceRepoVerificationError | SpaceMacError>> => {
+): Promise<void> => {
 	if (commit.ver !== SPACE_COMMIT_VERSION) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`unsupported commit version: ${String(commit.ver)}`),
-		};
+		throw new SpaceRepoVerificationError(`unsupported commit version: ${String(commit.ver)}`);
 	}
 	if (commit.repo !== options.repo) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`commit is for another repo: ${commit.repo}`),
-		};
+		throw new SpaceRepoVerificationError(`commit is for another repo: ${commit.repo}`);
 	}
 	if (commit.space !== options.space) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`commit is for another space: ${commit.space}`),
-		};
+		throw new SpaceRepoVerificationError(`commit is for another space: ${commit.space}`);
 	}
 
-	return verifyCommitResponseMac({ ...options, expected: commit });
+	const fields = await verifyResponseMac(COMMIT_MAC_PROFILE, options);
+	const data = bareItem(fields, 'data');
+
+	const matches =
+		bareItem(fields, 'ver') === commit.ver &&
+		bareItem(fields, 'repo') === commit.repo &&
+		bareItem(fields, 'space') === commit.space &&
+		bareItem(fields, 'rev') === commit.rev &&
+		data !== undefined &&
+		isSfByteSequence(data) &&
+		equals(data.value, commit.data);
+
+	if (!matches) {
+		throw new SpaceMacError(`commit does not match its MAC`);
+	}
 };
 
 /**
@@ -552,52 +465,36 @@ export const verifyCommit = async (
  *
  * @param record record response containing `uri`, `cid`, and `value`
  * @param options expected `uri`, response headers, and encapsulation key share + secret
- * @returns `ok: true` if valid, or a verification/MAC error
+ * @throws {SpaceRepoVerificationError} if the record URI, CID, or value hash is invalid
+ * @throws {SpaceMacError} if the response MAC is missing, invalid, or does not match `record`
  */
 export const verifyRecord = async (
 	record: { uri: string; cid: string; value: Record<string, unknown> },
 	options: VerifyMacOptions & { uri: SpaceRecordUri },
-): Promise<Result<void, SpaceRepoVerificationError | SpaceMacError>> => {
+): Promise<void> => {
 	if (record.uri !== options.uri) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`record is not the one requested: ${record.uri}`),
-		};
+		throw new SpaceRepoVerificationError(`record is not the one requested: ${record.uri}`);
 	}
 
 	let cid: CID.Cid;
 	try {
 		cid = CID.fromString(record.cid);
-		if (cid.codec !== CID.CODEC_DCBOR) {
-			return {
-				ok: false,
-				error: new SpaceRepoVerificationError(`invalid record cid: ${record.cid}`),
-			};
-		}
 	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`invalid record cid: ${record.cid}`, { cause }),
-		};
+		throw new SpaceRepoVerificationError(`invalid record cid: ${record.cid}`, { cause });
+	}
+	if (cid.codec !== CID.CODEC_DCBOR) {
+		throw new SpaceRepoVerificationError(`invalid record cid: ${record.cid}`);
 	}
 
-	const macResult = await verifyRecordResponseMac({
-		...options,
-		expected: { uri: options.uri, cid },
-	});
-	if (!macResult.ok) {
-		return macResult;
+	const fields = await verifyResponseMac(RECORD_MAC_PROFILE, options);
+	if (bareItem(fields, 'uri') !== options.uri || bareItem(fields, 'cid') !== CID.toString(cid)) {
+		throw new SpaceMacError(`record does not match its MAC`);
 	}
 
 	const valueCid = CID.createSync(CID.CODEC_DCBOR, CBOR.encode(record.value));
 	if (!CID.equals(valueCid, cid)) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`record value does not match its cid`),
-		};
+		throw new SpaceRepoVerificationError(`record value does not match its cid`);
 	}
-
-	return { ok: true, value: undefined };
 };
 
 // #endregion
@@ -705,26 +602,17 @@ export const createCredentialPopHeaders = async (options: {
  *
  * @param headers incoming request headers
  * @param keyId P-256 `did:key` from the verified credential's `cnf.kid`
- * @returns `ok: true` if valid, or a `SpaceSignatureError`
+ * @throws {SpaceSignatureError} if required headers are missing, malformed, or the signature is invalid
  */
-export const verifyCredentialPopHeaders = async (
-	headers: HttpHeadersLike,
-	keyId: string,
-): Promise<Result<void, SpaceSignatureError>> => {
+export const verifyCredentialPopHeaders = async (headers: HttpHeadersLike, keyId: string): Promise<void> => {
 	const authorization = getHeader(headers, 'authorization');
 	if (typeof authorization !== 'string' || !authorization) {
-		return {
-			ok: false,
-			error: new SpaceSignatureError(`missing or malformed "authorization" field`),
-		};
+		throw new SpaceSignatureError(`missing or malformed "authorization" field`);
 	}
 
 	const audience = getHeader(headers, 'atproto-space-audience');
 	if (typeof audience !== 'string' || !audience) {
-		return {
-			ok: false,
-			error: new SpaceSignatureError(`missing or malformed "atproto-space-audience" field`),
-		};
+		throw new SpaceSignatureError(`missing or malformed "atproto-space-audience" field`);
 	}
 
 	const found = findSignature(
@@ -738,27 +626,22 @@ export const verifyCredentialPopHeaders = async (
 		},
 		(message, cause) => new SpaceSignatureError(message, { cause }),
 	);
-	if (!found.ok) {
-		return found;
-	}
 
 	if (!isP256DidKey(keyId)) {
-		return { ok: false, error: new SpaceSignatureError(`signature key must be a P-256 did:key`) };
+		throw new SpaceSignatureError(`signature key must be a P-256 did:key`);
 	}
 
-	const base = signatureBase(CREDENTIAL_COMPONENTS, [authorization, audience], found.value.signatureParams);
+	const base = signatureBase(CREDENTIAL_COMPONENTS, [authorization, audience], found.signatureParams);
 	const valid =
-		found.value.signature.length === 64 &&
-		(await verifySigWithDidKey(keyId, found.value.signature, base, {
+		found.signature.length === 64 &&
+		(await verifySigWithDidKey(keyId, found.signature, base, {
 			jwtAlg: 'ES256',
 			allowMalleableSig: true,
 		}).catch(() => false));
 
 	if (!valid) {
-		return { ok: false, error: new SpaceSignatureError(`invalid HTTP message signature`) };
+		throw new SpaceSignatureError(`invalid HTTP message signature`);
 	}
-
-	return { ok: true, value: undefined };
 };
 
 // #endregion

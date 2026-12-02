@@ -9,22 +9,21 @@ import { randomBytes } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { SpaceMacError, SpaceRepoVerificationError, SpaceSignatureError } from './errors.ts';
 import {
 	COMMIT_MAC_PROFILE,
 	RECORD_MAC_PROFILE,
 	createCommitMacHeaders,
 	createCredentialPopHeaders,
 	createRecordMacHeaders,
-	formatAcceptSignatureHeader,
+	formatMacRequest,
 	formatSpaceCredentialAuth,
 	macExposedHeaders,
-	parseAcceptSignatureHeader,
+	parseMacRequest,
 	parseSpaceCredentialAuth,
 	verifyCommit,
-	verifyCommitResponseMac,
 	verifyCredentialPopHeaders,
 	verifyRecord,
-	verifyRecordResponseMac,
 } from './mac.ts';
 import type { SpaceRepoCommit } from './repo.ts';
 
@@ -53,34 +52,30 @@ const hmacB64 = (base: string): string => {
 };
 
 describe('RFC 9421 response MACs', () => {
-	const commitReq = formatAcceptSignatureHeader(COMMIT_MAC_PROFILE, KEY_SHARE);
+	const commitReq = formatMacRequest(COMMIT_MAC_PROFILE, KEY_SHARE);
 	const commitParams = commitReq.slice('mac='.length);
 
 	it('formats and parses Accept-Signature headers', () => {
 		expect(commitReq).toBe(`mac=("atproto-space-commit";sf);keyid="${KEY_SHARE}";tag="atproto-space-commit"`);
-		expect(formatAcceptSignatureHeader(RECORD_MAC_PROFILE, KEY_SHARE)).toBe(
+		expect(formatMacRequest(RECORD_MAC_PROFILE, KEY_SHARE)).toBe(
 			`mac=("atproto-space-record";sf);keyid="${KEY_SHARE}";tag="atproto-space-record"`,
 		);
 
-		expect(parseAcceptSignatureHeader(commitReq, COMMIT_MAC_PROFILE)).toEqual({
-			ok: true,
-			value: { label: 'mac', keyShare: KEY_SHARE, signatureParams: commitParams },
+		expect(parseMacRequest(commitReq, COMMIT_MAC_PROFILE)).toEqual({
+			label: 'mac',
+			keyShare: KEY_SHARE,
+			signatureParams: commitParams,
 		});
 
 		expect(
-			parseAcceptSignatureHeader(
-				`other=("content-digest");tag="other", m=${commitParams}`,
-				COMMIT_MAC_PROFILE,
-			),
+			parseMacRequest(`other=("content-digest");tag="other", m=${commitParams}`, COMMIT_MAC_PROFILE),
 		).toEqual({
-			ok: true,
-			value: { label: 'm', keyShare: KEY_SHARE, signatureParams: commitParams },
+			label: 'm',
+			keyShare: KEY_SHARE,
+			signatureParams: commitParams,
 		});
 
-		expect(parseAcceptSignatureHeader(undefined, COMMIT_MAC_PROFILE)).toEqual({
-			ok: true,
-			value: undefined,
-		});
+		expect(parseMacRequest(undefined, COMMIT_MAC_PROFILE)).toBeUndefined();
 
 		expect(macExposedHeaders(COMMIT_MAC_PROFILE)).toEqual([
 			'atproto-space-commit',
@@ -94,18 +89,17 @@ describe('RFC 9421 response MACs', () => {
 		]);
 
 		// rejects oversized Accept-Signature header (> 8 KiB)
-		const oversized = parseAcceptSignatureHeader('a'.repeat(8193), COMMIT_MAC_PROFILE);
-		expect(oversized.ok).toBe(false);
+		expect(() => parseMacRequest('a'.repeat(8193), COMMIT_MAC_PROFILE)).toThrow(SpaceMacError);
 	});
 
 	it('creates and verifies commit MAC headers', async () => {
-		const parsed = parseAcceptSignatureHeader(`sig1=${commitParams}`, COMMIT_MAC_PROFILE);
-		expect(parsed.ok).toBe(true);
-		if (!parsed.ok || !parsed.value) {
+		const parsed = parseMacRequest(`sig1=${commitParams}`, COMMIT_MAC_PROFILE);
+		expect(parsed).toBeDefined();
+		if (!parsed) {
 			return;
 		}
 
-		const { headers } = await createCommitMacHeaders(commit, { ...parsed.value, secret });
+		const { headers } = await createCommitMacHeaders(commit, { ...parsed, secret });
 		const covered = `ver=1, repo="${REPO}", space="${SPACE}", rev="3kbcq3p7ad400", data=:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=:`;
 		const base = `"atproto-space-commit";sf: ${covered}\n"@signature-params": ${commitParams}`;
 
@@ -115,76 +109,87 @@ describe('RFC 9421 response MACs', () => {
 			signature: `sig1=:${hmacB64(base)}:`,
 		});
 
-		const verified = await verifyCommit(commit, {
-			space: SPACE,
-			repo: REPO,
-			headers: new Headers(headers),
-			keyShare: KEY_SHARE,
-			secret,
-		});
-		expect(verified).toEqual({ ok: true, value: undefined });
+		await expect(
+			verifyCommit(commit, {
+				space: SPACE,
+				repo: REPO,
+				headers: new Headers(headers),
+				keyShare: KEY_SHARE,
+				secret,
+			}),
+		).resolves.toBeUndefined();
 
 		// ignores insignificant whitespace in covered structured field
 		const wsHeaders = new Headers(headers);
 		wsHeaders.set('atproto-space-commit', covered.replaceAll(', ', ',   '));
-		expect(
-			await verifyCommitResponseMac({ headers: wsHeaders, keyShare: KEY_SHARE, secret, expected: commit }),
-		).toEqual({ ok: true, value: undefined });
+		await expect(
+			verifyCommit(commit, {
+				space: SPACE,
+				repo: REPO,
+				headers: wsHeaders,
+				keyShare: KEY_SHARE,
+				secret,
+			}),
+		).resolves.toBeUndefined();
 
 		// rejects wrong secret
-		const badSecret = await verifyCommitResponseMac({
-			headers: new Headers(headers),
-			keyShare: KEY_SHARE,
-			secret: randomBytes(32),
-			expected: commit,
-		});
-		expect(badSecret.ok).toBe(false);
+		await expect(
+			verifyCommit(commit, {
+				space: SPACE,
+				repo: REPO,
+				headers: new Headers(headers),
+				keyShare: KEY_SHARE,
+				secret: randomBytes(32),
+			}),
+		).rejects.toThrow(SpaceMacError);
 
 		// rejects mismatched commit field
-		const badRev = await verifyCommitResponseMac({
-			headers: new Headers(headers),
-			keyShare: KEY_SHARE,
-			secret,
-			expected: { ...commit, rev: '3kbcq3p7ad401' },
-		});
-		expect(badRev.ok).toBe(false);
+		await expect(
+			verifyCommit(
+				{ ...commit, rev: '3kbcq3p7ad401' },
+				{
+					space: SPACE,
+					repo: REPO,
+					headers: new Headers(headers),
+					keyShare: KEY_SHARE,
+					secret,
+				},
+			),
+		).rejects.toThrow(SpaceMacError);
 	});
 
 	it('creates and verifies record MAC headers and record CID', async () => {
-		const req = parseAcceptSignatureHeader(
-			formatAcceptSignatureHeader(RECORD_MAC_PROFILE, KEY_SHARE),
-			RECORD_MAC_PROFILE,
-		);
-		expect(req.ok).toBe(true);
-		if (!req.ok || !req.value) {
+		const req = parseMacRequest(formatMacRequest(RECORD_MAC_PROFILE, KEY_SHARE), RECORD_MAC_PROFILE);
+		expect(req).toBeDefined();
+		if (!req) {
 			return;
 		}
 
-		const { headers } = await createRecordMacHeaders(URI, CID_A, { ...req.value, secret });
+		const { headers } = await createRecordMacHeaders(URI, CID_A, { ...req, secret });
 		expect(headers['atproto-space-record']).toBe(`uri="${URI}", cid="${CID.toString(CID_A)}"`);
 
-		expect(
-			await verifyRecord(
+		await expect(
+			verifyRecord(
 				{ uri: URI, cid: CID.toString(CID_A), value: RECORD_A },
 				{ uri: URI, headers: new Headers(headers), keyShare: KEY_SHARE, secret },
 			),
-		).toEqual({ ok: true, value: undefined });
+		).resolves.toBeUndefined();
 
 		// tampered record value fails CID match
-		const tampered = await verifyRecord(
-			{ uri: URI, cid: CID.toString(CID_A), value: RECORD_B },
-			{ uri: URI, headers: new Headers(headers), keyShare: KEY_SHARE, secret },
-		);
-		expect(tampered.ok).toBe(false);
+		await expect(
+			verifyRecord(
+				{ uri: URI, cid: CID.toString(CID_A), value: RECORD_B },
+				{ uri: URI, headers: new Headers(headers), keyShare: KEY_SHARE, secret },
+			),
+		).rejects.toThrow(SpaceRepoVerificationError);
 
-		// wrong expected CID fails MAC match
-		const wrongCid = await verifyRecordResponseMac({
-			headers: new Headers(headers),
-			keyShare: KEY_SHARE,
-			secret,
-			expected: { uri: URI, cid: CID_B },
-		});
-		expect(wrongCid.ok).toBe(false);
+		// wrong CID fails MAC match
+		await expect(
+			verifyRecord(
+				{ uri: URI, cid: CID.toString(CID_B), value: RECORD_B },
+				{ uri: URI, headers: new Headers(headers), keyShare: KEY_SHARE, secret },
+			),
+		).rejects.toThrow(SpaceMacError);
 	});
 });
 
@@ -208,10 +213,7 @@ describe('RFC 9421 space credential PoP', () => {
 			'sig=("authorization" "atproto-space-audience");tag="atproto-space-credential"',
 		);
 
-		expect(await verifyCredentialPopHeaders(new Headers(headers), keyId)).toEqual({
-			ok: true,
-			value: undefined,
-		});
+		await expect(verifyCredentialPopHeaders(new Headers(headers), keyId)).resolves.toBeUndefined();
 
 		// accepts high-S P-256 signatures
 		const sigBytes = fromBase64Pad(headers.signature!.slice('sig=:'.length, -1));
@@ -226,14 +228,11 @@ describe('RFC 9421 space credential PoP', () => {
 			highS >>= 8n;
 		}
 		const highSHeaders = { ...headers, signature: `sig=:${toBase64Pad(sigBytes)}:` };
-		expect(await verifyCredentialPopHeaders(highSHeaders, keyId)).toEqual({
-			ok: true,
-			value: undefined,
-		});
+		await expect(verifyCredentialPopHeaders(highSHeaders, keyId)).resolves.toBeUndefined();
 
 		// rejects tampered audience
 		const tampered = { ...headers, 'atproto-space-audience': 'did:example:other' };
-		expect((await verifyCredentialPopHeaders(tampered, keyId)).ok).toBe(false);
+		await expect(verifyCredentialPopHeaders(tampered, keyId)).rejects.toThrow(SpaceSignatureError);
 	});
 
 	it('parses Atproto-Space-Credential Authorization headers case-insensitively', () => {
