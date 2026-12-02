@@ -17,20 +17,6 @@ syncers/clients and space/repo hosts.
 
 [dasl-star]: https://dasl.ing/star.html
 
-## entrypoints
-
-import from `@atcute/space` or from a granular subpath to keep bundles small:
-
-| subpath                | contents                                                                      |
-| ---------------------- | ----------------------------------------------------------------------------- |
-| `@atcute/space`        | re-exports all modules and error classes                                      |
-| `@atcute/space/lthash` | `LtHash`, `EMPTY_SPACE_REPO_HASH`, record path helpers                        |
-| `@atcute/space/repo`   | `atproto-space-repo` STAR readers, streaming verifier, and writers            |
-| `@atcute/space/meta`   | `atproto-space-meta` STAR readers and writers                                 |
-| `@atcute/space/kem`    | WebCrypto HPKE `DHKEM(P-256, HKDF-SHA256)` Export-only key encapsulation      |
-| `@atcute/space/mac`    | RFC 9421 commit/record response MACs and space credential proof-of-possession |
-| `@atcute/space/token`  | delegation, client-attestation, and space-credential JWT codecs               |
-
 ## usage
 
 ### set hashes (`LtHash`)
