@@ -143,16 +143,13 @@ export const createSpaceCredentialProvider = (
 			);
 
 			const parsedToken = parseSpaceToken('credential', output.credential);
-			if (!parsedToken.ok) {
-				throw parsedToken.error;
-			}
 
 			return {
 				token: output.credential,
 				space,
 				keypair,
 				keyId,
-				expiresAt: parsedToken.value.payload.exp * 1000,
+				expiresAt: parsedToken.payload.exp * 1000,
 				spaceRev: output.spaceRev,
 			};
 		},

@@ -3,7 +3,7 @@ import { type Did, type SpaceRef, isDid } from '@atcute/lexicons/syntax';
 import { fromBase64Url, toBase16, toBase64Url } from '@atcute/multibase';
 import { decodeUtf8From, encodeUtf8, randomBytes } from '@atcute/uint8array';
 
-import { type Result, SpaceTokenError } from './errors.ts';
+import { SpaceTokenError } from './errors.ts';
 
 /** JWT `typ` header for space delegation tokens */
 export const DELEGATION_TOKEN_TYP = 'atproto-space-delegation+jwt';
@@ -105,27 +105,24 @@ const isJsonObject = (value: unknown): value is Record<string, unknown> => {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 };
 
-const decodeJsonPart = (b64: string, part: string): Result<Record<string, unknown>, SpaceTokenError> => {
+const decodeJsonPart = (b64: string, part: string): Record<string, unknown> => {
+	let parsed: unknown;
 	try {
 		const raw = decodeUtf8From(fromBase64Url(b64));
-		const parsed: unknown = JSON.parse(raw);
-		if (!isJsonObject(parsed)) {
-			return {
-				ok: false,
-				error: new SpaceTokenError(`could not parse token ${part}: expected object`, 'BadJwt'),
-			};
-		}
-		return { ok: true, value: parsed };
+		parsed = JSON.parse(raw);
 	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(
-				`could not parse token ${part}: ${cause instanceof Error ? cause.message : String(cause)}`,
-				'BadJwt',
-				{ cause },
-			),
-		};
+		throw new SpaceTokenError(
+			`could not parse token ${part}: ${cause instanceof Error ? cause.message : String(cause)}`,
+			'BadJwt',
+			{ cause },
+		);
 	}
+
+	if (!isJsonObject(parsed)) {
+		throw new SpaceTokenError(`could not parse token ${part}: expected object`, 'BadJwt');
+	}
+
+	return parsed;
 };
 
 const newTokenMeta = (expiresInSec: number): { iat: number; exp: number; jti: string } => {
@@ -268,71 +265,54 @@ export const createClientAttestation = (
  *
  * @param type expected space token type
  * @param jwt compact JWS string
- * @returns parsed header, payload, signing input, and signature bytes, or a `SpaceTokenError`
+ * @returns parsed header, payload, signing input, and signature bytes
+ * @throws {SpaceTokenError} if the JWT is malformed or fails structural validation
  */
-export const parseSpaceToken = <T extends SpaceTokenType>(
-	type: T,
-	jwt: string,
-): Result<ParsedSpaceToken<T>, SpaceTokenError> => {
+export const parseSpaceToken = <T extends SpaceTokenType>(type: T, jwt: string): ParsedSpaceToken<T> => {
 	const spec = SPACE_TOKEN_SPECS[type];
 	const parts = jwt.split('.');
 	if (parts.length !== 3) {
-		return { ok: false, error: new SpaceTokenError(`malformed token: expected 3 parts`, 'BadJwt') };
+		throw new SpaceTokenError(`malformed token: expected 3 parts`, 'BadJwt');
 	}
 
 	const headerB64 = parts[0]!;
 	const payloadB64 = parts[1]!;
 	const sigB64 = parts[2]!;
-	const headerRes = decodeJsonPart(headerB64, 'header');
-	if (!headerRes.ok) {
-		return headerRes;
-	}
-	const payloadRes = decodeJsonPart(payloadB64, 'payload');
-	if (!payloadRes.ok) {
-		return payloadRes;
-	}
-
-	const rawHeader = headerRes.value;
-	const rawPayload = payloadRes.value;
+	const rawHeader = decodeJsonPart(headerB64, 'header');
+	const rawPayload = decodeJsonPart(payloadB64, 'payload');
 
 	if (rawHeader.typ !== spec.typ) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(
-				`wrong token type: expected "${spec.typ}", got "${String(rawHeader.typ)}"`,
-				'BadJwtType',
-			),
-		};
+		throw new SpaceTokenError(
+			`wrong token type: expected "${spec.typ}", got "${String(rawHeader.typ)}"`,
+			'BadJwtType',
+		);
 	}
 
 	if (typeof rawHeader.alg !== 'string' || !rawHeader.alg) {
-		return { ok: false, error: new SpaceTokenError(`missing token "alg"`, 'BadJwt') };
+		throw new SpaceTokenError(`missing token "alg"`, 'BadJwt');
 	}
 
 	if (spec.kid !== undefined && rawHeader.kid !== spec.kid) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(
-				`wrong token "kid": expected "${spec.kid}", got "${String(rawHeader.kid)}"`,
-				'BadJwt',
-			),
-		};
+		throw new SpaceTokenError(
+			`wrong token "kid": expected "${spec.kid}", got "${String(rawHeader.kid)}"`,
+			'BadJwt',
+		);
 	}
 
 	if (typeof rawPayload.iss !== 'string' || !rawPayload.iss) {
-		return { ok: false, error: new SpaceTokenError(`missing token "iss"`, 'BadJwtIss') };
+		throw new SpaceTokenError(`missing token "iss"`, 'BadJwtIss');
 	}
 
 	if (typeof rawPayload.sub !== 'string' || !rawPayload.sub) {
-		return { ok: false, error: new SpaceTokenError(`missing token "sub"`, 'BadJwtSub') };
+		throw new SpaceTokenError(`missing token "sub"`, 'BadJwtSub');
 	}
 
 	if (typeof rawPayload.exp !== 'number' || !Number.isFinite(rawPayload.exp)) {
-		return { ok: false, error: new SpaceTokenError(`missing token "exp"`, 'BadJwt') };
+		throw new SpaceTokenError(`missing token "exp"`, 'BadJwt');
 	}
 
 	if (spec.requireAud && (typeof rawPayload.aud !== 'string' || !rawPayload.aud)) {
-		return { ok: false, error: new SpaceTokenError(`missing token "aud"`, 'BadJwtAudience') };
+		throw new SpaceTokenError(`missing token "aud"`, 'BadJwtAudience');
 	}
 
 	let cnf: { readonly kid: Did } | undefined;
@@ -340,11 +320,11 @@ export const parseSpaceToken = <T extends SpaceTokenType>(
 		cnf = { kid: rawPayload.cnf.kid };
 	}
 	if (spec.requireCnf && cnf === undefined) {
-		return { ok: false, error: new SpaceTokenError(`missing token "cnf.kid"`, 'BadJwtCnf') };
+		throw new SpaceTokenError(`missing token "cnf.kid"`, 'BadJwtCnf');
 	}
 
 	if (typeof rawPayload.jti !== 'string' || !rawPayload.jti) {
-		return { ok: false, error: new SpaceTokenError(`a ${type} token requires a "jti"`, 'BadJwt') };
+		throw new SpaceTokenError(`a ${type} token requires a "jti"`, 'BadJwt');
 	}
 
 	const iat = typeof rawPayload.iat === 'number' ? rawPayload.iat : Number.NaN;
@@ -352,24 +332,18 @@ export const parseSpaceToken = <T extends SpaceTokenType>(
 		type === 'credential' &&
 		(!Number.isFinite(iat) || rawPayload.exp <= iat || rawPayload.exp - iat > SPACE_CREDENTIAL_MAX_AGE_SEC)
 	) {
-		return { ok: false, error: new SpaceTokenError(`invalid space credential lifetime`, 'BadJwt') };
+		throw new SpaceTokenError(`invalid space credential lifetime`, 'BadJwt');
 	}
 
 	if (type === 'clientAttestation' && rawPayload.iss !== rawPayload.sub) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(
-				`client attestation "iss" and "sub" must both be the client_id`,
-				'BadJwtIss',
-			),
-		};
+		throw new SpaceTokenError(`client attestation "iss" and "sub" must both be the client_id`, 'BadJwtIss');
 	}
 
 	let signature: Uint8Array<ArrayBuffer>;
 	try {
 		signature = fromBase64Url(sigB64);
 	} catch (cause) {
-		return { ok: false, error: new SpaceTokenError(`malformed token signature`, 'BadJwt', { cause }) };
+		throw new SpaceTokenError(`malformed token signature`, 'BadJwt', { cause });
 	}
 
 	const header: SpaceTokenHeader = {
@@ -389,14 +363,11 @@ export const parseSpaceToken = <T extends SpaceTokenType>(
 	};
 
 	return {
-		ok: true,
-		value: {
-			header,
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `cnf` presence is validated above against `spec.requireCnf`
-			payload: basePayload as SpaceTokenPayload<T>,
-			signingInput: encodeUtf8(`${headerB64}.${payloadB64}`),
-			signature,
-		},
+		header,
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `cnf` presence is validated above against `spec.requireCnf`
+		payload: basePayload as SpaceTokenPayload<T>,
+		signingInput: encodeUtf8(`${headerB64}.${payloadB64}`),
+		signature,
 	};
 };
 
@@ -418,19 +389,15 @@ const matchesTokenSignature = async (
 	header: SpaceTokenHeader,
 	signingInput: Uint8Array<ArrayBuffer>,
 	signature: Uint8Array<ArrayBuffer>,
-): Promise<Result<boolean, SpaceTokenError>> => {
+): Promise<boolean> => {
 	try {
-		const valid = await verifySigWithDidKey(didKey, signature, signingInput, { jwtAlg: header.alg });
-		return { ok: true, value: valid };
+		return await verifySigWithDidKey(didKey, signature, signingInput, { jwtAlg: header.alg });
 	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(
-				`could not verify token signature: ${cause instanceof Error ? cause.message : String(cause)}`,
-				'BadJwtSignature',
-				{ cause },
-			),
-		};
+		throw new SpaceTokenError(
+			`could not verify token signature: ${cause instanceof Error ? cause.message : String(cause)}`,
+			'BadJwtSignature',
+			{ cause },
+		);
 	}
 };
 
@@ -441,70 +408,59 @@ const matchesTokenSignature = async (
  * @param type expected space token type
  * @param jwt compact JWS string
  * @param options key resolver and optional expected `aud` / `sub`
- * @returns verified header and payload, or a `SpaceTokenError`
+ * @returns verified header and payload
+ * @throws {SpaceTokenError} if the token is malformed, expired, has invalid claims, or fails signature
+ *   verification
  */
 export const verifySpaceToken = async <T extends SpaceTokenType>(
 	type: T,
 	jwt: string,
 	options: VerifySpaceTokenOptions,
-): Promise<Result<SpaceToken<T>, SpaceTokenError>> => {
-	const parsed = parseSpaceToken(type, jwt);
-	if (!parsed.ok) {
-		return parsed;
-	}
-
-	const { header, payload, signingInput, signature } = parsed.value;
+): Promise<SpaceToken<T>> => {
+	const { header, payload, signingInput, signature } = parseSpaceToken(type, jwt);
 	const now = Math.floor(Date.now() / 1000);
 
 	if (type === 'credential' && payload.iat > now + CLOCK_SKEW_SEC) {
-		return { ok: false, error: new SpaceTokenError(`space credential issued in the future`, 'BadJwt') };
+		throw new SpaceTokenError(`space credential issued in the future`, 'BadJwt');
 	}
 
 	if (now - CLOCK_SKEW_SEC >= payload.exp) {
-		return { ok: false, error: new SpaceTokenError(`token expired`, 'JwtExpired') };
+		throw new SpaceTokenError(`token expired`, 'JwtExpired');
 	}
 
 	if (
 		options.maxAgeSec !== undefined &&
 		(!Number.isFinite(payload.iat) || payload.exp - payload.iat > options.maxAgeSec)
 	) {
-		return { ok: false, error: new SpaceTokenError(`token lifetime exceeds maximum`, 'BadJwt') };
+		throw new SpaceTokenError(`token lifetime exceeds maximum`, 'BadJwt');
 	}
 
 	if (options.aud !== undefined && payload.aud !== options.aud) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(`token audience does not match this service`, 'BadJwtAudience'),
-		};
+		throw new SpaceTokenError(`token audience does not match this service`, 'BadJwtAudience');
 	}
 
 	if (options.sub !== undefined && payload.sub !== options.sub) {
-		return {
-			ok: false,
-			error: new SpaceTokenError(`token subject does not match the requested space`, 'BadJwtSub'),
-		};
+		throw new SpaceTokenError(`token subject does not match the requested space`, 'BadJwtSub');
 	}
 
 	const didKey = await options.getSigningKey(payload.iss, false);
-	const firstCheck = await matchesTokenSignature(didKey, header, signingInput, signature);
-	if (!firstCheck.ok) {
-		return firstCheck;
-	}
-	if (firstCheck.value) {
-		return { ok: true, value: { header, payload } };
+	let firstError: SpaceTokenError | undefined;
+	try {
+		if (await matchesTokenSignature(didKey, header, signingInput, signature)) {
+			return { header, payload };
+		}
+	} catch (err) {
+		if (!(err instanceof SpaceTokenError)) {
+			throw err;
+		}
+		firstError = err;
 	}
 
-	// the signing key may have rotated since the cached one was fetched
+	// the signing key may have rotated (including across curves) since the cached one was fetched
 	const freshDidKey = await options.getSigningKey(payload.iss, true);
-	if (freshDidKey !== didKey) {
-		const retryCheck = await matchesTokenSignature(freshDidKey, header, signingInput, signature);
-		if (!retryCheck.ok) {
-			return retryCheck;
-		}
-		if (retryCheck.value) {
-			return { ok: true, value: { header, payload } };
-		}
+	if (freshDidKey !== didKey && (await matchesTokenSignature(freshDidKey, header, signingInput, signature))) {
+		return { header, payload };
 	}
 
-	return { ok: false, error: new SpaceTokenError(`invalid token signature`, 'BadJwtSignature') };
+	throw firstError ?? new SpaceTokenError(`invalid token signature`, 'BadJwtSignature');
 };

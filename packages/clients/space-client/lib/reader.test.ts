@@ -4,7 +4,7 @@ import { type DidKeyString, P256PrivateKeyExportable, Secp256k1PrivateKeyExporta
 import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import type { Did, SpaceRecordUri, SpaceRef, Tid } from '@atcute/lexicons/syntax';
-import { SpaceMacError } from '@atcute/space';
+import { SpaceMacError, SpaceTokenError } from '@atcute/space';
 import { decapsulate } from '@atcute/space/kem';
 import { LtHash } from '@atcute/space/lthash';
 import {
@@ -91,12 +91,14 @@ const createMockEnv = async (): Promise<MockEnv> => {
 			return Response.json({ error: 'AuthMissing' }, { status: 401 });
 		}
 
-		const verified = await verifySpaceToken('credential', jwt, {
-			getSigningKey: () => authorityDidKey,
-			sub: SPACE,
-		});
-		if (!verified.ok) {
-			return Response.json({ error: verified.error.code }, { status: 401 });
+		let verified: Awaited<ReturnType<typeof verifySpaceToken<'credential'>>>;
+		try {
+			verified = await verifySpaceToken('credential', jwt, {
+				getSigningKey: () => authorityDidKey,
+				sub: SPACE,
+			});
+		} catch (err) {
+			return Response.json({ error: err instanceof SpaceTokenError ? err.code : 'BadJwt' }, { status: 401 });
 		}
 
 		if (headers.get('atproto-space-audience') !== expectedAudience) {
@@ -104,7 +106,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		}
 
 		try {
-			await verifyCredentialPopHeaders(headers, verified.value.payload.cnf.kid);
+			await verifyCredentialPopHeaders(headers, verified.payload.cnf.kid);
 		} catch {
 			return Response.json({ error: 'InvalidSignature' }, { status: 401 });
 		}

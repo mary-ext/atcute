@@ -1,6 +1,3 @@
-/** discriminated result type returned by fallible parsing and verification operations */
-export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
-
 /** base error class for AT Protocol spaces operations */
 export class SpaceError extends Error {
 	override name = 'SpaceError';

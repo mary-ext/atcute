@@ -49,7 +49,7 @@ describe('space credential providers', () => {
 					getSigningKey: () => clientDidKey,
 					aud: `${AUTHORITY}#atproto_pds`,
 				});
-				expect(attest.ok).toBe(true);
+				expect(attest.payload.iss).toBe('https://app.example/client-metadata.json');
 
 				const jwt = await createSpaceCredential({
 					iss: AUTHORITY,
@@ -95,7 +95,7 @@ describe('space credential providers', () => {
 			notify: { endpoint: 'https://syncer.example', token: 'secret-token' },
 		});
 		expect(c1.spaceRev).toBe('3kbcq3p7ad42b');
-		expect(parseSpaceToken('credential', c1.token).ok).toBe(true);
+		expect(parseSpaceToken('credential', c1.token).payload.sub).toBe(SPACE);
 
 		// after invalidation, onceDelegationTokenProvider refuses a second exchange
 		cached.invalidate?.(SPACE);
