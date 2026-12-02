@@ -72,8 +72,8 @@ const reader = new SpaceReader({
 	didResolver,
 });
 
-// list active and removed writers (deduplicated across pages)
-const { writers } = await reader.writers();
+// list active and removed writers
+const { writers, removed, spaceRev } = await reader.writers({ since });
 
 // list records from a writer's repo
 const { records } = await reader.listRecords(writers[0]!.repo, {

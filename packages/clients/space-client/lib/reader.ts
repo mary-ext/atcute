@@ -365,17 +365,22 @@ export class SpaceReader {
 	/**
 	 * fetches a full list of writers from the space host.
 	 *
-	 * @param options optional starting `cursor`, page `limit`, and `signal`
-	 * @returns all active writers, removed writers, and final cursor if any
+	 * @param options additional options
+	 * @returns a list of active writers, removed writers, and the rev observed
 	 */
 	async writers(
-		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
-	): Promise<{ writers: SpaceWriterEntry[]; removed: SpaceWriterRemoval[]; cursor?: string }> {
+		options?: SpaceReadCallOptions & { since?: Tid; limit?: number },
+	): Promise<{ writers: SpaceWriterEntry[]; removed: SpaceWriterRemoval[]; spaceRev?: Tid }> {
 		const active = new Map<Did, SpaceWriterEntry>();
 		const removed = new Map<Did, SpaceWriterRemoval>();
+		const seenCursors = new Set<string>();
 
-		let cursor = options?.cursor;
-		let lastCursor: string | undefined;
+		let cursor: string | undefined = options?.since;
+		if (cursor !== undefined) {
+			seenCursors.add(cursor);
+		}
+
+		let maxSpaceRev: Tid | undefined;
 
 		while (true) {
 			const page = await this.listWriters({
@@ -385,6 +390,10 @@ export class SpaceReader {
 			});
 
 			for (const entry of page.repos) {
+				if (maxSpaceRev === undefined || entry.spaceRev > maxSpaceRev) {
+					maxSpaceRev = entry.spaceRev;
+				}
+
 				if (entry.type === 'write') {
 					removed.delete(entry.repo);
 					active.set(entry.repo, {
@@ -402,20 +411,17 @@ export class SpaceReader {
 				}
 			}
 
-			if (page.cursor === undefined || page.cursor === cursor || page.repos.length === 0) {
-				if (page.cursor !== undefined) {
-					lastCursor = page.cursor;
-				}
+			if (page.cursor === undefined || page.repos.length === 0 || seenCursors.has(page.cursor)) {
 				break;
 			}
-			lastCursor = page.cursor;
+			seenCursors.add(page.cursor);
 			cursor = page.cursor;
 		}
 
 		return {
 			writers: [...active.values()],
 			removed: [...removed.values()],
-			cursor: lastCursor,
+			spaceRev: maxSpaceRev,
 		};
 	}
 

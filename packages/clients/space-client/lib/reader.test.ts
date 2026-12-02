@@ -54,6 +54,7 @@ interface MockEnv {
 	reader: SpaceReader;
 	seenAcceptSignatures: string[];
 	seenPopSignatures: string[];
+	seenListWritersCursors: (string | null)[];
 	rotateKem: () => Promise<void>;
 	hideCachedKem: () => void;
 	revokeNextRequest: () => void;
@@ -100,6 +101,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 
 	const seenAcceptSignatures: string[] = [];
 	const seenPopSignatures: string[] = [];
+	const seenListWritersCursors: (string | null)[] = [];
 
 	const buildCommit = async () => {
 		return writeSpaceRepoArchive({
@@ -201,6 +203,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 					return Response.json({ error: 'RepoDeactivated', message: 'migrated' }, { status: 400 });
 				}
 				const cursor = url.searchParams.get('cursor');
+				seenListWritersCursors.push(cursor);
 				if (stuckWritersCursor) {
 					return Response.json({
 						cursor: 'stuck-cursor',
@@ -464,6 +467,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		reader,
 		seenAcceptSignatures,
 		seenPopSignatures,
+		seenListWritersCursors,
 		async rotateKem() {
 			kemKey = await P256PrivateKeyExportable.createKeypair();
 			kemPriv = await kemKey.exportPrivateKey('raw');
@@ -496,16 +500,23 @@ const createMockEnv = async (): Promise<MockEnv> => {
 };
 
 describe('SpaceReader', () => {
-	it('paginates and deduplicates writers() and guards against stuck cursors', async () => {
+	it('paginates and deduplicates writers(), tracks max spaceRev, forwards since, and guards stuck cursors', async () => {
 		const env = await createMockEnv();
 		const res = await env.reader.writers();
 		expect(res.writers.map((w) => w.repo)).toEqual([WRITER]);
 		expect(res.removed.map((w) => w.repo)).toEqual(['did:example:bob']);
+		// final page omits cursor, so spaceRev must reflect the highest spaceRev observed (REV_2)
+		expect(res.spaceRev).toBe(REV_2);
+
+		env.seenListWritersCursors.length = 0;
+		const sinceRes = await env.reader.writers({ since: REV_1 });
+		expect(env.seenListWritersCursors).toEqual([REV_1]);
+		expect(sinceRes.spaceRev).toBe(REV_2);
 
 		env.setStuckWritersCursor(true);
 		const stuck = await env.reader.writers();
 		expect(stuck.writers.map((w) => w.repo)).toEqual([WRITER]);
-		expect(stuck.cursor).toBe('stuck-cursor');
+		expect(stuck.spaceRev).toBe(REV_1);
 	});
 
 	it('lists and fetches records, returning null on RecordNotFound', async () => {
