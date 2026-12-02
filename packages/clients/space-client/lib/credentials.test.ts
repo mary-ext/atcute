@@ -14,10 +14,12 @@ import {
 	clientAttestationProviderFromSigner,
 	createSpaceCredentialProvider,
 	delegationTokenProviderFromClient,
+	delegationTokenProviderFromKeypair,
 } from './credentials.ts';
 import { SpaceHostResolutionError } from './errors.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
+const APP_DID: Did = 'did:web:app.example';
 const SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/general`;
 const SPACE_2: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/random`;
 
@@ -241,6 +243,26 @@ describe('space credential providers', () => {
 
 		const provider = delegationTokenProviderFromClient(userClient);
 		expect(await provider(SPACE)).toBe('minted-delegation');
+	});
+
+	it('self-signs delegation tokens via delegationTokenProviderFromKeypair', async () => {
+		const appKey = await P256PrivateKeyExportable.createKeypair();
+		const appDidKey = await appKey.exportPublicKey('did');
+
+		const provider = delegationTokenProviderFromKeypair({
+			did: APP_DID,
+			keypair: appKey,
+		});
+
+		const token = await provider(SPACE);
+		expect(token).toBeDefined();
+
+		const verified = await verifySpaceToken('delegation', token!, {
+			getSigningKey: () => appDidKey,
+			sub: SPACE,
+			aud: `${AUTHORITY}#atproto_pds`,
+		});
+		expect(verified.payload.iss).toBe(APP_DID);
 	});
 
 	it('validates #atproto_pds URLs (requires https: or loopback http:)', async () => {

@@ -21,6 +21,7 @@ import {
 	type UnsignedSpaceToken,
 	buildClientAttestation,
 	createClientAttestation,
+	createDelegationToken,
 	parseSpaceToken,
 	spaceHostAud,
 } from '@atcute/space/token';
@@ -314,6 +315,30 @@ export const delegationTokenProviderFromClient = (client: Client): DelegationTok
 			}),
 		);
 		return output.token;
+	};
+};
+
+/**
+ * creates a {@link DelegationTokenProvider} that self-signs `atproto-space-delegation+jwt` tokens with a
+ * service account's `#atproto` signing keypair.
+ *
+ * @param options issuer DID, signing keypair, and optional lifetime in seconds
+ * @returns delegation token provider
+ */
+export const delegationTokenProviderFromKeypair = (options: {
+	readonly did: Did;
+	readonly keypair: PrivateKey;
+	readonly expiresInSec?: number;
+}): DelegationTokenProvider => {
+	return (space) => {
+		const { spaceDid } = parseSpaceRef(space);
+		return createDelegationToken({
+			iss: options.did,
+			sub: space,
+			aud: spaceHostAud(spaceDid),
+			keypair: options.keypair,
+			expiresInSec: options.expiresInSec,
+		});
 	};
 };
 
