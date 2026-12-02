@@ -77,7 +77,14 @@ const reader = new SpaceReader({
 });
 
 // list active and removed writers
-const { writers, removed, spaceRev } = await reader.writers({ since });
+const {
+	complete,
+	writers,
+	removed,
+	checkpoint: nextCheckpoint,
+} = await reader.writers({
+	checkpoint,
+});
 
 // list records from a writer's repo
 const { records } = await reader.listRecords(writers[0]!.repo, {
@@ -149,10 +156,11 @@ if you register a `notifyRegistrationProvider` on your credential resolver, use
 `notifySpaceUpdate` payloads and compare the body `token` in constant time.
 
 notify registrations lapse with their credential (typically 10 minutes), so renew them periodically
-by calling `credentialResolver.resolve(space)` on a timer — or re-authorize and catch up with
-`reader.writers({ since })` if a `registrationExpired` update arrives:
+by calling `credentialResolver.resolve(space)` on a timer — or re-authorize and check
+`cred.spaceRev` with `observeSpaceAuthorization()` if a `registrationExpired` update arrives:
 
 ```ts
+import { observeSpaceAuthorization, observeSpaceUpdate } from '@atcute/space-client/checkpoint';
 import { SpaceNotifyVerifier } from '@atcute/space-client/notify';
 
 const verifier = new SpaceNotifyVerifier({
@@ -174,22 +182,47 @@ app.post('/xrpc/com.atproto.space.notifySpaceUpdate', async (c) => {
 		return c.json({ error: 'InvalidRequest' }, verified.reason === 'invalid_input' ? 400 : 401);
 	}
 
-	switch (verified.value.type) {
-		case 'repoWrite': {
-			// verified.value.data is already decoded to Uint8Array
-			await syncRepo(verified.value.space, verified.value.repo);
-			break;
-		}
+	const event = verified.value;
+	const checkpoint = await db.getSpaceCheckpoint(event.space);
+
+	switch (event.type) {
+		case 'repoWrite':
 		case 'repoRemoved': {
-			await removeRepo(verified.value.space, verified.value.repo);
+			const obs = observeSpaceUpdate(checkpoint, event);
+			switch (obs.type) {
+				case 'stale': {
+					break;
+				}
+				case 'in-sequence': {
+					if (event.type === 'repoWrite') {
+						// event.data is already decoded to Uint8Array
+						await syncRepo(event.space, event.repo);
+					} else {
+						await removeRepo(event.space, event.repo);
+					}
+					await db.saveSpaceCheckpoint(event.space, obs.next);
+					break;
+				}
+				case 'gap': {
+					await catchUpSpace(event.space, checkpoint);
+					break;
+				}
+			}
 			break;
 		}
 		case 'registrationExpired': {
-			await reauthorizeSpace(verified.value.space);
+			const cred = await reader.authorize({ noCache: true });
+			const check = observeSpaceAuthorization(checkpoint, cred.spaceRev);
+
+			if (check.type === 'behind') {
+				await catchUpSpace(event.space, checkpoint);
+			} else if (check.type === 'up-to-date') {
+				await db.saveSpaceCheckpoint(event.space, check.next);
+			}
 			break;
 		}
 		case 'spaceDeleted': {
-			await deleteSpace(verified.value.space);
+			await confirmAndDeleteSpace(event.space);
 			break;
 		}
 	}

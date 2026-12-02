@@ -17,6 +17,7 @@ import {
 	parseSpaceRef,
 } from '@atcute/lexicons/syntax';
 import { SpaceMacError, SpaceRepoVerificationError } from '@atcute/space';
+import { type SpaceCheckpoint, advanceSpaceCheckpoint, planSpaceCatchUp } from '@atcute/space/checkpoint';
 import { encapsulate, p256DidKeyFromVerificationMaterial } from '@atcute/space/kem';
 import { LtHash, formatRecordPath } from '@atcute/space/lthash';
 import {
@@ -92,6 +93,28 @@ export interface SpaceWriterRemoval {
 export type SpaceWriterUpdate =
 	| ({ readonly type: 'write' } & SpaceWriterEntry)
 	| ({ readonly type: 'removed' } & SpaceWriterRemoval);
+
+/** options for {@link SpaceReader.writers} */
+export interface SpaceWritersOptions extends SpaceReadCallOptions {
+	/** locally persisted space checkpoint; omit for an initial full listing */
+	readonly checkpoint?: SpaceCheckpoint;
+	/** maximum checkpoint age in milliseconds before falling back to a full listing (defaults to 72 hours) */
+	readonly maxAgeMs?: number;
+	/** page size passed to `listWriters` */
+	readonly limit?: number;
+}
+
+/** result of {@link SpaceReader.writers} */
+export interface SpaceWritersResult {
+	/** whether the whole writer set was listed; when `true`, drop any locally stored repo not named in `writers` */
+	readonly complete: boolean;
+	/** active writers observed in this listing */
+	readonly writers: SpaceWriterEntry[];
+	/** writers explicitly reported as removed in this listing */
+	readonly removed: SpaceWriterRemoval[];
+	/** updated space checkpoint to persist after durably syncing `writers` and dropping removals */
+	readonly checkpoint: SpaceCheckpoint;
+}
 
 /** a single record entry returned by `listRecords` */
 export interface SpaceRecordListEntry<T = Record<string, unknown>> {
@@ -398,19 +421,26 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a full list of writers from the space host.
+	 * fetches writers from the space host, resuming incrementally from `options.checkpoint` when within the
+	 * removal-retention window or listing the whole writer set otherwise.
 	 *
-	 * @param options additional options
-	 * @returns a list of active writers, removed writers, and the rev observed
+	 * @param options optional checkpoint, retention window, page limit, and abort signal
+	 * @returns active writers, removed writers, whether the listing is complete, and the next checkpoint
 	 */
-	async writers(
-		options?: SpaceReadCallOptions & { since?: Tid; limit?: number },
-	): Promise<{ writers: SpaceWriterEntry[]; removed: SpaceWriterRemoval[]; spaceRev?: Tid }> {
+	async writers(options?: SpaceWritersOptions): Promise<SpaceWritersResult> {
+		// capture before paging so the 72-hour retention clock is conservative across slow listings
+		const startedAt = Date.now();
+		const plan = planSpaceCatchUp(options?.checkpoint, {
+			now: startedAt,
+			maxAgeMs: options?.maxAgeMs,
+		});
+		const complete = plan.type === 'whole';
+
 		const active = new Map<Did, SpaceWriterEntry>();
 		const removed = new Map<Did, SpaceWriterRemoval>();
 		const seenCursors = new Set<string>();
 
-		let cursor: string | undefined = options?.since;
+		let cursor: string | undefined = plan.type === 'since' ? plan.cursor : undefined;
 		if (cursor !== undefined) {
 			seenCursors.add(cursor);
 		}
@@ -427,6 +457,11 @@ export class SpaceReader {
 			for (const entry of page.repos) {
 				if (maxSpaceRev === undefined || entry.spaceRev > maxSpaceRev) {
 					maxSpaceRev = entry.spaceRev;
+				}
+
+				const prevRev = active.get(entry.repo)?.spaceRev ?? removed.get(entry.repo)?.spaceRev;
+				if (prevRev !== undefined && entry.spaceRev < prevRev) {
+					continue;
 				}
 
 				if (entry.type === 'write') {
@@ -454,9 +489,10 @@ export class SpaceReader {
 		}
 
 		return {
+			complete,
 			writers: [...active.values()],
 			removed: [...removed.values()],
-			spaceRev: maxSpaceRev,
+			checkpoint: advanceSpaceCheckpoint(options?.checkpoint, maxSpaceRev, { now: startedAt }),
 		};
 	}
 

@@ -23,6 +23,7 @@ import { encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { SPACE_REMOVAL_RETENTION_MS } from './checkpoint.ts';
 import { XrpcSpaceCredentialResolver } from './credentials.ts';
 import {
 	SpaceBlobCidMismatchError,
@@ -257,6 +258,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 							},
 						],
 					});
+				}
+				if (cursor === REV_2) {
+					return Response.json({ repos: [] });
 				}
 				return Response.json({
 					repos: [
@@ -555,23 +559,64 @@ const createMockEnv = async (): Promise<MockEnv> => {
 };
 
 describe('SpaceReader', () => {
-	it('paginates and deduplicates writers(), tracks max spaceRev, forwards since, and guards stuck cursors', async () => {
+	it('paginates and deduplicates writers(), advances checkpoints, enforces retention, and guards stuck cursors', async () => {
 		const env = await createMockEnv();
 		const res = await env.reader.writers();
+		expect(res.complete).toBe(true);
 		expect(res.writers.map((w) => w.repo)).toEqual([WRITER]);
 		expect(res.removed.map((w) => w.repo)).toEqual(['did:example:bob']);
-		// final page omits cursor, so spaceRev must reflect the highest spaceRev observed (REV_2)
-		expect(res.spaceRev).toBe(REV_2);
+		// final page omits cursor, so checkpoint.spaceRev must reflect the highest spaceRev observed (REV_2)
+		expect(res.checkpoint.spaceRev).toBe(REV_2);
+		expect(typeof res.checkpoint.seenAt).toBe('number');
 
+		// fresh checkpoint resumes incrementally from its spaceRev
 		env.seenListWritersCursors.length = 0;
-		const sinceRes = await env.reader.writers({ since: REV_1 });
+		const sinceRes = await env.reader.writers({
+			checkpoint: { spaceRev: REV_1, seenAt: Date.now() },
+		});
+		expect(sinceRes.complete).toBe(false);
 		expect(env.seenListWritersCursors).toEqual([REV_1]);
-		expect(sinceRes.spaceRev).toBe(REV_2);
+		expect(sinceRes.checkpoint.spaceRev).toBe(REV_2);
+
+		// empty incremental response keeps spaceRev and refreshes seenAt
+		env.seenListWritersCursors.length = 0;
+		const earlier = Date.now() - 60_000;
+		const emptyRes = await env.reader.writers({
+			checkpoint: { spaceRev: REV_2, seenAt: earlier },
+		});
+		expect(emptyRes.complete).toBe(false);
+		expect(emptyRes.writers).toEqual([]);
+		expect(emptyRes.removed).toEqual([]);
+		expect(env.seenListWritersCursors).toEqual([REV_2]);
+		expect(emptyRes.checkpoint.spaceRev).toBe(REV_2);
+		expect(emptyRes.checkpoint.seenAt).toBeGreaterThan(earlier);
+
+		// checkpoint older than removal retention falls back to a full listing; if the latest revision was
+		// garbage collected on the host, checkpoint keeps the higher spaceRev while refreshing seenAt
+		env.seenListWritersCursors.length = 0;
+		const staleSeenAt = Date.now() - SPACE_REMOVAL_RETENTION_MS - 1_000;
+		const expiredRes = await env.reader.writers({
+			checkpoint: { spaceRev: REV_3, seenAt: staleSeenAt },
+		});
+		expect(expiredRes.complete).toBe(true);
+		expect(env.seenListWritersCursors).toEqual([null, 'p2']);
+		expect(expiredRes.checkpoint.spaceRev).toBe(REV_3);
+		expect(expiredRes.checkpoint.seenAt).toBeGreaterThan(staleSeenAt);
+
+		// custom maxAgeMs override triggers full listing
+		env.seenListWritersCursors.length = 0;
+		const customMaxAgeRes = await env.reader.writers({
+			checkpoint: { spaceRev: REV_1, seenAt: Date.now() - 10_000 },
+			maxAgeMs: 5_000,
+		});
+		expect(customMaxAgeRes.complete).toBe(true);
+		expect(env.seenListWritersCursors).toEqual([null, 'p2']);
 
 		env.setStuckWritersCursor(true);
 		const stuck = await env.reader.writers();
+		expect(stuck.complete).toBe(true);
 		expect(stuck.writers.map((w) => w.repo)).toEqual([WRITER]);
-		expect(stuck.spaceRev).toBe(REV_1);
+		expect(stuck.checkpoint.spaceRev).toBe(REV_1);
 	});
 
 	it('lists and fetches records, returning null on RecordNotFound', async () => {
