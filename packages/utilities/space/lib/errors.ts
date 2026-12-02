@@ -56,3 +56,35 @@ export class SpaceTokenError extends SpaceError {
 		this.code = code;
 	}
 }
+
+/** machine-readable error codes for space credential request verification */
+export type SpaceCredentialErrorCode =
+	| 'MissingJwt'
+	| 'BadJwt'
+	| 'BadJwtType'
+	| 'BadJwtIss'
+	| 'BadJwtSub'
+	| 'BadJwtCnf'
+	| 'BadJwtSignature'
+	| 'JwtExpired'
+	| 'BadSpaceSignature'
+	| 'BadSpaceAudience'
+	| 'InvalidCredential';
+
+/** error raised when verifying an incoming space credential request fails */
+export class SpaceCredentialError extends SpaceError {
+	override name = 'SpaceCredentialError';
+	readonly code: SpaceCredentialErrorCode;
+
+	/**
+	 * creates a new space credential error.
+	 *
+	 * @param message human-readable error description
+	 * @param code machine-readable credential error code
+	 * @param options optional error options such as `cause`
+	 */
+	constructor(message: string, code: SpaceCredentialErrorCode, options?: ErrorOptions) {
+		super(message, options);
+		this.code = code;
+	}
+}

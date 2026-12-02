@@ -1,4 +1,4 @@
-import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable, parseDidKey } from '@atcute/crypto';
 import type { Did, SpaceRef } from '@atcute/lexicons/syntax';
 import { fromBase64Url, toBase64Url } from '@atcute/multibase';
 import { decodeUtf8From, encodeUtf8 } from '@atcute/uint8array';
@@ -184,5 +184,24 @@ describe('space JWT tokens', () => {
 
 		// malformed JWT
 		expect(() => parseSpaceToken('credential', 'not-a-jwt')).toThrow(SpaceTokenError);
+	});
+
+	it('accepts parsed FoundPublicKey values from getSigningKey', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const holderKey = await P256PrivateKeyExportable.createKeypair();
+		const authorityFound = parseDidKey(await authorityKey.exportPublicKey('did'));
+
+		const jwt = await createSpaceCredential({
+			iss: AUTHORITY,
+			sub: SPACE,
+			keyId: await holderKey.exportPublicKey('did'),
+			keypair: authorityKey,
+		});
+
+		const verified = await verifySpaceToken('credential', jwt, {
+			getSigningKey: () => authorityFound,
+			sub: SPACE,
+		});
+		expect(verified.payload.iss).toBe(AUTHORITY);
 	});
 });

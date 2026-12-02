@@ -1,9 +1,12 @@
-import { type DidKeyString, type PrivateKey, verifySigWithDidKey } from '@atcute/crypto';
+import type { DidKeyString, PrivateKey } from '@atcute/crypto';
 import { type Did, type SpaceRef, isDid } from '@atcute/lexicons/syntax';
 import { fromBase64Url, toBase16, toBase64Url } from '@atcute/multibase';
 import { decodeUtf8From, encodeUtf8, randomBytes } from '@atcute/uint8array';
 
 import { SpaceTokenError } from './errors.ts';
+import { type SpaceSigningKey, verifyTokenSignatureWithRetry } from './internal/token-sig.ts';
+
+export type { SpaceSigningKey };
 
 /** JWT `typ` header for space delegation tokens */
 export const DELEGATION_TOKEN_TYP = 'atproto-space-delegation+jwt';
@@ -374,32 +377,15 @@ export const parseSpaceToken = <T extends SpaceTokenType>(type: T, jwt: string):
 /** options for verifying a space token */
 export interface VerifySpaceTokenOptions {
 	/**
-	 * resolves the issuer's signing `did:key`; called a second time with `forceRefresh = true` if verification
-	 * fails
+	 * resolves the issuer's signing key (`did:key` string or parsed `@atcute/crypto` `FoundPublicKey`); called
+	 * a second time with `forceRefresh = true` if verification fails
 	 */
-	readonly getSigningKey: (iss: string, forceRefresh: boolean) => string | Promise<string>;
+	readonly getSigningKey: (iss: string, forceRefresh: boolean) => SpaceSigningKey | Promise<SpaceSigningKey>;
 	readonly aud?: string;
 	readonly sub?: string;
 	/** optional maximum token lifetime (`exp - iat`) in seconds, useful for bounding single-use `jti` caches */
 	readonly maxAgeSec?: number;
 }
-
-const matchesTokenSignature = async (
-	didKey: string,
-	header: SpaceTokenHeader,
-	signingInput: Uint8Array<ArrayBuffer>,
-	signature: Uint8Array<ArrayBuffer>,
-): Promise<boolean> => {
-	try {
-		return await verifySigWithDidKey(didKey, signature, signingInput, { jwtAlg: header.alg });
-	} catch (cause) {
-		throw new SpaceTokenError(
-			`could not verify token signature: ${cause instanceof Error ? cause.message : String(cause)}`,
-			'BadJwtSignature',
-			{ cause },
-		);
-	}
-};
 
 /**
  * parses, checks claims/expiration, and cryptographically verifies a space token, retrying once with a
@@ -443,24 +429,12 @@ export const verifySpaceToken = async <T extends SpaceTokenType>(
 		throw new SpaceTokenError(`token subject does not match the requested space`, 'BadJwtSub');
 	}
 
-	const didKey = await options.getSigningKey(payload.iss, false);
-	let firstError: SpaceTokenError | undefined;
-	try {
-		if (await matchesTokenSignature(didKey, header, signingInput, signature)) {
-			return { header, payload };
-		}
-	} catch (err) {
-		if (!(err instanceof SpaceTokenError)) {
-			throw err;
-		}
-		firstError = err;
-	}
-
-	// the signing key may have rotated (including across curves) since the cached one was fetched
-	const freshDidKey = await options.getSigningKey(payload.iss, true);
-	if (freshDidKey !== didKey && (await matchesTokenSignature(freshDidKey, header, signingInput, signature))) {
-		return { header, payload };
-	}
-
-	throw firstError ?? new SpaceTokenError(`invalid token signature`, 'BadJwtSignature');
+	await verifyTokenSignatureWithRetry(
+		payload.iss,
+		header.alg,
+		signingInput,
+		signature,
+		options.getSigningKey,
+	);
+	return { header, payload };
 };

@@ -6,6 +6,7 @@ import { toBase64Pad } from '@atcute/multibase';
 import { encodeUtf8, equals, timingSafeEquals } from '@atcute/uint8array';
 
 import { SpaceMacError, SpaceRepoVerificationError, SpaceSignatureError } from './errors.ts';
+import { type HttpHeadersLike, getHeader } from './internal/headers.ts';
 import {
 	type SfBareItem,
 	type SfDictionary,
@@ -23,8 +24,7 @@ import { SPACE_COMMIT_VERSION, type SpaceRepoCommit } from './repo.ts';
 
 // #region constants & types
 
-/** HTTP header map accepted by verification helpers (Fetch `Headers` or Node-style record) */
-export type HttpHeadersLike = Headers | Record<string, string | string[] | undefined>;
+export type { HttpHeadersLike };
 
 /** RFC 9421 MAC profile tag for space repository commits */
 export const COMMIT_MAC_PROFILE = 'atproto-space-commit';
@@ -96,23 +96,6 @@ export interface VerifyMacOptions {
 
 const isDidKey = (value: string): value is DidKeyString => {
 	return value.startsWith('did:key:') && isDid(value);
-};
-
-const getHeader = (headers: HttpHeadersLike, name: string): string | string[] | null | undefined => {
-	if (headers instanceof Headers) {
-		return headers.get(name);
-	}
-	const lower = name.toLowerCase();
-	const direct = headers[name] ?? headers[lower];
-	if (direct !== undefined) {
-		return direct;
-	}
-	for (const key in headers) {
-		if (key.toLowerCase() === lower) {
-			return headers[key];
-		}
-	}
-	return undefined;
 };
 
 const hmacSha256 = async (

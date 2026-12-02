@@ -206,12 +206,8 @@ host DID with an RFC 9421 `ecdsa-p256-sha256` signature over `authorization` and
 `atproto-space-audience`:
 
 ```ts
-import {
-	createCredentialPopHeaders,
-	formatSpaceCredentialAuth,
-	parseSpaceCredentialAuth,
-	verifyCredentialPopHeaders,
-} from '@atcute/space/mac';
+import { verifySpaceCredential } from '@atcute/space/credential';
+import { createCredentialPopHeaders, formatSpaceCredentialAuth } from '@atcute/space/mac';
 
 // client / syncer side
 const { headers } = await createCredentialPopHeaders({
@@ -220,11 +216,18 @@ const { headers } = await createCredentialPopHeaders({
 	keypair: holderP256Keypair,
 });
 
-// host side
-const rawJwt = parseSpaceCredentialAuth(request.headers.get('authorization'));
-// verify `rawJwt` with `verifySpaceToken('credential', ...)` to get `payload.cnf.kid`, then:
-await verifyCredentialPopHeaders(request.headers, payload.cnf.kid);
+// host side: verify credential JWT, authority binding, audience, and PoP signature in one call
+const verified = await verifySpaceCredential(request.headers, {
+	audience: myServiceDid, // or `null` to check `verified.audience` yourself
+	space: expectedSpace, // optional
+	getSigningKey: (authority, forceRefresh) =>
+		resolveAtprotoKey(authority, { noCache: forceRefresh }),
+});
 ```
+
+for low-level control over individual steps, use `parseSpaceCredentialAuth` and
+`verifyCredentialPopHeaders` from `@atcute/space/mac` alongside `verifySpaceToken` from
+`@atcute/space/token`.
 
 ### space tokens
 
