@@ -12,9 +12,8 @@ import {
 	clientAttestationProviderFromKeypair,
 	createSpaceCredentialProvider,
 	delegationTokenProviderFromClient,
-	onceDelegationTokenProvider,
 } from './credentials.ts';
-import { SpaceDelegationSpentError, SpaceHostResolutionError } from './errors.ts';
+import { SpaceHostResolutionError } from './errors.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
 const SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/general`;
@@ -70,7 +69,7 @@ describe('space credential providers', () => {
 
 		const base = createSpaceCredentialProvider({
 			didResolver,
-			delegationTokenProvider: onceDelegationTokenProvider('delegation.jwt.token'),
+			delegationTokenProvider: async () => 'delegation.jwt.token',
 			clientAttestationProvider: clientAttestationProviderFromKeypair({
 				clientId: 'https://app.example/client-metadata.json',
 				keypair: clientKey,
@@ -96,10 +95,6 @@ describe('space credential providers', () => {
 		});
 		expect(c1.spaceRev).toBe('3kbcq3p7ad42b');
 		expect(parseSpaceToken('credential', c1.token).payload.sub).toBe(SPACE);
-
-		// after invalidation, onceDelegationTokenProvider refuses a second exchange
-		cached.invalidate?.(SPACE);
-		await expect(cached.getCredential(SPACE)).rejects.toThrow(SpaceDelegationSpentError);
 	});
 
 	it('fetches delegation tokens via delegationTokenProviderFromClient', async () => {

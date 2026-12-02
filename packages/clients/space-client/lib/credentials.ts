@@ -18,7 +18,7 @@ import {
 } from '@atcute/lexicons/syntax';
 import { createClientAttestation, parseSpaceToken, spaceHostAud } from '@atcute/space/token';
 
-import { SpaceDelegationSpentError, SpaceHostResolutionError } from './errors.ts';
+import { SpaceHostResolutionError } from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
 
 /** a minted space credential paired with the P-256 key it is bound to */
@@ -246,24 +246,6 @@ export const delegationTokenProviderFromClient = (client: Client): DelegationTok
 			}),
 		);
 		return output.token;
-	};
-};
-
-/**
- * creates a single-use {@link DelegationTokenProvider} from a pre-fetched delegation token. throws
- * {@link SpaceDelegationSpentError} if a second exchange is attempted.
- *
- * @param token pre-fetched delegation token JWT
- * @returns single-use delegation token provider
- */
-export const onceDelegationTokenProvider = (token: string): DelegationTokenProvider => {
-	let spent = false;
-	return async () => {
-		if (spent) {
-			throw new SpaceDelegationSpentError(`delegation token has already been spent`);
-		}
-		spent = true;
-		return token;
 	};
 };
 

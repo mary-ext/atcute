@@ -5,11 +5,6 @@ export class SpaceHostResolutionError extends SpaceError {
 	override name = 'SpaceHostResolutionError';
 }
 
-/** error raised when a single-use delegation token is requested more than once */
-export class SpaceDelegationSpentError extends SpaceError {
-	override name = 'SpaceDelegationSpentError';
-}
-
 /** error raised when a fetched space blob exceeds the configured byte limit */
 export class SpaceBlobTooLargeError extends SpaceError {
 	override name = 'SpaceBlobTooLargeError';
