@@ -13,8 +13,11 @@ import {
 import * as STAR from '@atcute/star';
 import { compare, concat, decodeUtf8From, encodeUtf8, equals } from '@atcute/uint8array';
 
-import { type Result, SpaceRepoVerificationError } from './errors.ts';
+import { SpaceRepoVerificationError } from './errors.ts';
+import { type SpaceArchiveSource, toReadableStream } from './internal/stream.ts';
 import { LtHash, formatRecordPath, parseRecordPath } from './lthash.ts';
+
+export type { SpaceArchiveSource };
 
 /** current space repository commit version */
 export const SPACE_COMMIT_VERSION = 1;
@@ -73,9 +76,16 @@ export interface ExpectedSpaceRepoCommit {
 }
 
 /** streaming verified reader for an `atproto-space-repo` STAR archive */
-export interface StreamedSpaceRepoReader {
+export interface SpaceRepoReader {
 	readonly commit: SpaceRepoCommit;
-	readonly records: AsyncGenerator<VerifiedSpaceRepoEntry, LtHash, void>;
+	readonly records: AsyncIterable<VerifiedSpaceRepoEntry>;
+	/**
+	 * returns the verified `LtHash` after `records` has been completely drained.
+	 *
+	 * @returns verified `LtHash` matching `commit.data`
+	 * @throws {SpaceRepoVerificationError} if called before `records` has finished verifying
+	 */
+	lthash(): LtHash;
 	dispose(): Promise<void>;
 	[Symbol.asyncDispose](): Promise<void>;
 }
@@ -92,150 +102,124 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
  * validates and extracts a `SpaceRepoCommit` from decoded STAR metadata.
  *
  * @param meta decoded STAR metadata object
- * @returns parsed commit or a verification error
+ * @returns parsed commit
+ * @throws {SpaceRepoVerificationError} if `meta` is not valid space repository metadata
  */
-export const parseSpaceRepoCommit = (meta: unknown): Result<SpaceRepoCommit, SpaceRepoVerificationError> => {
+export const parseSpaceRepoCommit = (meta: unknown): SpaceRepoCommit => {
 	if (!isPlainObject(meta)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid repo metadata: expected object`) };
+		throw new SpaceRepoVerificationError(`invalid repo metadata: expected object`);
 	}
 
 	if (meta.$type !== SPACE_REPO_STAR_TYPE) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`invalid repo metadata: unexpected $type`),
-		};
+		throw new SpaceRepoVerificationError(`invalid repo metadata: unexpected $type`);
 	}
 
 	if (meta.ver !== SPACE_COMMIT_VERSION) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`unsupported commit version: ${String(meta.ver)}`),
-		};
+		throw new SpaceRepoVerificationError(`unsupported commit version: ${String(meta.ver)}`);
 	}
 
 	if (typeof meta.space !== 'string' || !isSpaceRef(meta.space)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid repo metadata: invalid space`) };
+		throw new SpaceRepoVerificationError(`invalid repo metadata: invalid space`);
 	}
 
 	if (typeof meta.repo !== 'string' || !isDid(meta.repo)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid repo metadata: invalid repo`) };
+		throw new SpaceRepoVerificationError(`invalid repo metadata: invalid repo`);
 	}
 
 	if (typeof meta.rev !== 'string' || !isTid(meta.rev)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid repo metadata: invalid rev`) };
+		throw new SpaceRepoVerificationError(`invalid repo metadata: invalid rev`);
 	}
 
-	let data: Uint8Array;
-	if (CBOR.isBytes(meta.data)) {
-		data = CBOR.fromBytes(meta.data);
-	} else {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid repo metadata: invalid data`) };
+	if (!CBOR.isBytes(meta.data)) {
+		throw new SpaceRepoVerificationError(`invalid repo metadata: invalid data`);
 	}
 
 	return {
-		ok: true,
-		value: {
-			ver: SPACE_COMMIT_VERSION,
-			space: meta.space,
-			repo: meta.repo,
-			rev: meta.rev,
-			data,
-		},
+		ver: SPACE_COMMIT_VERSION,
+		space: meta.space,
+		repo: meta.repo,
+		rev: meta.rev,
+		data: CBOR.fromBytes(meta.data),
 	};
 };
 
-const checkExpectedCommit = (
-	commit: SpaceRepoCommit,
-	expected?: ExpectedSpaceRepoCommit,
-): SpaceRepoVerificationError | undefined => {
+const assertExpectedCommit = (commit: SpaceRepoCommit, expected?: ExpectedSpaceRepoCommit): void => {
 	if (!expected) {
-		return undefined;
+		return;
 	}
 	if (expected.space !== undefined && commit.space !== expected.space) {
-		return new SpaceRepoVerificationError(`commit is for another space: ${commit.space}`);
+		throw new SpaceRepoVerificationError(`commit is for another space: ${commit.space}`);
 	}
 	if (expected.repo !== undefined && commit.repo !== expected.repo) {
-		return new SpaceRepoVerificationError(`commit is for another repo: ${commit.repo}`);
+		throw new SpaceRepoVerificationError(`commit is for another repo: ${commit.repo}`);
 	}
 	if (expected.rev !== undefined && commit.rev !== expected.rev) {
-		return new SpaceRepoVerificationError(`commit rev mismatch: ${commit.rev}`);
+		throw new SpaceRepoVerificationError(`commit rev mismatch: ${commit.rev}`);
 	}
 	if (expected.data !== undefined && !equals(commit.data, expected.data)) {
-		return new SpaceRepoVerificationError(`commit data mismatch`);
+		throw new SpaceRepoVerificationError(`commit data mismatch`);
 	}
-	return undefined;
 };
 
 const decodeVerifiedEntry = (
 	key: Uint8Array,
 	value: Uint8Array,
 	prevKey: Uint8Array | undefined,
-): Result<VerifiedSpaceRepoEntry, SpaceRepoVerificationError> => {
+): VerifiedSpaceRepoEntry => {
 	let path: string;
 	try {
 		path = decodeUtf8From(key);
 	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`invalid UTF-8 record path`, { cause }),
-		};
+		throw new SpaceRepoVerificationError(`invalid UTF-8 record path`, { cause });
 	}
 
-	const parsedPath = parseRecordPath(path);
-	if (!parsedPath.ok) {
-		return parsedPath;
-	}
+	const { collection, rkey } = parseRecordPath(path);
 
 	if (prevKey !== undefined && compare(key, prevKey) <= 0) {
-		return { ok: false, error: new SpaceRepoVerificationError(`records out of order at ${path}`) };
+		throw new SpaceRepoVerificationError(`records out of order at ${path}`);
 	}
 
 	let decoded: unknown;
 	try {
 		decoded = CBOR.decode(value);
 	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`invalid record cbor at ${path}`, { cause }),
-		};
+		throw new SpaceRepoVerificationError(`invalid record cbor at ${path}`, { cause });
 	}
 
 	if (!isPlainObject(decoded)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid record at ${path}`) };
+		throw new SpaceRepoVerificationError(`invalid record at ${path}`);
 	}
 
 	const cid = CID.createSync(CID.CODEC_DCBOR, value);
 
 	return {
-		ok: true,
-		value: {
-			collection: parsedPath.value.collection,
-			rkey: parsedPath.value.rkey,
-			cid,
-			rawValue: value,
-			value: decoded,
-		},
+		collection,
+		rkey,
+		cid,
+		rawValue: value,
+		value: decoded,
 	};
 };
 
 /**
- * reads and verifies a space repository STAR archive from a byte stream.
+ * reads and verifies a space repository STAR archive from bytes or a byte stream.
  *
- * each record is folded into a running `LtHash` as `records` is drained, and the final digest is checked
- * against `commit.data` at the end of the archive. callers must drain `records` completely before trusting
- * yielded entries, and dispose the reader if stopping early.
+ * each record is folded into a running `LtHash` as `records` is iterated with `for await`, and the final
+ * digest is checked against `commit.data` at the end of the archive. once `records` has finished iterating,
+ * call `reader.lthash()` to retrieve the verified `LtHash` without re-hashing. callers must drain `records`
+ * completely before trusting yielded entries, and dispose the reader if stopping early.
  *
- * @param stream STAR archive byte stream
+ * @param source STAR archive bytes or byte stream
  * @param expected optional expected commit fields to enforce before streaming records
- * @returns streaming reader exposing the parsed commit and verified record generator
+ * @returns streaming reader exposing the parsed commit, verified record iterable, and final `LtHash`
  * @throws {SpaceRepoVerificationError} if the header, commit metadata, entry ordering/encoding, or final
  *   `LtHash` is invalid
  */
-export const readVerifiedSpaceRepoStream = async (
-	stream: ReadableStream<Uint8Array>,
+export const readSpaceRepo = async (
+	source: SpaceArchiveSource,
 	expected?: ExpectedSpaceRepoCommit,
-): Promise<StreamedSpaceRepoReader> => {
-	const starReader = STAR.fromStream(stream, SPACE_REPO_STAR_LIMITS);
+): Promise<SpaceRepoReader> => {
+	const starReader = STAR.fromStream(toReadableStream(source), SPACE_REPO_STAR_LIMITS);
 
 	try {
 		let meta: STAR.StarMeta;
@@ -248,33 +232,29 @@ export const readVerifiedSpaceRepoStream = async (
 			);
 		}
 
-		const parsedCommit = parseSpaceRepoCommit(meta);
-		if (!parsedCommit.ok) {
-			throw parsedCommit.error;
-		}
+		const commit = parseSpaceRepoCommit(meta);
+		assertExpectedCommit(commit, expected);
 
-		const commit = parsedCommit.value;
-		const mismatch = checkExpectedCommit(commit, expected);
-		if (mismatch) {
-			throw mismatch;
-		}
+		let verifiedHash: LtHash | undefined;
 
-		const records = (async function* (): AsyncGenerator<VerifiedSpaceRepoEntry, LtHash, void> {
+		const records = (async function* (): AsyncGenerator<VerifiedSpaceRepoEntry, void, void> {
 			const lthash = new LtHash();
 			let prevKey: Uint8Array | undefined;
 
 			try {
 				for await (const entry of starReader) {
-					const decoded = decodeVerifiedEntry(entry.key, entry.value, prevKey);
-					if (!decoded.ok) {
-						throw decoded.error;
-					}
+					const rec = decodeVerifiedEntry(entry.key, entry.value, prevKey);
 					prevKey = entry.key;
 
-					const rec = decoded.value;
 					lthash.addRecord(rec.collection, rec.rkey, rec.cid);
 					yield rec;
 				}
+
+				if (!equals(lthash.digestSync(), commit.data)) {
+					throw new SpaceRepoVerificationError(`records do not match the commit data`);
+				}
+
+				verifiedHash = lthash;
 			} catch (err) {
 				if (err instanceof SpaceRepoVerificationError) {
 					throw err;
@@ -283,18 +263,20 @@ export const readVerifiedSpaceRepoStream = async (
 					`invalid repo archive: ${err instanceof Error ? err.message : String(err)}`,
 					{ cause: err },
 				);
+			} finally {
+				await starReader.dispose();
 			}
-
-			if (!equals(lthash.digestSync(), commit.data)) {
-				throw new SpaceRepoVerificationError(`records do not match the commit data`);
-			}
-
-			return lthash;
 		})();
 
 		return {
 			commit,
 			records,
+			lthash() {
+				if (verifiedHash === undefined) {
+					throw new SpaceRepoVerificationError(`repo stream has not been completely verified`);
+				}
+				return verifiedHash;
+			},
 			dispose: () => starReader.dispose(),
 			[Symbol.asyncDispose]: () => starReader[Symbol.asyncDispose](),
 		};
@@ -305,136 +287,35 @@ export const readVerifiedSpaceRepoStream = async (
 };
 
 /**
- * synchronously reads and verifies a complete space repository STAR archive from a `Uint8Array`.
- *
- * @param buffer complete STAR archive bytes
- * @param expected optional expected commit fields to enforce
- * @returns verified commit, 2048-byte `LtHash` state, and records, or a verification error
- */
-export const readVerifiedSpaceRepo = (
-	buffer: Uint8Array,
-	expected?: ExpectedSpaceRepoCommit,
-): Result<
-	{ commit: SpaceRepoCommit; state: Uint8Array<ArrayBuffer>; records: VerifiedSpaceRepoEntry[] },
-	SpaceRepoVerificationError
-> => {
-	let starReader: STAR.SyncStarReader;
-	try {
-		starReader = STAR.fromUint8Array(buffer, SPACE_REPO_STAR_LIMITS);
-	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(
-				`invalid repo archive: ${cause instanceof Error ? cause.message : String(cause)}`,
-				{ cause },
-			),
-		};
-	}
-
-	const parsedCommit = parseSpaceRepoCommit(starReader.meta);
-	if (!parsedCommit.ok) {
-		return parsedCommit;
-	}
-
-	const commit = parsedCommit.value;
-	const mismatch = checkExpectedCommit(commit, expected);
-	if (mismatch) {
-		return { ok: false, error: mismatch };
-	}
-
-	const lthash = new LtHash();
-	const records: VerifiedSpaceRepoEntry[] = [];
-	let prevKey: Uint8Array | undefined;
-
-	try {
-		for (const entry of starReader) {
-			const decoded = decodeVerifiedEntry(entry.key, entry.value, prevKey);
-			if (!decoded.ok) {
-				return decoded;
-			}
-			prevKey = entry.key;
-
-			const rec = decoded.value;
-			lthash.addRecord(rec.collection, rec.rkey, rec.cid);
-			records.push(rec);
-		}
-	} catch (cause) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(
-				`invalid repo archive: ${cause instanceof Error ? cause.message : String(cause)}`,
-				{ cause },
-			),
-		};
-	}
-
-	if (!equals(lthash.digestSync(), commit.data)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`records do not match the commit data`) };
-	}
-
-	return {
-		ok: true,
-		value: {
-			commit,
-			state: lthash.state(),
-			records,
-		},
-	};
-};
-
-/**
- * reads and verifies a complete space repository STAR archive from a `Uint8Array` or `ReadableStream`.
+ * reads and verifies a complete space repository STAR archive into memory.
  *
  * @param source STAR archive bytes or byte stream
  * @param expected optional expected commit fields to enforce
- * @returns verified commit, 2048-byte `LtHash` state, and records, or a verification error
+ * @returns verified commit, `LtHash`, and records
+ * @throws {SpaceRepoVerificationError} if the archive or any record fails verification
  */
-export const collectVerifiedSpaceRepo = async (
-	source: Uint8Array | ReadableStream<Uint8Array>,
+export const collectSpaceRepo = async (
+	source: SpaceArchiveSource,
 	expected?: ExpectedSpaceRepoCommit,
-): Promise<
-	Result<
-		{ commit: SpaceRepoCommit; state: Uint8Array<ArrayBuffer>; records: VerifiedSpaceRepoEntry[] },
-		SpaceRepoVerificationError
-	>
-> => {
-	if (source instanceof Uint8Array) {
-		return readVerifiedSpaceRepo(source, expected);
-	}
+): Promise<{
+	commit: SpaceRepoCommit;
+	lthash: LtHash;
+	records: VerifiedSpaceRepoEntry[];
+}> => {
+	const reader = await readSpaceRepo(source, expected);
+	const records: VerifiedSpaceRepoEntry[] = [];
 
 	try {
-		const reader = await readVerifiedSpaceRepoStream(source, expected);
-		const records: VerifiedSpaceRepoEntry[] = [];
-
-		try {
-			while (true) {
-				const next = await reader.records.next();
-				if (next.done) {
-					return {
-						ok: true,
-						value: {
-							commit: reader.commit,
-							state: next.value.state(),
-							records,
-						},
-					};
-				}
-				records.push(next.value);
-			}
-		} finally {
-			await reader.dispose();
-		}
-	} catch (err) {
-		if (err instanceof SpaceRepoVerificationError) {
-			return { ok: false, error: err };
+		for await (const rec of reader.records) {
+			records.push(rec);
 		}
 		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(
-				`invalid repo archive: ${err instanceof Error ? err.message : String(err)}`,
-				{ cause: err },
-			),
+			commit: reader.commit,
+			lthash: reader.lthash(),
+			records,
 		};
+	} finally {
+		await reader.dispose();
 	}
 };
 

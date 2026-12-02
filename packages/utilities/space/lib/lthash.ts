@@ -2,7 +2,7 @@ import * as CID from '@atcute/cid';
 import { type Nsid, type RecordKey, isNsid, isRecordKey } from '@atcute/lexicons/syntax';
 import { encodeUtf8, equals, toSha256, toSha256Sync } from '@atcute/uint8array';
 
-import { type Result, SpaceRepoVerificationError } from './errors.ts';
+import { SpaceRepoVerificationError } from './errors.ts';
 import { blake3Xof } from './internal/blake3.ts';
 
 const LANES = 1024;
@@ -56,29 +56,27 @@ export const formatRecordPath = <TCollection extends Nsid, TRkey extends RecordK
  * parses a `{collection}/{rkey}` record path.
  *
  * @param path record path string to parse
- * @returns parsed collection and rkey, or a verification error
+ * @returns parsed collection and rkey
+ * @throws {SpaceRepoVerificationError} if `path` is not a valid `{collection}/{rkey}` path
  */
-export const parseRecordPath = (path: string): Result<RecordPathParts, SpaceRepoVerificationError> => {
+export const parseRecordPath = (path: string): RecordPathParts => {
 	const slash = path.indexOf('/');
 	if (slash === -1 || path.indexOf('/', slash + 1) !== -1) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid record path: ${path}`) };
+		throw new SpaceRepoVerificationError(`invalid record path: ${path}`);
 	}
 
 	const collection = path.slice(0, slash);
 	const rkey = path.slice(slash + 1);
 
 	if (!isNsid(collection)) {
-		return { ok: false, error: new SpaceRepoVerificationError(`invalid NSID in record path: ${path}`) };
+		throw new SpaceRepoVerificationError(`invalid NSID in record path: ${path}`);
 	}
 
 	if (!isRecordKey(rkey)) {
-		return {
-			ok: false,
-			error: new SpaceRepoVerificationError(`invalid record key in record path: ${path}`),
-		};
+		throw new SpaceRepoVerificationError(`invalid record key in record path: ${path}`);
 	}
 
-	return { ok: true, value: { collection, rkey } };
+	return { collection, rkey };
 };
 
 /**

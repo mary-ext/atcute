@@ -70,9 +70,9 @@ records arrive, and checks the final `LtHash` digest against `commit.data` when 
 > completion before treating yielded entries as verified.
 
 ```ts
-import { readVerifiedSpaceRepoStream } from '@atcute/space/repo';
+import { readSpaceRepo } from '@atcute/space/repo';
 
-await using reader = await readVerifiedSpaceRepoStream(response.body!, {
+await using reader = await readSpaceRepo(response.body!, {
 	space: 'at:space/did:plc:.../com.example.group/general',
 	repo: 'did:plc:...',
 });
@@ -81,30 +81,22 @@ await using reader = await readVerifiedSpaceRepoStream(response.body!, {
 console.log(reader.commit.rev);
 
 const records = [];
-let lthash;
-
-while (true) {
-	const next = await reader.records.next();
-	if (next.done) {
-		// the generator returns the verified LtHash so callers don't have to re-hash records
-		lthash = next.value;
-		break;
-	}
-	records.push(next.value);
+for await (const entry of reader.records) {
+	records.push(entry);
 }
 
-const stateBytes = lthash.state();
+// retrieves the verified LtHash computed during streaming without re-hashing
+const stateBytes = reader.lthash().state();
 ```
 
 for runtimes without `await using`, wrap the reader in
 `try { ... } finally { await reader.dispose(); }`.
 
-if you already have a full `Uint8Array` or want all records collected in one call, use
-`readVerifiedSpaceRepo` (sync) or `collectVerifiedSpaceRepo` (accepts either `Uint8Array` or
-`ReadableStream<Uint8Array>`):
+if you want all records collected in one call, use `collectSpaceRepo` (accepts `Uint8Array`,
+`ReadableStream<Uint8Array>`, `AsyncIterable<Uint8Array>`, or `Iterable<Uint8Array>`):
 
 ```ts
-import { collectVerifiedSpaceRepo, writeSpaceRepoArchive } from '@atcute/space/repo';
+import { collectSpaceRepo, writeSpaceRepoArchive } from '@atcute/space/repo';
 
 const { commit, state, archive } = await writeSpaceRepoArchive({
 	space: 'at:space/did:plc:.../com.example.group/general',
@@ -113,16 +105,14 @@ const { commit, state, archive } = await writeSpaceRepoArchive({
 	records: [{ collection: 'app.bsky.feed.post', rkey: '3kbcq3p7ad42b', value: { text: 'hello' } }],
 });
 
-const result = await collectVerifiedSpaceRepo(archive, {
+const repo = await collectSpaceRepo(archive, {
 	space: commit.space,
 	repo: commit.repo,
 });
 
-if (result.ok) {
-	result.value.commit; // verified SpaceRepoCommit
-	result.value.state; // 2048-byte LtHash state ready to persist
-	result.value.records; // VerifiedSpaceRepoEntry[]
-}
+repo.commit; // verified SpaceRepoCommit
+repo.lthash.state(); // 2048-byte LtHash state ready to persist
+repo.records; // VerifiedSpaceRepoEntry[]
 ```
 
 for streaming out large repositories without buffering the whole archive, use `writeSpaceRepoStream`
@@ -134,9 +124,9 @@ space authorities export host-side state (policy, opaque policy state, and write
 `atproto-space-meta` STAR archive for account migration:
 
 ```ts
-import { readSpaceMetaArchive, writeSpaceMetaArchive } from '@atcute/space/meta';
+import { readSpaceMeta, writeSpaceMeta } from '@atcute/space/meta';
 
-const bytes = await writeSpaceMetaArchive({
+const bytes = await writeSpaceMeta({
 	space: 'at:space/did:plc:.../com.example.group/general',
 	policy: { $type: 'com.atproto.memberspace.defs#policy' },
 	policyState: [
@@ -152,13 +142,9 @@ const bytes = await writeSpaceMetaArchive({
 	],
 });
 
-const parsed = readSpaceMetaArchive(bytes);
-if (parsed.ok) {
-	console.log(parsed.value.writers);
-}
+const parsed = await readSpaceMeta(bytes);
+console.log(parsed.writers);
 ```
-
-streaming variants `readSpaceMetaStream` and `writeSpaceMetaStream` are also exported.
 
 ### response MACs (HPKE + RFC 9421)
 

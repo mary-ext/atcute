@@ -33,9 +33,9 @@ import {
 import {
 	SPACE_COMMIT_VERSION,
 	type SpaceRepoCommit,
-	type StreamedSpaceRepoReader,
+	type SpaceRepoReader,
 	type VerifiedSpaceRepoEntry,
-	readVerifiedSpaceRepoStream,
+	readSpaceRepo,
 } from '@atcute/space/repo';
 import { concat, toSha256 } from '@atcute/uint8array';
 
@@ -476,7 +476,7 @@ export class SpaceReader {
 	 * @param options optional abort signal
 	 * @returns streaming verified repository reader
 	 */
-	async getRepoStream(repo: Did, options?: SpaceReadCallOptions): Promise<StreamedSpaceRepoReader> {
+	async getRepoStream(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoReader> {
 		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (mac) => {
 			const res = await this.#withCredentialRetry(repo, options?.signal, (client, headers) =>
 				client.get('com.atproto.space.getRepo', {
@@ -487,7 +487,7 @@ export class SpaceReader {
 				}),
 			);
 
-			const reader = await readVerifiedSpaceRepoStream(res.data, { space: this.space, repo });
+			const reader = await readSpaceRepo(res.data, { space: this.space, repo });
 			try {
 				const verified = await verifyCommit(reader.commit, {
 					space: this.space,
@@ -527,17 +527,14 @@ export class SpaceReader {
 		const records: VerifiedSpaceRepoEntry[] = [];
 
 		try {
-			while (true) {
-				const next = await reader.records.next();
-				if (next.done) {
-					return {
-						commit: reader.commit,
-						state: next.value.state(),
-						records,
-					};
-				}
-				records.push(next.value);
+			for await (const rec of reader.records) {
+				records.push(rec);
 			}
+			return {
+				commit: reader.commit,
+				state: reader.lthash().state(),
+				records,
+			};
 		} finally {
 			await reader.dispose();
 		}

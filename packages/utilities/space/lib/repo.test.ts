@@ -5,11 +5,11 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { SpaceRepoVerificationError } from './errors.ts';
 import {
 	SPACE_REPO_STAR_TYPE,
-	collectVerifiedSpaceRepo,
-	readVerifiedSpaceRepo,
-	readVerifiedSpaceRepoStream,
+	collectSpaceRepo,
+	readSpaceRepo,
 	serializeSpaceRecord,
 	writeSpaceRepoArchive,
 	writeSpaceRepoStream,
@@ -42,35 +42,35 @@ describe('space repo STAR archives', () => {
 			],
 		});
 
-		const syncRes = readVerifiedSpaceRepo(archive, { space: SPACE, repo: REPO, rev: REV });
-		expect(syncRes.ok).toBe(true);
-		if (!syncRes.ok) {
-			return;
-		}
-		expect(syncRes.value.commit).toEqual(commit);
-		expect(syncRes.value.state).toEqual(state);
-		expect(syncRes.value.records.map((r) => `${r.collection}/${r.rkey}`)).toEqual([
+		const bufRes = await collectSpaceRepo(archive, { space: SPACE, repo: REPO, rev: REV });
+		expect(bufRes.commit).toEqual(commit);
+		expect(bufRes.lthash.state()).toEqual(state);
+		expect(bufRes.records.map((r) => `${r.collection}/${r.rkey}`)).toEqual([
 			'app.bsky.feed.post/a',
 			'app.bsky.feed.post/b',
 		]);
-		expect(syncRes.value.records[0]!.value).toEqual({ text: 'hello' });
+		expect(bufRes.records[0]!.value).toEqual({ text: 'hello' });
 
-		const streamRes = await collectVerifiedSpaceRepo(toStream(archive), {
+		const streamRes = await collectSpaceRepo(toStream(archive), {
 			space: SPACE,
 			repo: REPO,
 			data: commit.data,
 		});
-		expect(streamRes.ok).toBe(true);
-		if (streamRes.ok) {
-			expect(streamRes.value.state).toEqual(state);
-			expect(streamRes.value.records).toHaveLength(2);
-		}
+		expect(streamRes.lthash.state()).toEqual(state);
+		expect(streamRes.records).toHaveLength(2);
+
+		const iterableRes = await collectSpaceRepo([archive.subarray(0, 17), archive.subarray(17)], {
+			space: SPACE,
+			repo: REPO,
+		});
+		expect(iterableRes.lthash.state()).toEqual(state);
+		expect(iterableRes.records).toHaveLength(2);
 	});
 
-	it('streams via writeSpaceRepoStream and rejects out-of-order records', async () => {
+	it('streams via writeSpaceRepoStream, exposes lthash() after for-await, and rejects out-of-order records', async () => {
 		const r1 = serializeSpaceRecord('app.bsky.feed.post', 'a', { text: 'one' });
 		const r2 = serializeSpaceRecord('app.bsky.feed.post', 'b', { text: 'two' });
-		const { commit } = await writeSpaceRepoArchive({
+		const { commit, state } = await writeSpaceRepoArchive({
 			space: SPACE,
 			repo: REPO,
 			rev: REV,
@@ -80,19 +80,16 @@ describe('space repo STAR archives', () => {
 			],
 		});
 
-		const chunks: Uint8Array[] = [];
-		for await (const chunk of writeSpaceRepoStream(commit, [r1, r2])) {
-			chunks.push(chunk);
-		}
-		const full = concat(chunks);
-
-		const reader = await readVerifiedSpaceRepoStream(toStream(full));
+		const reader = await readSpaceRepo(writeSpaceRepoStream(commit, [r1, r2]));
 		expect(reader.commit).toEqual(commit);
+		expect(() => reader.lthash()).toThrow(SpaceRepoVerificationError);
+
 		const seen: string[] = [];
 		for await (const entry of reader.records) {
 			seen.push(CID.toString(entry.cid));
 		}
 		expect(seen).toEqual([CID.toString(r1.cid), CID.toString(r2.cid)]);
+		expect(reader.lthash().state()).toEqual(state);
 
 		// out-of-order writer rejects
 		await expect(async () => {
@@ -110,13 +107,15 @@ describe('space repo STAR archives', () => {
 			records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: { text: 'hello' } }],
 		});
 
-		const wrongSpace = readVerifiedSpaceRepo(archive, {
-			space: 'at:space/did:example:other/app.bsky.group/test',
-		});
-		expect(wrongSpace.ok).toBe(false);
+		await expect(
+			collectSpaceRepo(archive, {
+				space: 'at:space/did:example:other/app.bsky.group/test',
+			}),
+		).rejects.toThrow(SpaceRepoVerificationError);
 
-		const wrongRepo = readVerifiedSpaceRepo(archive, { repo: 'did:example:bob' });
-		expect(wrongRepo.ok).toBe(false);
+		await expect(collectSpaceRepo(archive, { repo: 'did:example:bob' })).rejects.toThrow(
+			SpaceRepoVerificationError,
+		);
 
 		// build archive with wrong data digest
 		const badChunks: Uint8Array[] = [];
@@ -134,11 +133,7 @@ describe('space repo STAR archives', () => {
 			badChunks.push(chunk);
 		}
 
-		const badRes = readVerifiedSpaceRepo(concat(badChunks));
-		expect(badRes.ok).toBe(false);
-		if (!badRes.ok) {
-			expect(badRes.error.message).toMatch(/records do not match/);
-		}
+		await expect(collectSpaceRepo(concat(badChunks))).rejects.toThrow(/records do not match/);
 	});
 
 	it('rejects duplicate records on write', async () => {

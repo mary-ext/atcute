@@ -2,6 +2,7 @@ import { toBase16 } from '@atcute/multibase';
 
 import { describe, expect, it } from 'vitest';
 
+import { SpaceRepoVerificationError } from './errors.ts';
 import { blake3Xof } from './internal/blake3.ts';
 import {
 	EMPTY_SPACE_REPO_HASH,
@@ -139,17 +140,14 @@ describe('record paths', () => {
 	it('formats and parses valid record paths', () => {
 		const path = formatRecordPath('app.bsky.feed.post', '3kbcq3p7ad400');
 		expect(path).toBe('app.bsky.feed.post/3kbcq3p7ad400');
-		expect(parseRecordPath(path)).toEqual({
-			ok: true,
-			value: { collection: 'app.bsky.feed.post', rkey: '3kbcq3p7ad400' },
-		});
+		expect(parseRecordPath(path)).toEqual({ collection: 'app.bsky.feed.post', rkey: '3kbcq3p7ad400' });
 		expect(formatSetHashElement('app.bsky.feed.post', '1', 'bafy123')).toBe('app.bsky.feed.post/1/bafy123');
 	});
 
 	it('rejects malformed record paths', () => {
-		expect(parseRecordPath('no-slash').ok).toBe(false);
-		expect(parseRecordPath('a/b/c').ok).toBe(false);
-		expect(parseRecordPath('not-an-nsid/1').ok).toBe(false);
-		expect(parseRecordPath('app.bsky.feed.post/..').ok).toBe(false);
+		expect(() => parseRecordPath('no-slash')).toThrow(SpaceRepoVerificationError);
+		expect(() => parseRecordPath('a/b/c')).toThrow(SpaceRepoVerificationError);
+		expect(() => parseRecordPath('not-an-nsid/1')).toThrow(SpaceRepoVerificationError);
+		expect(() => parseRecordPath('app.bsky.feed.post/..')).toThrow(SpaceRepoVerificationError);
 	});
 });

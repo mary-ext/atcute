@@ -5,13 +5,8 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-	type SpaceMetaArchive,
-	readSpaceMetaArchive,
-	readSpaceMetaStream,
-	writeSpaceMetaArchive,
-	writeSpaceMetaStream,
-} from './meta.ts';
+import { SpaceMetaArchiveError } from './errors.ts';
+import { type SpaceMetaArchive, readSpaceMeta, writeSpaceMeta } from './meta.ts';
 
 const SPACE: SpaceRef = 'at:space/did:example:forum/com.example.forum/general';
 const POLICY = { $type: 'com.example.policy', readAccess: 'members' };
@@ -50,42 +45,29 @@ describe('space meta STAR archives', () => {
 		writers: [writer('did:example:carol'), writer('did:example:alice')],
 	};
 
-	it('sorts sections and round-trips through sync and stream readers', async () => {
-		const bytes = await writeSpaceMetaArchive(archive);
-		const syncRes = readSpaceMetaArchive(bytes);
-		expect(syncRes.ok).toBe(true);
-		if (syncRes.ok) {
-			expect(syncRes.value).toEqual({
-				...archive,
-				policyState: [member('did:example:alice'), member('did:example:carol')],
-				writers: [writer('did:example:alice'), writer('did:example:carol')],
-			});
-		}
-
-		const streamChunks: Uint8Array[] = [];
-		for await (const chunk of writeSpaceMetaStream(archive)) {
-			streamChunks.push(chunk);
-		}
-		const streamBytes = concat(streamChunks);
-		expect(streamBytes).toEqual(bytes);
+	it('sorts sections and round-trips through Uint8Array and ReadableStream', async () => {
+		const bytes = await writeSpaceMeta(archive);
+		const parsed = await readSpaceMeta(bytes);
+		expect(parsed).toEqual({
+			...archive,
+			policyState: [member('did:example:alice'), member('did:example:carol')],
+			writers: [writer('did:example:alice'), writer('did:example:carol')],
+		});
 
 		const stream = new ReadableStream<Uint8Array>({
 			start(controller) {
-				controller.enqueue(streamBytes);
+				controller.enqueue(bytes);
 				controller.close();
 			},
 		});
-		const streamRes = await readSpaceMetaStream(stream);
-		expect(streamRes.ok).toBe(true);
-		if (streamRes.ok) {
-			expect(streamRes.value.writers).toHaveLength(2);
-		}
+		const streamRes = await readSpaceMeta(stream);
+		expect(streamRes.writers).toHaveLength(2);
 	});
 
 	it('round-trips a space with no policy state or writers', async () => {
 		const empty: SpaceMetaArchive = { space: SPACE, policy: POLICY, policyState: [], writers: [] };
-		const res = readSpaceMetaArchive(await writeSpaceMetaArchive(empty));
-		expect(res).toEqual({ ok: true, value: empty });
+		const res = await readSpaceMeta(await writeSpaceMeta(empty));
+		expect(res).toEqual(empty);
 	});
 
 	it('rejects missing policy, out-of-order sections, duplicate keys, and invalid writers', async () => {
@@ -139,21 +121,17 @@ describe('space meta STAR archives', () => {
 		];
 
 		for (const [, pairs, pattern] of cases) {
-			const res = readSpaceMetaArchive(await rawArchive(pairs));
-			expect(res.ok).toBe(false);
-			if (!res.ok) {
-				expect(res.error.message).toMatch(pattern);
-			}
+			await expect(readSpaceMeta(await rawArchive(pairs))).rejects.toThrow(pattern);
 		}
 	});
 
 	it('rejects invalid metadata $type or ver', async () => {
-		const wrongType = readSpaceMetaArchive(
-			await rawArchive([['policy', POLICY]], { $type: 'atproto-space-repo' }),
-		);
-		expect(wrongType.ok).toBe(false);
+		await expect(
+			readSpaceMeta(await rawArchive([['policy', POLICY]], { $type: 'atproto-space-repo' })),
+		).rejects.toThrow(SpaceMetaArchiveError);
 
-		const wrongVer = readSpaceMetaArchive(await rawArchive([['policy', POLICY]], { ver: 2 }));
-		expect(wrongVer.ok).toBe(false);
+		await expect(readSpaceMeta(await rawArchive([['policy', POLICY]], { ver: 2 }))).rejects.toThrow(
+			SpaceMetaArchiveError,
+		);
 	});
 });
