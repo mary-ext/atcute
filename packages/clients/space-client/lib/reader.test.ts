@@ -76,6 +76,7 @@ interface MockEnv {
 	setOpsMode: (mode: OpsMode) => void;
 	setCustomOps: (ops: Record<string, unknown>[]) => void;
 	setStuckWritersCursor: (stuck: boolean) => void;
+	setCorruptMac: (corrupt: boolean) => void;
 	setAuthorityError: (mode: 'none' | 'deleted' | 'takendown' | 'migrated') => void;
 	setWriterError: (
 		error:
@@ -105,6 +106,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	let opsMode: OpsMode = 'normal';
 	let customOps: Record<string, unknown>[] = [];
 	let stuckWritersCursor = false;
+	let corruptMac = false;
 	let blobFetchCount = 0;
 	let authorityError: 'none' | 'deleted' | 'takendown' | 'migrated' = 'none';
 	let writerError:
@@ -312,6 +314,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				let macHeaders: Record<string, string> = {};
 				if (macReq) {
 					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					if (corruptMac) {
+						secret[0] = (secret[0]! ^ 0xff) & 0xff;
+					}
 					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 				return Response.json(
@@ -536,6 +541,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		},
 		setStuckWritersCursor(stuck) {
 			stuckWritersCursor = stuck;
+		},
+		setCorruptMac(corrupt) {
+			corruptMac = corrupt;
 		},
 		setAuthorityError(mode) {
 			authorityError = mode;
@@ -870,9 +878,9 @@ describe('SpaceReader', () => {
 	});
 
 	it('surfaces SpaceMacError when MAC fails even after DID refresh', async () => {
-		const { reader } = await createMockEnv();
-		expect(SpaceMacError).toBeDefined();
-		expect(reader.space).toBe(SPACE);
+		const env = await createMockEnv();
+		env.setCorruptMac(true);
+		await expect(env.reader.getLatestCommit(WRITER)).rejects.toThrow(SpaceMacError);
 	});
 
 	it('classifies authority-host errors and re-checks deletion or migration on listWriters', async () => {
