@@ -1,3 +1,4 @@
+export * from './checkpoint.ts';
 export * from './errors.ts';
 export * from './kem.ts';
 export * from './lthash.ts';

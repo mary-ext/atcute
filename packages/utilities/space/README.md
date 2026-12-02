@@ -274,3 +274,43 @@ const verified = await verifySpaceToken('delegation', delegation, {
 	},
 });
 ```
+
+### space checkpoints
+
+`@atcute/space/checkpoint` tracks a syncer's position in a space's writer set.
+
+```ts
+import {
+	advanceSpaceCheckpoint,
+	observeSpaceAuthorization,
+	observeSpaceUpdate,
+	planSpaceCatchUp,
+} from '@atcute/space/checkpoint';
+
+// check a sequenced repoWrite / repoRemoved notification
+const obs = observeSpaceUpdate(checkpoint, { spaceRev, prevSpaceRev });
+switch (obs.type) {
+	case 'stale': {
+		break;
+	}
+	case 'in-sequence': {
+		await applyRepoUpdate();
+		await saveCheckpoint(obs.next);
+		break;
+	}
+	case 'gap': {
+		// obs.catchUp is { type: 'since', cursor } or { type: 'whole' } if older than 72h
+		break;
+	}
+}
+
+// check the spaceRev returned by authorizeSpaceSync
+const auth = observeSpaceAuthorization(checkpoint, authorizedSpaceRev);
+if (auth.type === 'up-to-date') {
+	await saveCheckpoint(auth.next);
+}
+
+// plan a catch-up listing and advance once synced
+const mode = planSpaceCatchUp(checkpoint);
+const next = advanceSpaceCheckpoint(checkpoint, maxSpaceRev);
+```

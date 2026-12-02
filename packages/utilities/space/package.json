@@ -23,6 +23,7 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./dist/index.js",
+		"./checkpoint": "./dist/checkpoint.js",
 		"./lthash": "./dist/lthash.js",
 		"./repo": "./dist/repo.js",
 		"./meta": "./dist/meta.js",
