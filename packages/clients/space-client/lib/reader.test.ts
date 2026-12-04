@@ -26,11 +26,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { SPACE_REMOVAL_RETENTION_MS } from '@atcute/space/checkpoint';
 import { XrpcSpaceCredentialResolver } from './credentials.ts';
 import {
+	FailedSpaceCredentialResolutionError,
 	SpaceBlobCidMismatchError,
 	SpaceBlobTooLargeError,
+	SpaceDelegationError,
 	SpaceDeletedError,
 	SpaceRepoUnavailableError,
 	SpaceSuspendedError,
+	SpaceTokenRejectedError,
 } from './errors.ts';
 import { SpaceReader } from './reader.ts';
 
@@ -1343,5 +1346,124 @@ describe('SpaceReader', () => {
 
 		const listed = await reader.writers();
 		expect(listed.writers.map((w) => w.repo)).toEqual([WRITER]);
+	});
+});
+
+describe('SpaceReader.status', () => {
+	it('bypasses cache and maps authority responses into SpaceStatus arms while throwing caller/network errors', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let authorizeCalls = 0;
+		let mode:
+			| { kind: 'ok'; spaceRev?: Tid }
+			| { kind: 'xrpc'; error: string; status: number }
+			| { kind: 'network' } = { kind: 'ok', spaceRev: REV_1 };
+
+		let delegationShouldFail = false;
+
+		const didResolver: DidDocumentResolver = {
+			resolve: async (did) => ({
+				id: did,
+				service: [
+					{
+						id: '#atproto_pds',
+						type: 'AtprotoPersonalDataServer',
+						serviceEndpoint: 'https://authority.example',
+					},
+				],
+			}),
+		};
+
+		const mockFetch: typeof globalThis.fetch = async (input, init) => {
+			const req = new Request(input, init);
+			const url = new URL(req.url);
+			if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
+				authorizeCalls++;
+				if (mode.kind === 'network') {
+					throw new Error('connection reset');
+				}
+				if (mode.kind === 'xrpc') {
+					return Response.json({ error: mode.error }, { status: mode.status });
+				}
+				const body: { credentialKey: DidKeyString } = await req.json();
+				const credential = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential, spaceRev: mode.spaceRev });
+			}
+			return new Response('not found', { status: 404 });
+		};
+
+		const credentialResolver = new XrpcSpaceCredentialResolver({
+			didResolver,
+			fetch: mockFetch,
+			delegationTokenProvider: async () => {
+				if (delegationShouldFail) {
+					throw new Error('session expired');
+				}
+				return 'del-tok';
+			},
+		});
+		const reader = new SpaceReader({ space: SPACE, credentialResolver, didResolver, fetch: mockFetch });
+
+		// prime cache
+		const first = await reader.authorize();
+		expect(first.spaceRev).toBe(REV_1);
+		expect(authorizeCalls).toBe(1);
+
+		// status() bypasses cached credential and observes updated spaceRev
+		mode = { kind: 'ok', spaceRev: REV_2 };
+		const live = await reader.status();
+		expect(live.type).toBe('available');
+		if (live.type === 'available') {
+			expect(live.credential.spaceRev).toBe(REV_2);
+		}
+		expect(authorizeCalls).toBe(2);
+
+		// SpaceDeleted -> deleted (and evicts cached credential)
+		mode = { kind: 'xrpc', error: 'SpaceDeleted', status: 410 };
+		expect(await reader.status()).toEqual({ type: 'deleted' });
+
+		// SpaceAccessDeniedError reasons -> denied
+		for (const [wire, reason] of [
+			['SpaceNotFound', 'not_found'],
+			['AccountNotAuthorized', 'account_not_authorized'],
+			['AppNotAuthorized', 'app_not_authorized'],
+			['NotAuthorized', 'not_authorized'],
+		] as const) {
+			mode = { kind: 'xrpc', error: wire, status: wire === 'SpaceNotFound' ? 404 : 403 };
+			expect(await reader.status()).toEqual({ type: 'denied', reason });
+		}
+
+		// SpaceSuspendedError reasons -> suspended
+		for (const [wire, reason] of [
+			['RepoTakendown', 'takendown'],
+			['RepoDeactivated', 'deactivated'],
+			['RepoSuspended', 'suspended'],
+		] as const) {
+			mode = { kind: 'xrpc', error: wire, status: 400 };
+			expect(await reader.status()).toEqual({ type: 'suspended', reason });
+		}
+
+		// token rejection still throws
+		mode = { kind: 'xrpc', error: 'InvalidDelegationToken', status: 400 };
+		await expect(reader.status()).rejects.toThrow(SpaceTokenRejectedError);
+
+		// network failure still throws
+		mode = { kind: 'network' };
+		await expect(reader.status()).rejects.toThrow(FailedSpaceCredentialResolutionError);
+
+		// delegation provider failure still throws
+		mode = { kind: 'ok', spaceRev: REV_2 };
+		delegationShouldFail = true;
+		await expect(reader.status()).rejects.toThrow(SpaceDelegationError);
+		delegationShouldFail = false;
+
+		// pre-aborted signal throws signal.reason
+		const ac = new AbortController();
+		ac.abort(new Error('probe aborted'));
+		await expect(reader.status({ signal: ac.signal })).rejects.toThrow('probe aborted');
 	});
 });

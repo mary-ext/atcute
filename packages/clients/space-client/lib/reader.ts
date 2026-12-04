@@ -46,12 +46,14 @@ import {
 } from './credentials.ts';
 import {
 	SpaceAccessDeniedError,
+	type SpaceAccessDeniedReason,
 	SpaceBlobCidMismatchError,
 	SpaceBlobTooLargeError,
 	SpaceDeletedError,
 	SpaceHostResolutionError,
 	SpaceRepoUnavailableError,
 	SpaceSuspendedError,
+	type SpaceSuspendedReason,
 } from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
 
@@ -73,6 +75,24 @@ export interface SpaceReaderOptions {
 export interface SpaceReadCallOptions {
 	readonly signal?: AbortSignal;
 }
+
+/** result of {@link SpaceReader.status} */
+export type SpaceStatus =
+	| {
+			readonly type: 'available';
+			readonly credential: SpaceCredential;
+	  }
+	| {
+			readonly type: 'deleted';
+	  }
+	| {
+			readonly type: 'denied';
+			readonly reason: SpaceAccessDeniedReason;
+	  }
+	| {
+			readonly type: 'suspended';
+			readonly reason: SpaceSuspendedReason;
+	  };
 
 /** active writer entry returned by `listWriters` / `writers` */
 export interface SpaceWriterEntry {
@@ -341,6 +361,33 @@ export class SpaceReader {
 	 */
 	authorize(options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential> {
 		return this.#credentialResolver.resolve(this.space, options);
+	}
+
+	/**
+	 * probes the space's status with the authority, bypassing any cached credential.
+	 *
+	 * @param options additional options
+	 * @returns space status reported by the authority
+	 */
+	async status(options?: SpaceReadCallOptions): Promise<SpaceStatus> {
+		try {
+			const credential = await this.#credentialResolver.resolve(this.space, {
+				signal: options?.signal,
+				noCache: true,
+			});
+			return { type: 'available', credential };
+		} catch (err) {
+			if (err instanceof SpaceDeletedError) {
+				return { type: 'deleted' };
+			}
+			if (err instanceof SpaceAccessDeniedError) {
+				return { type: 'denied', reason: err.reason };
+			}
+			if (err instanceof SpaceSuspendedError) {
+				return { type: 'suspended', reason: err.reason };
+			}
+			throw err;
+		}
 	}
 
 	/**

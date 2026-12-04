@@ -156,8 +156,9 @@ if you register a `notifyRegistrationProvider` on your credential resolver, use
 `notifySpaceUpdate` payloads and compare the body `token` in constant time.
 
 notify registrations lapse with their credential (typically 10 minutes), so renew them periodically
-by calling `credentialResolver.resolve(space)` on a timer — or re-authorize and check
-`cred.spaceRev` with `observeSpaceAuthorization()` if a `registration_expired` update arrives:
+by calling `credentialResolver.resolve(space)` on a timer — or call `reader.status()` to probe
+space status and check `status.credential.spaceRev` with `observeSpaceAuthorization()` if a
+`registration_expired` or `space_deleted` update arrives:
 
 ```ts
 import { observeSpaceAuthorization, observeSpaceUpdate } from '@atcute/space/checkpoint';
@@ -211,18 +212,24 @@ app.post('/xrpc/com.atproto.space.notifySpaceUpdate', async (c) => {
 			break;
 		}
 		case 'registration_expired': {
-			const cred = await reader.authorize({ noCache: true });
-			const check = observeSpaceAuthorization(checkpoint, cred.spaceRev);
-
-			if (check.type === 'behind') {
-				await catchUpSpace(event.space, checkpoint);
-			} else if (check.type === 'up_to_date') {
-				await db.saveSpaceCheckpoint(event.space, check.next);
+			const status = await reader.status();
+			if (status.type === 'deleted') {
+				await db.deleteSpace(event.space);
+			} else if (status.type === 'available') {
+				const check = observeSpaceAuthorization(checkpoint, status.credential.spaceRev);
+				if (check.type === 'behind') {
+					await catchUpSpace(event.space, checkpoint);
+				} else if (check.type === 'up_to_date') {
+					await db.saveSpaceCheckpoint(event.space, check.next);
+				}
 			}
 			break;
 		}
 		case 'space_deleted': {
-			await confirmAndDeleteSpace(event.space);
+			const status = await reader.status();
+			if (status.type === 'deleted') {
+				await db.deleteSpace(event.space);
+			}
 			break;
 		}
 	}
