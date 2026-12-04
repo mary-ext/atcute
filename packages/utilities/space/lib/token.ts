@@ -27,21 +27,21 @@ const SPACE_TOKEN_SPECS = {
 	delegation: {
 		typ: DELEGATION_TOKEN_TYP,
 		kid: '#atproto',
-		expiresInSec: 60,
+		expiresIn: 60,
 		requireAud: true,
 		requireCnf: false,
 	},
 	credential: {
 		typ: SPACE_CREDENTIAL_TYP,
 		kid: '#atproto',
-		expiresInSec: 600,
+		expiresIn: 600,
 		requireAud: false,
 		requireCnf: true,
 	},
-	clientAttestation: {
+	client_attestation: {
 		typ: CLIENT_ATTESTATION_TYP,
 		kid: undefined,
-		expiresInSec: 60,
+		expiresIn: 60,
 		requireAud: true,
 		requireCnf: false,
 	},
@@ -128,11 +128,11 @@ const decodeJsonPart = (b64: string, part: string): Record<string, unknown> => {
 	return parsed;
 };
 
-const newTokenMeta = (expiresInSec: number): { iat: number; exp: number; jti: string } => {
+const newTokenMeta = (expiresIn: number): { iat: number; exp: number; jti: string } => {
 	const iat = Math.floor(Date.now() / 1000);
 	return {
 		iat,
-		exp: iat + expiresInSec,
+		exp: iat + expiresIn,
 		jti: toBase16(randomBytes(16)),
 	};
 };
@@ -160,7 +160,7 @@ export const createDelegationToken = (options: {
 	 *
 	 * @default 60
 	 */
-	expiresInSec?: number;
+	expiresIn?: number;
 }): Promise<string> => {
 	const spec = SPACE_TOKEN_SPECS.delegation;
 	const token: UnsignedSpaceToken<'delegation'> = {
@@ -169,7 +169,7 @@ export const createDelegationToken = (options: {
 			iss: options.iss,
 			sub: options.sub,
 			aud: options.aud,
-			...newTokenMeta(options.expiresInSec ?? spec.expiresInSec),
+			...newTokenMeta(options.expiresIn ?? spec.expiresIn),
 		},
 	};
 	return signSpaceToken(token, options.keypair);
@@ -181,7 +181,7 @@ export const createDelegationToken = (options: {
  * @param options space authority DID, space ref, holder P-256 `keyId`, authority signing keypair, and
  *   optional lifetime
  * @returns compact JWS string
- * @throws {SpaceTokenError} if `expiresInSec` is not in `(0, 3600]`
+ * @throws {SpaceTokenError} if `expiresIn` is not in `(0, 3600]`
  */
 export const createSpaceCredential = (options: {
 	iss: Did;
@@ -193,11 +193,11 @@ export const createSpaceCredential = (options: {
 	 *
 	 * @default 600
 	 */
-	expiresInSec?: number;
+	expiresIn?: number;
 }): Promise<string> => {
 	const spec = SPACE_TOKEN_SPECS.credential;
-	const expiresInSec = options.expiresInSec ?? spec.expiresInSec;
-	if (!Number.isFinite(expiresInSec) || expiresInSec <= 0 || expiresInSec > SPACE_CREDENTIAL_MAX_AGE_SEC) {
+	const expiresIn = options.expiresIn ?? spec.expiresIn;
+	if (!Number.isFinite(expiresIn) || expiresIn <= 0 || expiresIn > SPACE_CREDENTIAL_MAX_AGE_SEC) {
 		throw new SpaceTokenError(`invalid space credential lifetime`, 'BadJwt');
 	}
 
@@ -207,7 +207,7 @@ export const createSpaceCredential = (options: {
 			iss: options.iss,
 			sub: options.sub,
 			cnf: { kid: options.keyId },
-			...newTokenMeta(expiresInSec),
+			...newTokenMeta(expiresIn),
 		},
 	};
 	return signSpaceToken(token, options.keypair);
@@ -223,7 +223,7 @@ export interface ClientAttestationOptions {
 	 *
 	 * @default 60
 	 */
-	readonly expiresInSec?: number;
+	readonly expiresIn?: number;
 }
 
 /**
@@ -235,8 +235,8 @@ export interface ClientAttestationOptions {
  */
 export const buildClientAttestation = (
 	options: ClientAttestationOptions,
-): UnsignedSpaceToken<'clientAttestation'> => {
-	const spec = SPACE_TOKEN_SPECS.clientAttestation;
+): UnsignedSpaceToken<'client_attestation'> => {
+	const spec = SPACE_TOKEN_SPECS.client_attestation;
 	const header: Omit<SpaceTokenHeader, 'alg'> =
 		options.kid !== undefined ? { typ: spec.typ, kid: options.kid } : { typ: spec.typ };
 
@@ -246,7 +246,7 @@ export const buildClientAttestation = (
 			iss: options.clientId,
 			sub: options.clientId,
 			aud: options.aud,
-			...newTokenMeta(options.expiresInSec ?? spec.expiresInSec),
+			...newTokenMeta(options.expiresIn ?? spec.expiresIn),
 		},
 	};
 };
@@ -338,7 +338,7 @@ export const parseSpaceToken = <T extends SpaceTokenType>(type: T, jwt: string):
 		throw new SpaceTokenError(`invalid space credential lifetime`, 'BadJwt');
 	}
 
-	if (type === 'clientAttestation' && rawPayload.iss !== rawPayload.sub) {
+	if (type === 'client_attestation' && rawPayload.iss !== rawPayload.sub) {
 		throw new SpaceTokenError(`client attestation "iss" and "sub" must both be the client_id`, 'BadJwtIss');
 	}
 
@@ -384,7 +384,7 @@ export interface VerifySpaceTokenOptions {
 	readonly aud?: string;
 	readonly sub?: string;
 	/** optional maximum token lifetime (`exp - iat`) in seconds, useful for bounding single-use `jti` caches */
-	readonly maxAgeSec?: number;
+	readonly maxAge?: number;
 }
 
 /**
@@ -415,8 +415,8 @@ export const verifySpaceToken = async <T extends SpaceTokenType>(
 	}
 
 	if (
-		options.maxAgeSec !== undefined &&
-		(!Number.isFinite(payload.iat) || payload.exp - payload.iat > options.maxAgeSec)
+		options.maxAge !== undefined &&
+		(!Number.isFinite(payload.iat) || payload.exp - payload.iat > options.maxAge)
 	) {
 		throw new SpaceTokenError(`token lifetime exceeds maximum`, 'BadJwt');
 	}

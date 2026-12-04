@@ -89,7 +89,7 @@ describe('space JWT tokens', () => {
 			kid: 'key-1',
 			keypair: clientKey,
 		});
-		const attest = await verifySpaceToken('clientAttestation', attestJwt, {
+		const attest = await verifySpaceToken('client_attestation', attestJwt, {
 			getSigningKey: () => clientDid,
 			aud: SPACE_HOST,
 		});
@@ -139,7 +139,7 @@ describe('space JWT tokens', () => {
 				sub: SPACE,
 				keyId: holderDid,
 				keypair: authorityKey,
-				expiresInSec: 3601,
+				expiresIn: 3601,
 			}),
 		).toThrow(/invalid space credential lifetime/);
 
@@ -165,20 +165,20 @@ describe('space JWT tokens', () => {
 			}),
 		).rejects.toMatchObject({ code: 'JwtExpired' });
 
-		// enforces optional maxAgeSec cap
+		// enforces optional maxAge cap
 		const longDelegation = await createDelegationToken({
 			iss: USER,
 			sub: SPACE,
 			aud: SPACE_HOST,
 			keypair: authorityKey,
-			expiresInSec: 600,
+			expiresIn: 600,
 		});
 		await expect(
 			verifySpaceToken('delegation', longDelegation, {
 				getSigningKey: () => authorityDid,
 				aud: SPACE_HOST,
 				sub: SPACE,
-				maxAgeSec: 300,
+				maxAge: 300,
 			}),
 		).rejects.toMatchObject({ code: 'BadJwt' });
 

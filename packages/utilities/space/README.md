@@ -234,7 +234,7 @@ for low-level control over individual steps, use `parseSpaceCredentialAuth` and
 `@atcute/space/token` handles the three compact JWS token types used in the sync handshake:
 
 - `delegation` (`atproto-space-delegation+jwt`) — user PDS → space host
-- `clientAttestation` (`atproto-client-attestation+jwt`) — OAuth client → space host
+- `client_attestation` (`atproto-client-attestation+jwt`) — OAuth client → space host
 - `credential` (`atproto-space-credential+jwt`) — space authority → syncer / repo hosts
 
 ```ts
@@ -271,7 +271,7 @@ const unsigned = buildClientAttestation({
 const verified = await verifySpaceToken('delegation', delegation, {
 	aud: spaceHostAud(spaceDid),
 	sub: spaceRef,
-	maxAgeSec: 300, // optional cap for bounding single-use jti replay caches
+	maxAge: 300, // optional cap (in seconds) for bounding single-use jti replay caches
 	async getSigningKey(iss, forceRefresh) {
 		return resolveAtprotoDidKey(iss, { noCache: forceRefresh });
 	},
@@ -296,7 +296,7 @@ switch (obs.type) {
 	case 'stale': {
 		break;
 	}
-	case 'in-sequence': {
+	case 'in_sequence': {
 		await applyRepoUpdate();
 		await saveCheckpoint(obs.next);
 		break;
@@ -309,7 +309,7 @@ switch (obs.type) {
 
 // check the spaceRev returned by authorizeSpaceSync
 const auth = observeSpaceAuthorization(checkpoint, authorizedSpaceRev);
-if (auth.type === 'up-to-date') {
+if (auth.type === 'up_to_date') {
 	await saveCheckpoint(auth.next);
 }
 

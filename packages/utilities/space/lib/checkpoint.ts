@@ -36,7 +36,7 @@ export interface SpaceSequencedUpdate {
 export type SpaceUpdateObservation =
 	| {
 			/** update directly follows the checkpoint; apply it, then persist `next` */
-			readonly type: 'in-sequence';
+			readonly type: 'in_sequence';
 			/** next checkpoint to persist after durably applying the update */
 			readonly next: SpaceCheckpoint;
 	  }
@@ -58,7 +58,7 @@ export type SpaceAuthorizationObservation =
 			 * checkpoint matches the authority's revision (or the space has no updates yet); persist `next` to
 			 * refresh `seenAt`
 			 */
-			readonly type: 'up-to-date';
+			readonly type: 'up_to_date';
 			/** checkpoint with refreshed `seenAt` */
 			readonly next: SpaceCheckpoint;
 	  }
@@ -84,7 +84,7 @@ export interface SpaceCheckpointTimeOptions {
 	 * maximum checkpoint age in milliseconds before falling back to a full listing (defaults to
 	 * {@link SPACE_REMOVAL_RETENTION_MS})
 	 */
-	readonly maxAgeMs?: number;
+	readonly retentionWindow?: number;
 }
 
 /**
@@ -101,9 +101,9 @@ export const planSpaceCatchUp = (
 	options?: SpaceCheckpointTimeOptions,
 ): SpaceCatchUpMode => {
 	const now = options?.now ?? Date.now();
-	const maxAgeMs = options?.maxAgeMs ?? SPACE_REMOVAL_RETENTION_MS;
+	const retentionWindow = options?.retentionWindow ?? SPACE_REMOVAL_RETENTION_MS;
 
-	if (checkpoint?.spaceRev !== undefined && now - checkpoint.seenAt <= maxAgeMs) {
+	if (checkpoint?.spaceRev !== undefined && now - checkpoint.seenAt <= retentionWindow) {
 		return { type: 'since', cursor: checkpoint.spaceRev };
 	}
 
@@ -116,7 +116,7 @@ export const planSpaceCatchUp = (
  * do not pass control events such as `registrationExpired` or `spaceDeleted`; handle those by reauthorizing
  * with the space authority and passing the returned `spaceRev` to {@link observeSpaceAuthorization}.
  *
- * when `'in-sequence'` is returned, persist `next` only after durably applying the update so a failed pull or
+ * when `'in_sequence'` is returned, persist `next` only after durably applying the update so a failed pull or
  * crash does not skip it.
  *
  * @param checkpoint persisted space checkpoint, or `undefined` before initial sync
@@ -136,7 +136,7 @@ export const observeSpaceUpdate = (
 
 	if (update.prevSpaceRev === held) {
 		return {
-			type: 'in-sequence',
+			type: 'in_sequence',
 			next: {
 				spaceRev: update.spaceRev,
 				seenAt: options?.now ?? Date.now(),
@@ -172,7 +172,7 @@ export const observeSpaceAuthorization = (
 		}
 
 		return {
-			type: 'up-to-date',
+			type: 'up_to_date',
 			next: { seenAt: now },
 		};
 	}
@@ -184,7 +184,7 @@ export const observeSpaceAuthorization = (
 
 		if (spaceRev === held) {
 			return {
-				type: 'up-to-date',
+				type: 'up_to_date',
 				next: { spaceRev: held, seenAt: now },
 			};
 		}

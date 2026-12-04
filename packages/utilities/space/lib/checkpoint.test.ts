@@ -32,8 +32,10 @@ describe('planSpaceCatchUp', () => {
 		expect(planSpaceCatchUp(checkpoint, { now: boundary + 1 })).toEqual({ type: 'whole' });
 		// clock running behind checkpoint is not older than retention
 		expect(planSpaceCatchUp(checkpoint, { now: NOW - 60_000 })).toEqual({ type: 'since', cursor: REV_A });
-		// custom maxAgeMs override
-		expect(planSpaceCatchUp(checkpoint, { now: NOW + 10_000, maxAgeMs: 5_000 })).toEqual({ type: 'whole' });
+		// custom retentionWindow override
+		expect(planSpaceCatchUp(checkpoint, { now: NOW + 10_000, retentionWindow: 5_000 })).toEqual({
+			type: 'whole',
+		});
 		// NaN seenAt falls back safely to whole
 		expect(planSpaceCatchUp({ spaceRev: REV_A, seenAt: Number.NaN }, { now: NOW })).toEqual({
 			type: 'whole',
@@ -46,7 +48,7 @@ describe('observeSpaceUpdate', () => {
 		const initial: SpaceCheckpoint = { spaceRev: REV_A, seenAt: NOW };
 		const obs1 = observeSpaceUpdate(initial, { spaceRev: REV_B, prevSpaceRev: REV_A }, { now: NOW + 5_000 });
 		expect(obs1).toEqual({
-			type: 'in-sequence',
+			type: 'in_sequence',
 			next: { spaceRev: REV_B, seenAt: NOW + 5_000 },
 		});
 		expect(initial).toEqual({ spaceRev: REV_A, seenAt: NOW });
@@ -54,14 +56,14 @@ describe('observeSpaceUpdate', () => {
 		// space's first update has no prevSpaceRev
 		const first = observeSpaceUpdate(undefined, { spaceRev: REV_A }, { now: NOW + 1_000 });
 		expect(first).toEqual({
-			type: 'in-sequence',
+			type: 'in_sequence',
 			next: { spaceRev: REV_A, seenAt: NOW + 1_000 },
 		});
 
 		// empty checkpoint (seen an empty space) also accepts first update with no prevSpaceRev
 		const fromEmpty = observeSpaceUpdate({ seenAt: NOW }, { spaceRev: REV_A }, { now: NOW + 1_000 });
 		expect(fromEmpty).toEqual({
-			type: 'in-sequence',
+			type: 'in_sequence',
 			next: { spaceRev: REV_A, seenAt: NOW + 1_000 },
 		});
 	});
@@ -125,11 +127,11 @@ describe('observeSpaceUpdate', () => {
 describe('observeSpaceAuthorization', () => {
 	it('handles empty space without spaceRev', () => {
 		expect(observeSpaceAuthorization(undefined, undefined, { now: NOW })).toEqual({
-			type: 'up-to-date',
+			type: 'up_to_date',
 			next: { seenAt: NOW },
 		});
 		expect(observeSpaceAuthorization({ seenAt: NOW - 1_000 }, undefined, { now: NOW })).toEqual({
-			type: 'up-to-date',
+			type: 'up_to_date',
 			next: { seenAt: NOW },
 		});
 		// if we already hold a revision, an omitted spaceRev is treated as stale rather than regressing
@@ -142,7 +144,7 @@ describe('observeSpaceAuthorization', () => {
 		const checkpoint: SpaceCheckpoint = { spaceRev: REV_B, seenAt: NOW };
 
 		expect(observeSpaceAuthorization(checkpoint, REV_B, { now: NOW + 5_000 })).toEqual({
-			type: 'up-to-date',
+			type: 'up_to_date',
 			next: { spaceRev: REV_B, seenAt: NOW + 5_000 },
 		});
 
@@ -208,15 +210,15 @@ describe('advanceSpaceCheckpoint', () => {
 		expect(planSpaceCatchUp(recent)).toEqual({ type: 'since', cursor: REV_A });
 
 		const updateObs = observeSpaceUpdate(recent, { spaceRev: REV_B, prevSpaceRev: REV_A });
-		expect(updateObs.type).toBe('in-sequence');
-		if (updateObs.type === 'in-sequence') {
+		expect(updateObs.type).toBe('in_sequence');
+		if (updateObs.type === 'in_sequence') {
 			expect(updateObs.next.spaceRev).toBe(REV_B);
 			expect(updateObs.next.seenAt).toBeGreaterThanOrEqual(recent.seenAt);
 		}
 
 		const authObs = observeSpaceAuthorization(recent, REV_A);
-		expect(authObs.type).toBe('up-to-date');
-		if (authObs.type === 'up-to-date') {
+		expect(authObs.type).toBe('up_to_date');
+		if (authObs.type === 'up_to_date') {
 			expect(authObs.next.seenAt).toBeGreaterThanOrEqual(recent.seenAt);
 		}
 
