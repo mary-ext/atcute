@@ -78,8 +78,8 @@ describe('verifySpaceCredential', () => {
 			audience: SERVICE,
 			jti: payload.jti,
 			keyId: holderDidKey,
-			issuedAt: payload.iat,
-			expiresAt: payload.exp,
+			issuedAt: payload.iat * 1000,
+			expiresAt: payload.exp * 1000,
 		});
 
 		const fromFetchHeaders = await verifySpaceCredential(new Headers(headers), {

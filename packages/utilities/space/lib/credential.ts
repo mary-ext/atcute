@@ -48,9 +48,9 @@ export interface VerifiedSpaceCredential {
 	readonly jti: string;
 	/** bound P-256 `did:key` (`cnf.kid`) that signed the request */
 	readonly keyId: DidKeyString;
-	/** issuance timestamp in Unix seconds (`iat`) */
+	/** issuance timestamp in milliseconds since Unix epoch */
 	readonly issuedAt: number;
-	/** expiration timestamp in Unix seconds (`exp`) */
+	/** expiration timestamp in milliseconds since Unix epoch */
 	readonly expiresAt: number;
 }
 
@@ -169,7 +169,7 @@ export const verifySpaceCredential = async (
 		audience: rawAudience,
 		jti: payload.jti,
 		keyId,
-		issuedAt: payload.iat,
-		expiresAt: payload.exp,
+		issuedAt: payload.iat * 1000,
+		expiresAt: payload.exp * 1000,
 	};
 };
