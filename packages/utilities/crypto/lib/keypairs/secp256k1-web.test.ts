@@ -111,6 +111,20 @@ describe('.importRaw()', () => {
 		await expect(Secp256k1PublicKey.importRaw(hybrid)).rejects.toThrow();
 	});
 
+	it('does not alias the caller private key buffer', async () => {
+		const privateKeyBytes = secp256k1.utils.randomSecretKey();
+		const copy = privateKeyBytes.slice();
+
+		const keypair = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes);
+		privateKeyBytes.fill(0);
+
+		const data = Uint8Array.from([1, 2, 3, 4]);
+		const sig = await keypair.sign(data);
+
+		await expect(keypair.verify(sig, data)).resolves.toBe(true);
+		await expect(keypair.exportPrivateKey('raw')).resolves.toEqual(copy);
+	});
+
 	it('imports private keys without specifying public key', async () => {
 		const privateKeyBytes = secp256k1.utils.randomSecretKey();
 

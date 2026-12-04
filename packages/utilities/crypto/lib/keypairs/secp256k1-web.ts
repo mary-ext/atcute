@@ -136,7 +136,7 @@ export class Secp256k1PrivateKey extends Secp256k1PublicKey implements PrivateKe
 	): Promise<Secp256k1PrivateKey> {
 		const derived = deriveAndVerifyPublicKey(privateKeyBytes, publicKeyBytes);
 
-		return new Secp256k1PrivateKey(privateKeyBytes, derived);
+		return new Secp256k1PrivateKey(privateKeyBytes.slice(), derived);
 	}
 
 	async sign(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
@@ -161,7 +161,7 @@ export class Secp256k1PrivateKeyExportable extends Secp256k1PrivateKey implement
 	): Promise<Secp256k1PrivateKeyExportable> {
 		const derived = deriveAndVerifyPublicKey(privateKeyBytes, publicKeyBytes);
 
-		return new Secp256k1PrivateKeyExportable(privateKeyBytes, derived);
+		return new Secp256k1PrivateKeyExportable(privateKeyBytes.slice(), derived);
 	}
 
 	exportPrivateKey(format: 'jwk'): Promise<JsonWebKey>;
