@@ -99,11 +99,13 @@ export interface SpaceCredentialResolver {
 	 */
 	resolve(space: SpaceRef, options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential>;
 	/**
-	 * removes any cached credential entry for `space`.
+	 * removes a cached credential entry for `space`. when `failed` is provided, only evicts if the cached entry
+	 * still matches `failed` and leaves any in-flight refresh running.
 	 *
 	 * @param space space ref to evict
+	 * @param failed optional failed credential for compare-and-evict
 	 */
-	evict?(space: SpaceRef): void;
+	evict?(space: SpaceRef, failed?: SpaceCredential): void;
 }
 
 /** shared exchange configuration for `authorizeSpaceSync` and {@link XrpcSpaceCredentialResolver} */
@@ -484,11 +486,11 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 
 				this.#cached.delete(space);
 			}
+		}
 
-			const pending = this.#inflight.get(space);
-			if (pending !== undefined) {
-				return this.#awaitEntry(pending, signal);
-			}
+		const pending = this.#inflight.get(space);
+		if (pending !== undefined) {
+			return this.#awaitEntry(pending, signal);
 		}
 
 		const controller = new AbortController();
@@ -515,11 +517,11 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 					return cred;
 				},
 				(err) => {
-					if (err instanceof SpaceDeletedError || err instanceof SpaceAccessDeniedError) {
-						this.#cached.delete(space);
-					}
 					if (this.#inflight.get(space) === entry) {
 						this.#inflight.delete(space);
+						if (err instanceof SpaceDeletedError || err instanceof SpaceAccessDeniedError) {
+							this.#cached.delete(space);
+						}
 					}
 
 					throw err;
@@ -532,11 +534,24 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	}
 
 	/**
-	 * removes any cached or in-flight credential entry for `space`.
+	 * removes a cached credential entry for `space`.
+	 *
+	 * when `failed` is provided, only removes the cached entry if it still matches `failed` and leaves any
+	 * in-flight refresh intact. when `failed` is omitted, removes both the cached entry and any in-flight
+	 * refresh for `space`.
 	 *
 	 * @param space space ref to evict
+	 * @param failed optional failed credential for compare-and-evict
 	 */
-	evict(space: SpaceRef): void {
+	evict(space: SpaceRef, failed?: SpaceCredential): void {
+		if (failed !== undefined) {
+			const existing = this.#cached.get(space);
+			if (existing !== undefined && (existing === failed || existing.token === failed.token)) {
+				this.#cached.delete(space);
+			}
+			return;
+		}
+
 		this.#cached.delete(space);
 		this.#inflight.delete(space);
 	}

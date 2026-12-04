@@ -21,7 +21,7 @@ import { writeSpaceRepoArchive } from '@atcute/space/repo';
 import { createSpaceCredential, verifySpaceToken } from '@atcute/space/token';
 import { encodeUtf8 } from '@atcute/uint8array';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SPACE_REMOVAL_RETENTION_MS } from './checkpoint.ts';
 import { XrpcSpaceCredentialResolver } from './credentials.ts';
@@ -87,8 +87,10 @@ interface MockEnv {
 			| 'RepoTakendown'
 			| 'RepoDeactivated'
 			| 'RepoSuspended'
-			| 'SpaceDeleted',
+			| 'SpaceDeleted'
+			| 'InvalidCredential',
 	) => void;
+	getAuthorizeCount: () => number;
 }
 
 const createMockEnv = async (): Promise<MockEnv> => {
@@ -109,6 +111,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 	let stuckWritersCursor = false;
 	let corruptMac = false;
 	let blobFetchCount = 0;
+	let authorizeCount = 0;
 	let authorityError: 'none' | 'deleted' | 'takendown' | 'migrated' = 'none';
 	let writerError:
 		| null
@@ -117,7 +120,8 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		| 'RepoTakendown'
 		| 'RepoDeactivated'
 		| 'RepoSuspended'
-		| 'SpaceDeleted' = null;
+		| 'SpaceDeleted'
+		| 'InvalidCredential' = null;
 
 	const seenAcceptSignatures: string[] = [];
 	const seenPopSignatures: string[] = [];
@@ -188,6 +192,7 @@ const createMockEnv = async (): Promise<MockEnv> => {
 
 		if (url.origin === 'https://authority.example' || url.origin === 'https://authority-new.example') {
 			if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
+				authorizeCount++;
 				if (authorityError === 'deleted') {
 					return Response.json({ error: 'SpaceDeleted', message: 'deleted' }, { status: 400 });
 				}
@@ -519,6 +524,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 		seenListWritersCursors,
 		getBlobFetchCount() {
 			return blobFetchCount;
+		},
+		getAuthorizeCount() {
+			return authorizeCount;
 		},
 		async rotateKem() {
 			kemKey = await P256PrivateKeyExportable.createKeypair();
@@ -988,5 +996,129 @@ describe('SpaceReader', () => {
 		// when the authority actually deleted the space, the re-check confirms SpaceDeletedError
 		env.setAuthorityError('deleted');
 		await expect(env.reader.listRecords(WRITER)).rejects.toThrow(SpaceDeletedError);
+	});
+
+	it('coalesces concurrent CredentialRevoked retries into one refresh and does not retry 400 InvalidCredential', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const authorityDidKey = await authorityKey.exportPublicKey('did');
+
+		let authorizeCalls = 0;
+		let delegationCalls = 0;
+		let revokedToken: string | undefined;
+		let releaseSecondAuth: (() => void) | undefined;
+		let releaseStraggler401: (() => void) | undefined;
+		let writer401Count = 0;
+
+		const mockFetch: typeof fetch = async (input, init) => {
+			const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+			const headers = new Headers(init?.headers);
+
+			if (
+				url.origin === 'https://authority.example' &&
+				url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync'
+			) {
+				authorizeCalls++;
+				const body: { credentialKey: DidKeyString } = await new Request(input, init).json();
+				if (authorizeCalls === 2) {
+					await new Promise<void>((resolve) => {
+						releaseSecondAuth = resolve;
+					});
+				}
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				if (authorizeCalls === 1) {
+					revokedToken = jwt;
+				}
+				return Response.json({ credential: jwt, spaceRev: REV_1 });
+			}
+
+			if (url.origin === 'https://alice.example' && url.pathname === '/xrpc/com.atproto.space.listRecords') {
+				const jwt = parseSpaceCredentialAuth(headers.get('authorization'));
+				if (jwt === revokedToken) {
+					writer401Count++;
+					if (writer401Count === 4) {
+						// straggler fails only after the refresh has already cached the new credential
+						await new Promise<void>((resolve) => {
+							releaseStraggler401 = resolve;
+						});
+					}
+					return Response.json({ error: 'CredentialRevoked', message: 'revoked' }, { status: 401 });
+				}
+				const verified = await verifySpaceToken('credential', jwt!, {
+					getSigningKey: () => authorityDidKey,
+					sub: SPACE,
+				});
+				await verifyCredentialPopHeaders(headers, verified.payload.cnf.kid);
+				return Response.json({ records: [] });
+			}
+
+			return new Response('not found', { status: 404 });
+		};
+
+		const didResolver: DidDocumentResolver = {
+			async resolve(did): Promise<DidDocument> {
+				return {
+					'@context': ['https://www.w3.org/ns/did/v1'],
+					id: did,
+					service: [
+						{
+							id: '#atproto_pds',
+							type: 'AtprotoPersonalDataServer',
+							serviceEndpoint: did === AUTHORITY ? 'https://authority.example' : 'https://alice.example',
+						},
+					],
+				};
+			},
+		};
+
+		const credentialResolver = new XrpcSpaceCredentialResolver({
+			didResolver,
+			delegationTokenProvider: async () => `del-${++delegationCalls}`,
+			fetch: mockFetch,
+		});
+		const reader = new SpaceReader({ space: SPACE, credentialResolver, didResolver, fetch: mockFetch });
+
+		// prime the initial credential that will be revoked
+		await reader.authorize();
+		expect(authorizeCalls).toBe(1);
+		expect(delegationCalls).toBe(1);
+
+		// launch 4 concurrent reads with the soon-revoked credential
+		const reqs = [
+			reader.listRecords(WRITER),
+			reader.listRecords(WRITER),
+			reader.listRecords(WRITER),
+			reader.listRecords(WRITER),
+		];
+
+		// wait until the first 3 have hit 401 and coalesced onto the single refresh, and the 4th is held
+		await vi.waitFor(() => {
+			expect(releaseSecondAuth).toBeDefined();
+			expect(releaseStraggler401).toBeDefined();
+		});
+
+		// finish the refresh first so the new credential is already cached when the 4th fails with 401
+		releaseSecondAuth!();
+		await Promise.all(reqs.slice(0, 3));
+
+		// now release the 4th request's stale 401; it must reuse the already-refreshed credential
+		releaseStraggler401!();
+		await reqs[3];
+
+		expect(authorizeCalls).toBe(2);
+		expect(delegationCalls).toBe(2);
+
+		// 400 InvalidCredential must not retry or re-mint a credential
+		const env = await createMockEnv();
+		await env.reader.authorize();
+		const beforeAuthCount = env.getAuthorizeCount();
+		env.setWriterError('InvalidCredential');
+		const invalidCredErr = await env.reader.listRecords(WRITER).catch((e: unknown) => e);
+		expect(invalidCredErr).toBeInstanceOf(ClientResponseError);
+		expect(env.getAuthorizeCount()).toBe(beforeAuthCount);
 	});
 });

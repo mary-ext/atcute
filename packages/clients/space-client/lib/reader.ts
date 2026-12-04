@@ -225,7 +225,6 @@ type HostRole = 'authority' | 'writer';
 const CREDENTIAL_RETRY_ERRORS = new Set([
 	'CredentialRevoked',
 	'JwtExpired',
-	'InvalidCredential',
 	'BadSpaceSignature',
 	'BadSpaceAudience',
 	'SpaceDeleted',
@@ -1081,7 +1080,7 @@ export class SpaceReader {
 		}
 	}
 
-	#classifyHostError(err: unknown, audience: Did, role: HostRole): unknown {
+	#classifyHostError(err: unknown, audience: Did, role: HostRole, failedCred?: SpaceCredential): unknown {
 		if (!(err instanceof ClientResponseError)) {
 			return err;
 		}
@@ -1089,11 +1088,11 @@ export class SpaceReader {
 		if (role === 'authority') {
 			switch (err.error) {
 				case 'SpaceDeleted': {
-					this.#credentialResolver.evict?.(this.space);
+					this.#credentialResolver.evict?.(this.space, failedCred);
 					return new SpaceDeletedError(this.space, { cause: err });
 				}
 				case 'SpaceNotFound': {
-					this.#credentialResolver.evict?.(this.space);
+					this.#credentialResolver.evict?.(this.space, failedCred);
 					return new SpaceAccessDeniedError(this.space, 'not-found', { cause: err });
 				}
 				case 'RepoTakendown': {
@@ -1133,11 +1132,14 @@ export class SpaceReader {
 		signal: AbortSignal | undefined,
 		run: (client: Client, authHeaders: Record<string, string>) => Promise<R | FailedClientResponse>,
 	): Promise<R> {
-		const execute = async (noCache: boolean): Promise<R> => {
+		let usedCred: SpaceCredential | undefined;
+
+		const execute = async (pdsNoCache: boolean, credNoCache: boolean): Promise<R> => {
 			const [pds, cred] = await Promise.all([
-				this.#resolvePds(audience, signal, noCache),
-				this.#credentialResolver.resolve(this.space, { signal, noCache }),
+				this.#resolvePds(audience, signal, pdsNoCache),
+				this.#credentialResolver.resolve(this.space, { signal, noCache: credNoCache }),
 			]);
+			usedCred = cred;
 
 			const headers = await credentialHeaders(cred, audience);
 			const client = new Client({ handler: simpleFetchHandler({ service: pds, fetch: this.#fetch }) });
@@ -1151,17 +1153,22 @@ export class SpaceReader {
 		};
 
 		try {
-			return await execute(false);
+			return await execute(false, false);
 		} catch (err) {
 			if (!isCredentialRetryError(err, role)) {
-				throw this.#classifyHostError(err, audience, role);
+				throw this.#classifyHostError(err, audience, role, usedCred);
 			}
 
-			this.#credentialResolver.evict?.(this.space);
+			let credNoCache = true;
+			if (this.#credentialResolver.evict !== undefined) {
+				this.#credentialResolver.evict(this.space, usedCred);
+				credNoCache = false;
+			}
+
 			try {
-				return await execute(true);
+				return await execute(role === 'authority', credNoCache);
 			} catch (retryErr) {
-				throw this.#classifyHostError(retryErr, audience, role);
+				throw this.#classifyHostError(retryErr, audience, role, usedCred);
 			}
 		}
 	}

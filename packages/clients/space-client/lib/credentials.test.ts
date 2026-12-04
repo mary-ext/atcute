@@ -161,6 +161,72 @@ describe('space credential resolver', () => {
 		expect(callCount).toBe(2);
 	});
 
+	it('supports compare-and-evict and deduplicates concurrent forced refreshes', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		let callCount = 0;
+		let delegationCount = 0;
+		let releaseRefresh: (() => void) | undefined;
+		let holdNext = false;
+
+		const resolver = new XrpcSpaceCredentialResolver({
+			didResolver: { resolve: async (did) => makeDidDoc(did, 'https://authority.example') },
+			delegationTokenProvider: async () => `del-${++delegationCount}`,
+			fetch: async (input, init) => {
+				callCount++;
+				const body: { credentialKey: `did:key:${string}` } = await new Request(input, init).json();
+				if (holdNext) {
+					holdNext = false;
+					await new Promise<void>((resolve) => {
+						releaseRefresh = resolve;
+					});
+				}
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+					expiresInSec: 600,
+				});
+				return Response.json({ credential: jwt });
+			},
+		});
+
+		const first = await resolver.resolve(SPACE);
+		expect(callCount).toBe(1);
+
+		// concurrent forced refreshes coalesce into a single authorizeSpaceSync exchange
+		holdNext = true;
+		const forcedA = resolver.resolve(SPACE, { noCache: true });
+		const forcedB = resolver.resolve(SPACE, { noCache: true });
+		await vi.waitFor(() => {
+			expect(releaseRefresh).toBeDefined();
+		});
+
+		// compare-and-evict with the older failed credential removes the stale cache entry without
+		// dropping the already-running refresh; subsequent normal callers join that same refresh
+		resolver.evict(SPACE, first);
+		const joined = resolver.resolve(SPACE);
+
+		releaseRefresh!();
+		const [secondA, secondB, secondJoined] = await Promise.all([forcedA, forcedB, joined]);
+		expect(secondA).toBe(secondB);
+		expect(secondA).toBe(secondJoined);
+		expect(secondA).not.toBe(first);
+		expect(callCount).toBe(2);
+		expect(delegationCount).toBe(2);
+
+		// compare-and-evict with the stale first credential does not evict the newer cached credential
+		resolver.evict(SPACE, first);
+		expect(await resolver.resolve(SPACE)).toBe(secondA);
+		expect(callCount).toBe(2);
+
+		// compare-and-evict with the current credential evicts it
+		resolver.evict(SPACE, secondA);
+		const third = await resolver.resolve(SPACE);
+		expect(third).not.toBe(secondA);
+		expect(callCount).toBe(3);
+	});
+
 	it('caps renewal leeway for short-lived credentials and bounds cache size', async () => {
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
 		let calls = 0;
