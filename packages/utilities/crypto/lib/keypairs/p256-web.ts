@@ -162,14 +162,21 @@ export class P256PrivateKey extends P256PublicKey implements PrivateKey {
 	): Promise<P256PrivateKey> {
 		const pkcs8 = concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]);
 
-		const privateKey = await crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, !publicKeyBytes, ['sign']);
-
+		let privateKey: CryptoKey;
 		let publicKey: CryptoKey;
 
 		if (publicKeyBytes) {
-			publicKey = await importPublicKey(publicKeyBytes, true, ['verify']);
+			[privateKey, publicKey] = await Promise.all([
+				crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, false, ['sign']),
+				importPublicKey(publicKeyBytes, true, ['verify']),
+			]);
 		} else {
-			publicKey = await deriveEcPublicKeyFromPrivateKey(privateKey, ['verify']);
+			const [nonExtractable, extractable] = await Promise.all([
+				crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, false, ['sign']),
+				crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, true, ['sign']),
+			]);
+			privateKey = nonExtractable;
+			publicKey = await deriveEcPublicKeyFromPrivateKey(extractable, ['verify']);
 		}
 
 		const keypair = new P256PrivateKey(privateKey, publicKey);

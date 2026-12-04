@@ -68,10 +68,12 @@ describe('.importRaw()', () => {
 		await expect(fromUncompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
 	});
 
-	it('imports private keys without specifying public key', async () => {
+	it('imports non-extractable private keys even without specifying public key', async () => {
 		const privateKeyBytes = p256.utils.randomSecretKey();
+		const keypair = await P256PrivateKey.importRaw(privateKeyBytes);
 
-		await expect(P256PrivateKey.importRaw(privateKeyBytes)).resolves.toBeInstanceOf(P256PrivateKey);
+		expect(keypair).toBeInstanceOf(P256PrivateKey);
+		expect(keypair).toMatchObject({ _privateKey: { extractable: false } });
 	});
 
 	it('imports keypairs', async () => {
