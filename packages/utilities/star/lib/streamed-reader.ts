@@ -126,6 +126,14 @@ export const fromStream = (
 	};
 
 	const readExact = async (n: number): Promise<Uint8Array> => {
+		if (n === 0) {
+			return new Uint8Array(0);
+		}
+
+		if (chunkPos >= chunk.length && !(await refill())) {
+			throw new RangeError('unexpected end of data');
+		}
+
 		if (chunkPos + n <= chunk.length) {
 			const buffer = chunk.subarray(chunkPos, chunkPos + n);
 			chunkPos += n;
