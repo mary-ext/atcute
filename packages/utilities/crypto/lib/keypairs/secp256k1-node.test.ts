@@ -137,6 +137,35 @@ describe('.exportPublicKey()', () => {
 			'03504094e4cf1edaf47c38c14470cf37cafb4a12456e718c89bc3cc3720a9f7e70',
 		);
 	});
+
+	it('exports public keys imported from compressed bytes', async () => {
+		const privateKeyBytes = fromBase64('eSSQio9cugt0MFLdy9af2tl7m1EoMO74R0SAx7v5pRc');
+		const keypair = await Secp256k1PrivateKey.importRaw(privateKeyBytes);
+		const publicKeyBytes = secp256k1.getPublicKey(privateKeyBytes, true);
+
+		const key = await Secp256k1PublicKey.importRaw(publicKeyBytes);
+
+		const raw = await key.exportPublicKey('raw');
+		expect(raw).toEqual(publicKeyBytes);
+		expect(raw.byteOffset).toBe(0);
+		expect(raw.buffer.byteLength).toBe(33);
+
+		await expect(key.exportPublicKey('rawHex')).resolves.toBe(await keypair.exportPublicKey('rawHex'));
+		await expect(key.exportPublicKey('multikey')).resolves.toBe(await keypair.exportPublicKey('multikey'));
+		await expect(key.exportPublicKey('did')).resolves.toBe(await keypair.exportPublicKey('did'));
+		await expect(key.exportPublicKey('jwk')).resolves.toEqual(await keypair.exportPublicKey('jwk'));
+	});
+
+	it('exports public keys from keypairs imported with explicit public key bytes', async () => {
+		const privateKeyBytes = fromBase64('mLFOaqkgWJ2Pm8yOPayLmpAkehgOx9XOEO0Fj/8/ZIU');
+		const publicKeyBytes = fromBase16('03504094e4cf1edaf47c38c14470cf37cafb4a12456e718c89bc3cc3720a9f7e70');
+
+		const keypair = await Secp256k1PrivateKey.importRaw(privateKeyBytes, publicKeyBytes);
+		const exportable = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes, publicKeyBytes);
+
+		await expect(keypair.exportPublicKey('raw')).resolves.toEqual(publicKeyBytes);
+		await expect(exportable.exportPublicKey('raw')).resolves.toEqual(publicKeyBytes);
+	});
 });
 
 describe('.exportPrivateKey()', () => {

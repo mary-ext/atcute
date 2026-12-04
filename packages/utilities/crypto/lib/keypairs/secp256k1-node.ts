@@ -18,6 +18,7 @@ import {
 	checkKeypairRelationship,
 	compressPoint,
 	extractEcPrivateScalar,
+	isCompressedPoint,
 	isSignatureNormalized,
 	normalizeSignature,
 	toMultikey,
@@ -114,10 +115,14 @@ class NodeSecp256k1PublicKey implements PublicKey {
 			return publicKey.export({ format: 'jwk' });
 		}
 
-		const publicKeySpki = publicKey.export({ format: 'der', type: 'spki' });
-		const rawPublicKey = new Uint8Array(publicKeySpki.buffer, SPKI_PREFIX.length);
+		const publicKeySpki = toUint8Array(publicKey.export({ format: 'der', type: 'spki' }));
+		const rawPublicKey = publicKeySpki.subarray(SPKI_PREFIX.length);
 
-		const publicKeyBytes = compressPoint(rawPublicKey);
+		// OpenSSL preserves the key's point conversion form, so keys imported from compressed SPKI
+		// export back as a compressed 33-byte point while derived/generated keys export uncompressed.
+		const publicKeyBytes = isCompressedPoint(rawPublicKey)
+			? rawPublicKey.slice()
+			: compressPoint(rawPublicKey);
 
 		switch (format) {
 			case 'did': {
