@@ -1,9 +1,12 @@
+import { createHmac } from 'node:crypto';
+
 import * as CBOR from '@atcute/cbor';
 import type { Did, SpaceRef, Tid } from '@atcute/lexicons/syntax';
+import { encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
-import { SpaceNotifyVerifier } from './notify.ts';
+import { SpaceNotifyVerifier, createHmacNotifyTokenProvider } from './notify.ts';
 
 const SPACE: SpaceRef = 'at:space/did:example:authority/com.example.forum/general';
 const OTHER_SPACE: SpaceRef = 'at:space/did:example:authority/com.example.forum/other';
@@ -140,5 +143,96 @@ describe('SpaceNotifyVerifier', () => {
 				update: { $type: 'com.atproto.space.notifySpaceUpdate#spaceDeleted' },
 			}),
 		).toMatchObject({ ok: false, reason: 'invalid_token' });
+	});
+});
+
+describe('createHmacNotifyTokenProvider', () => {
+	const SECRET_STRING = 'super-secret-notify-key-with-plenty-of-entropy';
+	const SECRET_BYTES = encodeUtf8(SECRET_STRING);
+
+	it('derives deterministic per-space HMAC-SHA256 base64url tokens', async () => {
+		const expected = createHmac('sha256', SECRET_STRING)
+			.update(`atproto-space-notify:${SPACE}`)
+			.digest('base64url');
+
+		const fromString = createHmacNotifyTokenProvider(SECRET_STRING);
+		const fromBytes = createHmacNotifyTokenProvider(SECRET_BYTES);
+		const otherSecret = createHmacNotifyTokenProvider('different-secret');
+
+		const token = await fromString(SPACE);
+		expect(token).toBe(expected);
+		expect(token).toHaveLength(43);
+		expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		expect(await fromBytes(SPACE)).toBe(token);
+		expect(await fromString(OTHER_SPACE)).not.toBe(token);
+		expect(await otherSecret(SPACE)).not.toBe(token);
+	});
+
+	it('validates secret and space ref inputs', async () => {
+		expect(() => createHmacNotifyTokenProvider('')).toThrow(TypeError);
+		expect(() => createHmacNotifyTokenProvider(new Uint8Array())).toThrow(TypeError);
+
+		const getToken = createHmacNotifyTokenProvider(SECRET_STRING);
+		// @ts-expect-error testing invalid space ref
+		await expect(getToken('not-a-space')).rejects.toThrow(TypeError);
+	});
+
+	it('plugs into SpaceNotifyVerifier and isolates mutated secret buffers', async () => {
+		const mutableSecret = SECRET_BYTES.slice();
+		const getToken = createHmacNotifyTokenProvider(mutableSecret);
+		// mutating caller buffer after creation must not affect derivation
+		mutableSecret.fill(0);
+
+		const hmacVerifier = new SpaceNotifyVerifier({ getToken });
+		const token = await getToken(SPACE);
+		const otherToken = await getToken(OTHER_SPACE);
+
+		expect(
+			await hmacVerifier.confirmRegistration({
+				space: SPACE,
+				token,
+				challenge: 'c1',
+			}),
+		).toEqual({
+			ok: true,
+			value: { space: SPACE, challenge: 'c1' },
+		});
+
+		expect(
+			await hmacVerifier.confirmRegistration({
+				space: SPACE,
+				token: otherToken,
+				challenge: 'c1',
+			}),
+		).toMatchObject({
+			ok: false,
+			reason: 'invalid_token',
+		});
+
+		expect(
+			await hmacVerifier.verifyUpdate({
+				space: SPACE,
+				token,
+				update: { $type: 'com.atproto.space.notifySpaceUpdate#spaceDeleted' },
+			}),
+		).toEqual({
+			ok: true,
+			value: { type: 'space_deleted', space: SPACE },
+		});
+
+		// composes cleanly with a known-spaces filter when callers want unknown_space
+		const filteredVerifier = new SpaceNotifyVerifier({
+			getToken: (space) => (space === SPACE ? getToken(space) : null),
+		});
+		expect(
+			await filteredVerifier.confirmRegistration({
+				space: OTHER_SPACE,
+				token: otherToken,
+				challenge: 'c1',
+			}),
+		).toMatchObject({
+			ok: false,
+			reason: 'unknown_space',
+		});
 	});
 });

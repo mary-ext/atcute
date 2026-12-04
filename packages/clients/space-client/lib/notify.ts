@@ -1,8 +1,70 @@
 import { ComAtprotoSpaceConfirmRegistration, ComAtprotoSpaceNotifySpaceUpdate } from '@atcute/atproto';
 import * as CBOR from '@atcute/cbor';
-import type { Did, SpaceRef, Tid } from '@atcute/lexicons/syntax';
+import { type Did, type SpaceRef, type Tid, isSpaceRef } from '@atcute/lexicons/syntax';
 import * as v from '@atcute/lexicons/validations';
+import { toBase64Url } from '@atcute/multibase';
 import { encodeUtf8, timingSafeEquals } from '@atcute/uint8array';
+
+/** returns the notification token registered for `space`, or `null`/`undefined` if unregistered */
+export type NotifyTokenProvider = (
+	space: SpaceRef,
+) => string | null | undefined | Promise<string | null | undefined>;
+
+// #region stateless notify token provider
+
+const HMAC_SHA256: HmacImportParams = { name: 'HMAC', hash: 'SHA-256' };
+const NOTIFY_TOKEN_PREFIX = 'atproto-space-notify:';
+
+const normalizeSecret = (secret: string | Uint8Array): Uint8Array<ArrayBuffer> => {
+	if (typeof secret === 'string') {
+		if (secret.length === 0) {
+			throw new TypeError(`notify token secret must not be empty`);
+		}
+		return encodeUtf8(secret);
+	}
+
+	if (secret.byteLength === 0) {
+		throw new TypeError(`notify token secret must not be empty`);
+	}
+
+	return secret.slice();
+};
+
+/**
+ * creates a stateless per-space notification token provider backed by HMAC-SHA-256.
+ *
+ * each token is computed as unpadded base64url `HMAC-SHA256(secret, "atproto-space-notify:" + space)` (43
+ * characters).
+ *
+ * use at least 32 bytes of random entropy for `secret`.
+ *
+ * @param secret application secret (non-empty string or byte buffer)
+ * @returns function deriving the notification token for a given space ref
+ * @throws {TypeError} if `secret` is empty (or, when invoked, if `space` is not a valid space ref)
+ */
+export const createHmacNotifyTokenProvider = (
+	secret: string | Uint8Array,
+): ((space: SpaceRef) => Promise<string>) => {
+	const raw = normalizeSecret(secret);
+	let key: Promise<CryptoKey> | undefined;
+
+	return async (space) => {
+		if (!isSpaceRef(space)) {
+			throw new TypeError(`invalid space ref: ${space}`);
+		}
+
+		if (key === undefined) {
+			key = crypto.subtle.importKey('raw', raw, HMAC_SHA256, false, ['sign']);
+		}
+
+		const mac = await crypto.subtle.sign('HMAC', await key, encodeUtf8(`${NOTIFY_TOKEN_PREFIX}${space}`));
+		return toBase64Url(new Uint8Array(mac));
+	};
+};
+
+// #endregion
+
+// #region verifier
 
 /** failure reason returned by {@link SpaceNotifyVerifier} */
 export type SpaceNotifyVerifyFailureReason = 'invalid_input' | 'unknown_space' | 'invalid_token';
@@ -74,7 +136,7 @@ export type SpaceNotifyEvent =
 /** options for constructing a {@link SpaceNotifyVerifier} */
 export interface SpaceNotifyVerifierOptions {
 	/** returns the notification token registered for `space`, or `null`/`undefined` if unregistered */
-	readonly getToken: (space: SpaceRef) => string | null | undefined | Promise<string | null | undefined>;
+	readonly getToken: NotifyTokenProvider;
 }
 
 /**
@@ -82,7 +144,7 @@ export interface SpaceNotifyVerifierOptions {
  * bodies against their lexicon schemas and compares tokens in constant time.
  */
 export class SpaceNotifyVerifier {
-	readonly #getToken: SpaceNotifyVerifierOptions['getToken'];
+	readonly #getToken: NotifyTokenProvider;
 
 	/**
 	 * creates a new `SpaceNotifyVerifier`.
@@ -210,3 +272,5 @@ export class SpaceNotifyVerifier {
 		return { ok: true };
 	}
 }
+
+// #endregion

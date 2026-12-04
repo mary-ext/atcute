@@ -157,15 +157,26 @@ need to stream large blobs without buffering.
 ### update notifications
 
 pass `notifyRegistrationProvider` to `XrpcSpaceCredentialResolver` and validate incoming webhooks
-with `SpaceNotifyVerifier`:
+with `SpaceNotifyVerifier`. for stateless per-space tokens (no token table), share a
+`createHmacNotifyTokenProvider` across both:
 
 ```ts
 import { observeSpaceAuthorization, observeSpaceUpdate } from '@atcute/space/checkpoint';
-import { SpaceNotifyVerifier } from '@atcute/space-client/notify';
+import { XrpcSpaceCredentialResolver } from '@atcute/space-client/credentials';
+import { SpaceNotifyVerifier, createHmacNotifyTokenProvider } from '@atcute/space-client/notify';
 
-const verifier = new SpaceNotifyVerifier({
-	getToken: (space) => db.getNotifyToken(space),
+const getToken = createHmacNotifyTokenProvider(process.env.NOTIFY_SECRET!);
+
+const credentialResolver = new XrpcSpaceCredentialResolver({
+	didResolver,
+	delegationTokenProvider,
+	notifyRegistrationProvider: async (space) => ({
+		endpoint: 'https://syncer.example',
+		token: await getToken(space),
+	}),
 });
+
+const verifier = new SpaceNotifyVerifier({ getToken });
 
 app.post('/xrpc/com.atproto.space.confirmRegistration', async (c) => {
 	const confirmed = await verifier.confirmRegistration(await c.req.json());

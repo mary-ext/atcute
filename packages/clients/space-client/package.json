@@ -44,6 +44,7 @@
 		"@atcute/identity": "workspace:^",
 		"@atcute/identity-resolver": "workspace:^",
 		"@atcute/lexicons": "workspace:^",
+		"@atcute/multibase": "workspace:^",
 		"@atcute/space": "workspace:^",
 		"@atcute/uint8array": "workspace:^"
 	},

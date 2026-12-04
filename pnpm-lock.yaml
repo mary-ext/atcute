@@ -286,6 +286,9 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
+      '@atcute/multibase':
+        specifier: workspace:^
+        version: link:../../utilities/multibase
       '@atcute/space':
         specifier: workspace:^
         version: link:../../utilities/space
