@@ -153,7 +153,10 @@ describe('.exportPrivateKey()', () => {
 		const privateKeyBytes = fromBase64('b2vDXk9p9Kh7f9u0xti4Rjx4+tT28q4XYPmfI7pxzAc');
 		const keypair = await P256PrivateKeyExportable.importRaw(privateKeyBytes);
 
-		await expect(keypair.exportPrivateKey('raw')).resolves.toEqual(privateKeyBytes);
+		const raw = await keypair.exportPrivateKey('raw');
+		expect(raw).toEqual(privateKeyBytes);
+		expect(raw.byteOffset).toBe(0);
+		expect(raw.buffer.byteLength).toBe(32);
 	});
 
 	it('exports keys imported with a public key', async () => {

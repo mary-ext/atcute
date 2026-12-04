@@ -102,9 +102,9 @@ const importKeypair = (
 ): { privateKey: KeyObject; publicKey: KeyObject } => {
 	assertType(isValidPrivateScalar(privateKeyBytes, P256_CURVE_ORDER), `invalid p256 private key`);
 
-	// use an unpooled buffer and wipe it after import so the DER-encoded scalar isn't left in
-	// Node's shared Buffer pool slab
-	const pkcs8 = new Uint8Array(PKCS8_PRIVATE_KEY_PREFIX.length + 32);
+	// allocate an explicit off-heap ArrayBuffer and wipe it after import so the DER-encoded scalar
+	// isn't left in Node's shared Buffer pool or V8's heap
+	const pkcs8 = new Uint8Array(new ArrayBuffer(PKCS8_PRIVATE_KEY_PREFIX.length + 32));
 	pkcs8.set(PKCS8_PRIVATE_KEY_PREFIX, 0);
 	pkcs8.set(privateKeyBytes, PKCS8_PRIVATE_KEY_PREFIX.length);
 

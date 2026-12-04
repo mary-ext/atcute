@@ -86,8 +86,12 @@ const importPublicKey = (publicKeyBytes: Uint8Array): KeyObject => {
 		assertType(false, `invalid secp256k1 public key`);
 	}
 
+	const spki = new Uint8Array(prefix.length + publicKeyBytes.length);
+	spki.set(prefix, 0);
+	spki.set(publicKeyBytes, prefix.length);
+
 	return createPublicKey({
-		key: Buffer.concat([prefix, publicKeyBytes]),
+		key: spki,
 		format: 'der',
 		type: 'spki',
 	});
@@ -99,11 +103,22 @@ const importKeypair = (
 ): { privateKey: KeyObject; publicKey: KeyObject } => {
 	assertType(isValidPrivateScalar(privateKeyBytes, SECP256K1_CURVE_ORDER), `invalid secp256k1 private key`);
 
-	const privateKey = createPrivateKey({
-		key: Buffer.concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]),
-		format: 'der',
-		type: 'pkcs8',
-	});
+	// allocate an explicit ArrayBuffer so V8 doesn't inline the 64-byte TypedArray on-heap (which
+	// would leave an unzeroed copy behind when materialized for C++), and wipe it after import
+	const pkcs8 = new Uint8Array(new ArrayBuffer(PKCS8_PRIVATE_KEY_PREFIX.length + 32));
+	pkcs8.set(PKCS8_PRIVATE_KEY_PREFIX, 0);
+	pkcs8.set(privateKeyBytes, PKCS8_PRIVATE_KEY_PREFIX.length);
+
+	let privateKey: KeyObject;
+	try {
+		privateKey = createPrivateKey({
+			key: pkcs8,
+			format: 'der',
+			type: 'pkcs8',
+		});
+	} finally {
+		pkcs8.fill(0);
+	}
 
 	const publicKey = derivePublicKey(privateKey);
 
@@ -241,7 +256,7 @@ class NodeSecp256k1PrivateKeyExportable extends NodeSecp256k1PrivateKey implemen
 	exportPrivateKey(format: 'rawHex'): Promise<string>;
 	async exportPrivateKey(
 		format: 'raw' | 'rawHex' | 'multikey' | 'jwk',
-	): Promise<Uint8Array | string | JsonWebKey> {
+	): Promise<Uint8Array<ArrayBuffer> | string | JsonWebKey> {
 		const privateKey = this._privateKey;
 
 		if (format === 'jwk') {
@@ -253,21 +268,26 @@ class NodeSecp256k1PrivateKeyExportable extends NodeSecp256k1PrivateKey implemen
 		}
 
 		const privateKeyPkcs8 = toUint8Array(privateKey.export({ format: 'der', type: 'pkcs8' }));
-		const privateKeyBytes = extractEcPrivateScalar(privateKeyPkcs8, 32);
 
-		switch (format) {
-			case 'multikey': {
-				return toMultikey(SECP256K1_PRIVATE_PREFIX, privateKeyBytes);
+		try {
+			const privateKeyBytes = extractEcPrivateScalar(privateKeyPkcs8, 32);
+
+			switch (format) {
+				case 'multikey': {
+					return toMultikey(SECP256K1_PRIVATE_PREFIX, privateKeyBytes);
+				}
+				case 'raw': {
+					return privateKeyBytes.slice();
+				}
+				case 'rawHex': {
+					return toBase16(privateKeyBytes);
+				}
 			}
-			case 'raw': {
-				return privateKeyBytes;
-			}
-			case 'rawHex': {
-				return toBase16(privateKeyBytes);
-			}
+
+			assertUnreachable(format, `unknown "${format}" export format`);
+		} finally {
+			privateKeyPkcs8.fill(0);
 		}
-
-		assertUnreachable(format, `unknown "${format}" export format`);
 	}
 }
 

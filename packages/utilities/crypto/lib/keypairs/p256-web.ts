@@ -166,16 +166,25 @@ export class P256PrivateKey extends P256PublicKey implements PrivateKey {
 		let publicKey: CryptoKey;
 
 		if (publicKeyBytes) {
-			[privateKey, publicKey] = await Promise.all([
-				crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, false, ['sign']),
-				importPublicKey(publicKeyBytes, true, ['verify']),
-			]);
+			try {
+				[privateKey, publicKey] = await Promise.all([
+					crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, false, ['sign']),
+					importPublicKey(publicKeyBytes, true, ['verify']),
+				]);
+			} finally {
+				pkcs8.fill(0);
+			}
 		} else {
-			const [nonExtractable, extractable] = await Promise.all([
-				crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, false, ['sign']),
-				crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, true, ['sign']),
-			]);
-			privateKey = nonExtractable;
+			let extractable: CryptoKey;
+			try {
+				[privateKey, extractable] = await Promise.all([
+					crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, false, ['sign']),
+					crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, true, ['sign']),
+				]);
+			} finally {
+				pkcs8.fill(0);
+			}
+
 			publicKey = await deriveEcPublicKeyFromPrivateKey(extractable, ['verify']);
 		}
 
@@ -207,14 +216,27 @@ export class P256PrivateKeyExportable extends P256PrivateKey implements PrivateK
 	): Promise<P256PrivateKeyExportable> {
 		const pkcs8 = concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]);
 
-		// always import as extractable for exportable keys
-		const privateKey = await crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, true, ['sign']);
-
+		let privateKey: CryptoKey;
 		let publicKey: CryptoKey;
 
 		if (publicKeyBytes) {
-			publicKey = await importPublicKey(publicKeyBytes, true, ['verify']);
+			try {
+				// always import as extractable for exportable keys
+				[privateKey, publicKey] = await Promise.all([
+					crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, true, ['sign']),
+					importPublicKey(publicKeyBytes, true, ['verify']),
+				]);
+			} finally {
+				pkcs8.fill(0);
+			}
 		} else {
+			try {
+				// always import as extractable for exportable keys
+				privateKey = await crypto.subtle.importKey('pkcs8', pkcs8, ECDSA_ALG, true, ['sign']);
+			} finally {
+				pkcs8.fill(0);
+			}
+
 			publicKey = await deriveEcPublicKeyFromPrivateKey(privateKey, ['verify']);
 		}
 
@@ -239,20 +261,25 @@ export class P256PrivateKeyExportable extends P256PrivateKey implements PrivateK
 		}
 
 		const privateKeyPkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', this._privateKey));
-		const privateKeyBytes = extractEcPrivateScalar(privateKeyPkcs8, 32);
 
-		switch (format) {
-			case 'multikey': {
-				return toMultikey(P256_PRIVATE_PREFIX, privateKeyBytes);
+		try {
+			const privateKeyBytes = extractEcPrivateScalar(privateKeyPkcs8, 32);
+
+			switch (format) {
+				case 'multikey': {
+					return toMultikey(P256_PRIVATE_PREFIX, privateKeyBytes);
+				}
+				case 'raw': {
+					return privateKeyBytes.slice();
+				}
+				case 'rawHex': {
+					return toBase16(privateKeyBytes);
+				}
 			}
-			case 'raw': {
-				return privateKeyBytes;
-			}
-			case 'rawHex': {
-				return toBase16(privateKeyBytes);
-			}
+
+			assertUnreachable(format, `unknown "${format}" export format`);
+		} finally {
+			privateKeyPkcs8.fill(0);
 		}
-
-		assertUnreachable(format, `unknown "${format}" export format`);
 	}
 }

@@ -260,7 +260,10 @@ describe('.exportPrivateKey()', () => {
 		const privateKeyBytes = secp256k1.utils.randomSecretKey();
 		const keypair = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes);
 
-		await expect(keypair.exportPrivateKey('raw')).resolves.toEqual(privateKeyBytes);
+		const raw = await keypair.exportPrivateKey('raw');
+		expect(raw).toEqual(privateKeyBytes);
+		expect(raw.byteOffset).toBe(0);
+		expect(raw.buffer.byteLength).toBe(32);
 	});
 
 	it('exports keys imported with a public key', async () => {
