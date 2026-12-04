@@ -43,8 +43,8 @@ const sig = await keypair.sign(data);
 const didKey = await keypair.exportPublicKey('did');
 // -> "did:key:zQ3shVRtgqTRHC7Lj4DYScoDgReNpsDp3HBnuKBKt1FSXKQ38"
 
-// export as multibase
-const multibase = await keypair.exportPublicKey('multibase');
+// export as multikey
+const multikey = await keypair.exportPublicKey('multikey');
 ```
 
 ### verifying signatures
