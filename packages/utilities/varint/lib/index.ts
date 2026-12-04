@@ -13,8 +13,6 @@ const N7 = 2 ** 49;
 const N8 = 2 ** 56;
 const N9 = 2 ** 63;
 
-const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
-
 const _min = Math.min;
 
 export interface DecodeResult {
@@ -89,19 +87,21 @@ export const encode = (num: number, buf: Uint8Array, offset = 0): number => {
 };
 
 /**
- * decodes a varint and returns the value with the next byte offset
+ * decodes a minimal unsigned varint and returns the value with the next byte offset
  *
  * @param buf buffer to read from
  * @param offset starting position on the buffer
  * @param length maximum bytes to consume from offset
  * @returns decoded value and the next offset
+ * @throws {RangeError} if the input is truncated, non-minimal, exceeds `length`, or exceeds
+ *   `Number.MAX_SAFE_INTEGER`
  */
 export const decode = (buf: Uint8Array, offset = 0, length = buf.length): DecodeResult => {
 	const end = _min(offset + length, buf.length);
 	let counter = offset;
 
 	if (counter >= end) {
-		throw new RangeError('could not decode varint');
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 	}
 
 	let b = buf[counter++]!;
@@ -111,62 +111,107 @@ export const decode = (buf: Uint8Array, offset = 0, length = buf.length): Decode
 	}
 
 	if (counter >= end) {
-		throw new RangeError('could not decode varint');
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 	}
 
 	b = buf[counter++]!;
+	if (b < MSB) {
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
+		}
+
+		return { value: res | (b << 7), nextOffset: counter };
+	}
 	res |= (b & REST) << 7;
-	if (b < MSB) {
-		return { value: res, nextOffset: counter };
-	}
 
 	if (counter >= end) {
-		throw new RangeError('could not decode varint');
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 	}
 
 	b = buf[counter++]!;
+	if (b < MSB) {
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
+		}
+
+		return { value: res | (b << 14), nextOffset: counter };
+	}
 	res |= (b & REST) << 14;
-	if (b < MSB) {
-		return { value: res, nextOffset: counter };
-	}
 
 	if (counter >= end) {
-		throw new RangeError('could not decode varint');
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 	}
 
 	b = buf[counter++]!;
+	if (b < MSB) {
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
+		}
+
+		return { value: res | (b << 21), nextOffset: counter };
+	}
 	res |= (b & REST) << 21;
-	if (b < MSB) {
-		return { value: res, nextOffset: counter };
-	}
 
 	if (counter >= end) {
-		throw new RangeError('could not decode varint');
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 	}
 
 	b = buf[counter++]!;
-	res += (b & REST) * N4;
 	if (b < MSB) {
-		return { value: res, nextOffset: counter };
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
+		}
+
+		return { value: res + b * N4, nextOffset: counter };
+	}
+	res += (b & REST) * N4;
+
+	if (counter >= end) {
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 	}
 
-	let shift = 35;
-	do {
-		if (counter >= end) {
-			throw new RangeError('could not decode varint');
+	b = buf[counter++]!;
+	if (b < MSB) {
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
 		}
 
-		b = buf[counter++]!;
-		res += (b & REST) * 2 ** shift;
+		return { value: res + b * N5, nextOffset: counter };
+	}
+	res += (b & REST) * N5;
 
-		if (res > MAX_SAFE_INTEGER) {
-			throw new RangeError('could not decode varint');
+	if (counter >= end) {
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
+	}
+
+	b = buf[counter++]!;
+	if (b < MSB) {
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
 		}
 
-		shift += 7;
-	} while (b >= MSB);
+		return { value: res + b * N6, nextOffset: counter };
+	}
+	res += (b & REST) * N6;
 
-	return { value: res, nextOffset: counter };
+	if (counter >= end) {
+		throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
+	}
+
+	b = buf[counter++]!;
+	if (b < MSB) {
+		if (b === 0) {
+			throw new RangeError('non-minimal varint');
+		}
+
+		if (b > 0x0f) {
+			throw new RangeError('varint exceeds maximum safe integer');
+		}
+
+		return { value: res + b * N7, nextOffset: counter };
+	}
+
+	throw new RangeError(counter >= buf.length ? 'unexpected end of data' : 'varint too long');
 };
 
 /**

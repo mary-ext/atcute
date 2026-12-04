@@ -62,11 +62,55 @@ describe('decode', () => {
 		expect(decode(encoded)).toEqual({ value: Number.MAX_SAFE_INTEGER, nextOffset: written });
 	});
 
-	it('throws on values past the maximum safe integer', () => {
-		// a 9-byte varint encoding a value beyond 2^53
-		const encoded = new Uint8Array([0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]);
+	it('round-trips all bit-width boundaries', () => {
+		const buf = new Uint8Array(10);
+		for (let i = 0; i <= 53; i++) {
+			const n = 2 ** i - 1;
+			const written = encode(n, buf);
 
-		expect(() => decode(encoded)).toThrow();
+			expect(decode(buf)).toEqual({ value: n, nextOffset: written });
+
+			if (i > 0 && i < 53) {
+				const next = 2 ** i;
+				const nextWritten = encode(next, buf);
+
+				expect(decode(buf)).toEqual({ value: next, nextOffset: nextWritten });
+			}
+		}
+	});
+
+	it('throws on values past the maximum safe integer', () => {
+		// 2^53 (8-byte varint with high byte 0x10)
+		expect(() => decode(new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]))).toThrow(
+			/exceeds maximum safe integer/,
+		);
+		// a 9-byte varint encoding a value beyond 2^53
+		expect(() => decode(new Uint8Array([0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]))).toThrow(
+			/varint too long/,
+		);
+	});
+
+	it('rejects non-minimal varints', () => {
+		for (let len = 2; len <= 8; len++) {
+			const zero = new Uint8Array(len).fill(0x80);
+			zero[len - 1] = 0x00;
+			expect(() => decode(zero)).toThrow(/non-minimal varint/);
+
+			const nonZero = new Uint8Array(len).fill(0x80);
+			nonZero[0] = 0x81;
+			nonZero[len - 1] = 0x00;
+			expect(() => decode(nonZero)).toThrow(/non-minimal varint/);
+		}
+	});
+
+	it('distinguishes truncation from length limits', () => {
+		expect(() => decode(new Uint8Array(0))).toThrow(/unexpected end of data/);
+		for (let len = 1; len <= 8; len++) {
+			expect(() => decode(new Uint8Array(len).fill(0x80))).toThrow(/unexpected end of data/);
+		}
+
+		expect(() => decode(new Uint8Array([0x80, 0x80, 0x01]), 0, 2)).toThrow(/varint too long/);
+		expect(() => decode(new Uint8Array(10).fill(0x80))).toThrow(/varint too long/);
 	});
 });
 
