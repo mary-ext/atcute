@@ -388,13 +388,13 @@ export class ServiceJwtVerifier {
 		}
 
 		const key = await this.#getSigningKey(payload.iss, kid, false, options.signal);
-		if (!key.ok) {
+		if (!key.ok && key.error.error === 'DidResolutionFailed') {
 			return key;
 		}
 
 		let isValid = false;
 
-		if (key.value.jwtAlg === header.alg) {
+		if (key.ok && key.value.jwtAlg === header.alg) {
 			const result = await this.#verifySignature(key.value, parsed.value);
 			if (!result.ok) {
 				return result;
@@ -404,7 +404,7 @@ export class ServiceJwtVerifier {
 		}
 
 		if (!isValid) {
-			// try again, uncached
+			// try again, uncached (covers key rotation and newly added #atproto material)
 			const freshKey = await this.#getSigningKey(payload.iss, kid, true, options.signal);
 			if (!freshKey.ok) {
 				return freshKey;
@@ -421,8 +421,13 @@ export class ServiceJwtVerifier {
 				};
 			}
 
+			const sameKey =
+				key.ok &&
+				freshKey.value.type === key.value.type &&
+				uint8arrays.equals(freshKey.value.publicKeyBytes, key.value.publicKeyBytes);
+
 			// only revalidate if it's a different key
-			if (!uint8arrays.equals(freshKey.value.publicKeyBytes, key.value.publicKeyBytes)) {
+			if (!sameKey) {
 				const result = await this.#verifySignature(freshKey.value, parsed.value);
 				if (!result.ok) {
 					return result;

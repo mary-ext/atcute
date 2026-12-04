@@ -505,4 +505,36 @@ describe('ServiceJwtVerifier', () => {
 		});
 		expect(resolve).toHaveBeenCalledTimes(1);
 	});
+
+	it('retries uncached when the cached DID document is missing #atproto', async () => {
+		const multikey = await keypair.exportPublicKey('multikey');
+		const resolve = vi.fn(async (did: Did, opts?: { noCache?: boolean }) => {
+			if (!opts?.noCache) {
+				return { '@context': [], id: did, verificationMethod: [] };
+			}
+			return {
+				'@context': [],
+				id: did,
+				verificationMethod: [
+					{
+						id: `${did}#atproto`,
+						type: 'Multikey',
+						controller: did,
+						publicKeyMultibase: multikey,
+					},
+				],
+			};
+		});
+
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: { resolve },
+		});
+
+		const jwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm });
+		await expect(verifier.verifyToken(jwt, { lxm })).resolves.toMatchObject({ issuer: issuerDid });
+		expect(resolve).toHaveBeenCalledTimes(2);
+		expect(resolve.mock.calls[0]![1]?.noCache).toBe(false);
+		expect(resolve.mock.calls[1]![1]?.noCache).toBe(true);
+	});
 });
