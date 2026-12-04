@@ -20,20 +20,18 @@ const toJsonWebKey = (publicKey: Uint8Array, privateKey?: Uint8Array): JsonWebKe
 	// Could just make it a bool, but it's not recommended [4] and poorly supported.
 	const point = Point.fromBytes(publicKey).toBytes(false);
 
-	const key = {
+	const key: JsonWebKey = {
 		kty: 'EC', // [2]; [3] § 3.1.
 		crv: 'secp256k1', // [2] § 6.2.1.1.; [3] § 3.1.
 		alg: 'ES256K', // [1] § 4.4.; [3] § 3.2.
 		x: toBase64Url(point.subarray(1, 33)), // [2] § 6.2.1.2.
 		y: toBase64Url(point.subarray(33, 65)), // [2] § 6.2.1.3.
-		key_ops: ['verify', 'sign'], // [1] § 4.3.
+		key_ops: privateKey ? ['sign'] : ['verify'], // [1] § 4.3.
 	};
 
 	if (privateKey) {
 		// Private parameters
-		Object.assign(key, {
-			d: toBase64Url(privateKey), // [2] § 6.2.2.1.
-		});
+		key.d = toBase64Url(privateKey); // [2] § 6.2.2.1.
 	}
 
 	return key;

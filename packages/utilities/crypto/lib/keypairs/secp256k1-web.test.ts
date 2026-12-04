@@ -141,7 +141,7 @@ describe('.exportPublicKey()', () => {
 			alg: 'ES256K',
 			crv: 'secp256k1',
 			kty: 'EC',
-			key_ops: ['verify', 'sign'],
+			key_ops: ['verify'],
 			x: 'tvRSr4mycnI5LCglVx1Vbtc5LoLXjpjbVDYN43b2Bq0',
 			y: '8U44reoLXDXrtVKkxILGvcSFvf2Xryaq6CjqBjY1jNc',
 		});
@@ -241,6 +241,21 @@ describe('.exportPrivateKey()', () => {
 		const keypair = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes);
 
 		await expect(keypair.exportPrivateKey('raw')).resolves.toEqual(privateKeyBytes);
+	});
+
+	it('exports to jwk', async () => {
+		const privateKeyBytes = fromBase64('eSSQio9cugt0MFLdy9af2tl7m1EoMO74R0SAx7v5pRc');
+		const keypair = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes);
+
+		await expect(keypair.exportPrivateKey('jwk')).resolves.toEqual({
+			alg: 'ES256K',
+			crv: 'secp256k1',
+			kty: 'EC',
+			key_ops: ['sign'],
+			x: 'tvRSr4mycnI5LCglVx1Vbtc5LoLXjpjbVDYN43b2Bq0',
+			y: '8U44reoLXDXrtVKkxILGvcSFvf2Xryaq6CjqBjY1jNc',
+			d: 'eSSQio9cugt0MFLdy9af2tl7m1EoMO74R0SAx7v5pRc',
+		});
 	});
 
 	it('does not alias the signing key', async () => {

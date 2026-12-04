@@ -133,7 +133,11 @@ class NodeSecp256k1PublicKey implements PublicKey {
 		const publicKey = this._publicKey;
 
 		if (format === 'jwk') {
-			return publicKey.export({ format: 'jwk' });
+			return {
+				...publicKey.export({ format: 'jwk' }),
+				alg: 'ES256K',
+				key_ops: ['verify'],
+			};
 		}
 
 		const publicKeySpki = toUint8Array(publicKey.export({ format: 'der', type: 'spki' }));
@@ -240,7 +244,11 @@ class NodeSecp256k1PrivateKeyExportable extends NodeSecp256k1PrivateKey implemen
 		const privateKey = this._privateKey;
 
 		if (format === 'jwk') {
-			return privateKey.export({ format: 'jwk' });
+			return {
+				...privateKey.export({ format: 'jwk' }),
+				alg: 'ES256K',
+				key_ops: ['sign'],
+			};
 		}
 
 		const privateKeyPkcs8 = toUint8Array(privateKey.export({ format: 'der', type: 'pkcs8' }));
