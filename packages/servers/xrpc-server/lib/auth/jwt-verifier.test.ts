@@ -409,6 +409,37 @@ describe('ServiceJwtVerifier', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
+	it('applies clockLeeway to maxAge and rejects future iat beyond clockLeeway', async () => {
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: makeResolver(keypair),
+			maxAge: 60,
+			clockLeeway: 5,
+		});
+
+		const now = Math.floor(Date.now() / 1_000);
+
+		const skewedValid = await createServiceJwt({
+			keypair,
+			issuer: issuerDid,
+			audience: audienceDid,
+			lxm,
+			issuedAt: now + 3,
+			expiresIn: 60,
+		});
+		await expect(verifier.verifyToken(skewedValid, { lxm })).resolves.toMatchObject({ issuer: issuerDid });
+
+		const futureIat = await createServiceJwt({
+			keypair,
+			issuer: issuerDid,
+			audience: audienceDid,
+			lxm,
+			issuedAt: now + 20,
+			expiresIn: 30,
+		});
+		await expectAuthError(verifier.verifyToken(futureIat, { lxm }), 'JwtNotYetValid');
+	});
+
 	it('supports per-call acceptAudiences overrides', async () => {
 		const verifier = new ServiceJwtVerifier({
 			acceptAudiences: [audienceDid, audienceRef],
