@@ -49,11 +49,15 @@ import {
 	type SpaceAccessDeniedReason,
 	SpaceBlobCidMismatchError,
 	SpaceBlobTooLargeError,
+	SpaceDelegationError,
 	SpaceDeletedError,
 	SpaceHostResolutionError,
+	type SpaceHostResolutionReason,
 	SpaceRepoUnavailableError,
+	type SpaceRepoUnavailableReason,
 	SpaceSuspendedError,
 	type SpaceSuspendedReason,
+	SpaceTokenRejectedError,
 } from './errors.ts';
 import { assertValidPdsUrl } from './internal/pds.ts';
 
@@ -133,6 +137,98 @@ export interface SpaceWritersResult {
 	readonly removed: SpaceWriterRemoval[];
 	/** updated space checkpoint to persist after durably syncing `writers` and dropping removals */
 	readonly checkpoint: SpaceCheckpoint;
+}
+
+/** reason a writer's repository is unavailable during {@link SpaceReader.pass} */
+export type SpaceWriterUnavailableReason =
+	| Exclude<SpaceRepoUnavailableReason, 'not_found'>
+	| SpaceHostResolutionReason;
+
+/** per-writer outcome yielded by {@link SpaceReader.pass} */
+export type SpaceWriterOutcome =
+	| {
+			readonly type: 'pulled';
+			readonly repo: Did;
+			readonly spaceRev: Tid;
+			readonly result: PullRepoResult;
+	  }
+	| {
+			readonly type: 'removed';
+			readonly repo: Did;
+			readonly spaceRev: Tid;
+	  }
+	| {
+			readonly type: 'unavailable';
+			readonly repo: Did;
+			readonly spaceRev: Tid;
+			readonly reason: SpaceWriterUnavailableReason;
+			readonly error: unknown;
+	  }
+	| {
+			readonly type: 'failed';
+			readonly repo: Did;
+			readonly spaceRev: Tid;
+			readonly error: unknown;
+	  };
+
+/** terminal result of {@link SpaceReader.pass} */
+export type SpacePassResult =
+	| {
+			readonly type: 'completed';
+			/** checkpoint advanced only past the contiguous prefix of settled writers before the first failure */
+			readonly checkpoint: SpaceCheckpoint;
+			/** whether the whole writer set was listed; when `true`, drop any local repo not in `writers` */
+			readonly complete: boolean;
+			/** active writer DIDs returned by `listWriters` */
+			readonly writers: Did[];
+			/** writer DIDs that failed during this pass */
+			readonly failed: Did[];
+	  }
+	| {
+			readonly type: 'deleted';
+	  }
+	| {
+			readonly type: 'denied';
+			readonly reason: SpaceAccessDeniedReason;
+	  }
+	| {
+			readonly type: 'suspended';
+			readonly reason: SpaceSuspendedReason;
+	  };
+
+/** options for {@link SpaceReader.pass} */
+export interface SpacePassOptions extends SpaceReadCallOptions {
+	/** locally persisted space checkpoint; omit for an initial full pass */
+	readonly checkpoint?: SpaceCheckpoint;
+	/** maximum checkpoint age in milliseconds before falling back to a full listing (defaults to 72 hours) */
+	readonly retentionWindow?: number;
+	/** returns the locally persisted repo checkpoint for `repo`, or `null`/`undefined` for a full snapshot */
+	readonly head?: (
+		repo: Did,
+	) => PullRepoCheckpoint | null | undefined | Promise<PullRepoCheckpoint | null | undefined>;
+	/** optional lookup checking each first-seen op's `prev` CID against local storage */
+	readonly lookup?: (
+		repo: Did,
+		collection: Nsid,
+		rkey: RecordKey,
+	) => string | CID.Cid | null | undefined | Promise<string | CID.Cid | null | undefined>;
+	/**
+	 * maximum number of writer repositories pulled in parallel
+	 *
+	 * @default 4
+	 */
+	readonly concurrency?: number;
+}
+
+/** streaming sync pass returned by {@link SpaceReader.pass} */
+export interface SpacePass extends AsyncIterable<SpaceWriterOutcome> {
+	/**
+	 * returns the terminal result after iteration finishes.
+	 *
+	 * @returns space-level pass result
+	 * @throws {Error} if called before iteration completes
+	 */
+	result(): SpacePassResult;
 }
 
 /** a single record entry returned by `listRecords` */
@@ -514,6 +610,375 @@ export class SpaceReader {
 			writers: [...active.values()],
 			removed: [...removed.values()],
 			checkpoint: advanceSpaceCheckpoint(options?.checkpoint, maxSpaceRev, { now: startedAt }),
+		};
+	}
+
+	/**
+	 * syncs the space's writer set, yielding per-writer outcomes without aborting on individual failures.
+	 *
+	 * @param options additional options
+	 * @returns single-use sync pass
+	 * @throws {RangeError} if `options.concurrency` is not a positive integer
+	 */
+	pass(options?: SpacePassOptions): SpacePass {
+		const concurrency = options?.concurrency ?? 4;
+		if (!Number.isInteger(concurrency) || concurrency < 1) {
+			throw new RangeError(`concurrency must be a positive integer`);
+		}
+
+		let started = false;
+		let terminal: SpacePassResult | undefined;
+
+		const runPass = async function* (self: SpaceReader): AsyncGenerator<SpaceWriterOutcome, void, void> {
+			const userSignal = options?.signal;
+			userSignal?.throwIfAborted();
+
+			const passController = new AbortController();
+			const signal =
+				userSignal !== undefined
+					? AbortSignal.any([userSignal, passController.signal])
+					: passController.signal;
+
+			let listed: SpaceWritersResult;
+			try {
+				listed = await self.writers({
+					checkpoint: options?.checkpoint,
+					retentionWindow: options?.retentionWindow,
+					signal,
+				});
+			} catch (err) {
+				if (err instanceof SpaceDeletedError) {
+					terminal = { type: 'deleted' };
+					return;
+				}
+				if (err instanceof SpaceAccessDeniedError) {
+					terminal = { type: 'denied', reason: err.reason };
+					return;
+				}
+				if (err instanceof SpaceSuspendedError) {
+					terminal = { type: 'suspended', reason: err.reason };
+					return;
+				}
+				throw err;
+			}
+
+			userSignal?.throwIfAborted();
+
+			type TimelineItem =
+				| ({ readonly kind: 'write' } & SpaceWriterEntry)
+				| ({ readonly kind: 'removed' } & SpaceWriterRemoval);
+
+			const timeline: TimelineItem[] = [
+				...listed.writers.map((w) => ({ kind: 'write' as const, ...w })),
+				...listed.removed.map((r) => ({ kind: 'removed' as const, ...r })),
+			];
+			timeline.sort((a, b) => (a.spaceRev < b.spaceRev ? -1 : a.spaceRev > b.spaceRev ? 1 : 0));
+
+			const activeWriterDids = listed.writers.map((w) => w.repo);
+			const statuses: ('settled' | 'failed' | undefined)[] = Array.from({ length: timeline.length });
+
+			let nextIndex = 0;
+			let activeSlots = 0;
+			let inFlight = 0;
+			const ready: SpaceWriterOutcome[] = [];
+			let spaceStop: Exclude<SpacePassResult, { type: 'completed' }> | undefined;
+			let fatalError: { value: unknown } | undefined;
+			let wake: (() => void) | undefined;
+
+			const notify = () => {
+				const fn = wake;
+				wake = undefined;
+				fn?.();
+			};
+
+			const onUserAbort = () => {
+				passController.abort();
+				notify();
+			};
+			userSignal?.addEventListener('abort', onUserAbort, { once: true });
+
+			const runWriter = async (
+				index: number,
+				item: { readonly kind: 'write' } & SpaceWriterEntry,
+			): Promise<void> => {
+				let head: PullRepoCheckpoint | undefined;
+				if (options?.head !== undefined) {
+					try {
+						const rawHead = await options.head(item.repo);
+						if (rawHead !== null && rawHead !== undefined) {
+							// validate state eagerly so invalid caller state throws instead of becoming 'failed'
+							const localHash = LtHash.fromState(rawHead.state);
+							if (
+								rawHead.rev > item.repoRev ||
+								(rawHead.rev === item.repoRev && localHash.matchesDigest(item.data))
+							) {
+								statuses[index] = 'settled';
+								activeSlots--;
+								schedule();
+								return;
+							}
+							head = rawHead;
+						}
+					} catch (err) {
+						activeSlots--;
+						if (!passController.signal.aborted && fatalError === undefined) {
+							fatalError = { value: err };
+							passController.abort();
+						}
+						return;
+					}
+				}
+
+				if (passController.signal.aborted || userSignal?.aborted) {
+					activeSlots--;
+					return;
+				}
+
+				let lookupError: { value: unknown } | undefined;
+				const repoLookup: SpaceCidLookup | undefined =
+					options?.lookup !== undefined
+						? async (collection, rkey) => {
+								try {
+									return await options.lookup!(item.repo, collection, rkey);
+								} catch (err) {
+									lookupError = { value: err };
+									throw err;
+								}
+							}
+						: undefined;
+
+				try {
+					const result = await self.pullRepo(item.repo, {
+						checkpoint: head,
+						lookup: repoLookup,
+						signal,
+					});
+
+					if (passController.signal.aborted || userSignal?.aborted) {
+						activeSlots--;
+						return;
+					}
+
+					statuses[index] = 'settled';
+					ready.push({
+						type: 'pulled',
+						repo: item.repo,
+						spaceRev: item.spaceRev,
+						result,
+					});
+				} catch (err) {
+					if (lookupError !== undefined) {
+						activeSlots--;
+						if (!passController.signal.aborted && fatalError === undefined) {
+							fatalError = lookupError;
+							passController.abort();
+						}
+						return;
+					}
+
+					if (userSignal?.aborted) {
+						activeSlots--;
+						if (fatalError === undefined) {
+							fatalError = { value: userSignal.reason };
+							passController.abort();
+						}
+						return;
+					}
+
+					if (passController.signal.aborted) {
+						activeSlots--;
+						return;
+					}
+
+					if (err instanceof SpaceDeletedError) {
+						activeSlots--;
+						if (spaceStop === undefined) {
+							spaceStop = { type: 'deleted' };
+							passController.abort();
+						}
+						return;
+					}
+					if (err instanceof SpaceAccessDeniedError) {
+						activeSlots--;
+						if (spaceStop === undefined) {
+							spaceStop = { type: 'denied', reason: err.reason };
+							passController.abort();
+						}
+						return;
+					}
+					if (err instanceof SpaceSuspendedError) {
+						activeSlots--;
+						if (spaceStop === undefined) {
+							spaceStop = { type: 'suspended', reason: err.reason };
+							passController.abort();
+						}
+						return;
+					}
+
+					if (err instanceof SpaceDelegationError || err instanceof SpaceTokenRejectedError) {
+						activeSlots--;
+						if (fatalError === undefined) {
+							fatalError = { value: err };
+							passController.abort();
+						}
+						return;
+					}
+
+					if (err instanceof SpaceRepoUnavailableError && err.reason !== 'not_found') {
+						statuses[index] = 'settled';
+						ready.push({
+							type: 'unavailable',
+							repo: item.repo,
+							spaceRev: item.spaceRev,
+							reason: err.reason,
+							error: err,
+						});
+						return;
+					}
+					if (err instanceof SpaceHostResolutionError) {
+						statuses[index] = 'settled';
+						ready.push({
+							type: 'unavailable',
+							repo: item.repo,
+							spaceRev: item.spaceRev,
+							reason: err.reason,
+							error: err,
+						});
+						return;
+					}
+
+					statuses[index] = 'failed';
+					ready.push({
+						type: 'failed',
+						repo: item.repo,
+						spaceRev: item.spaceRev,
+						error: err,
+					});
+				}
+			};
+
+			const isStopped = (): boolean => {
+				return (
+					passController.signal.aborted ||
+					userSignal?.aborted === true ||
+					spaceStop !== undefined ||
+					fatalError !== undefined
+				);
+			};
+
+			const schedule = () => {
+				if (isStopped()) {
+					return;
+				}
+
+				while (activeSlots < concurrency && nextIndex < timeline.length) {
+					const index = nextIndex++;
+					const item = timeline[index]!;
+
+					if (item.kind === 'removed') {
+						statuses[index] = 'settled';
+						activeSlots++;
+						ready.push({
+							type: 'removed',
+							repo: item.repo,
+							spaceRev: item.spaceRev,
+						});
+						notify();
+						continue;
+					}
+
+					activeSlots++;
+					inFlight++;
+					void runWriter(index, item).finally(() => {
+						inFlight--;
+						notify();
+					});
+				}
+			};
+
+			try {
+				schedule();
+
+				while (true) {
+					while (ready.length > 0 && !isStopped()) {
+						const outcome = ready.shift()!;
+						activeSlots--;
+						schedule();
+						yield outcome;
+					}
+
+					if (userSignal?.aborted) {
+						passController.abort();
+						throw userSignal.reason;
+					}
+					if (fatalError !== undefined) {
+						throw fatalError.value;
+					}
+					if (spaceStop !== undefined) {
+						terminal = spaceStop;
+						return;
+					}
+					if (nextIndex >= timeline.length && inFlight === 0 && ready.length === 0) {
+						break;
+					}
+
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
+				}
+			} finally {
+				userSignal?.removeEventListener('abort', onUserAbort);
+				passController.abort();
+			}
+
+			const firstFailed = statuses.indexOf('failed');
+			const settledEnd = firstFailed === -1 ? timeline.length : firstFailed;
+			const maxSettledRev = settledEnd > 0 ? timeline[settledEnd - 1]!.spaceRev : undefined;
+
+			let nextCheckpoint: SpaceCheckpoint;
+			if (firstFailed === -1) {
+				nextCheckpoint = listed.checkpoint;
+			} else if (listed.complete) {
+				nextCheckpoint =
+					maxSettledRev !== undefined
+						? { spaceRev: maxSettledRev, seenAt: listed.checkpoint.seenAt }
+						: { seenAt: listed.checkpoint.seenAt };
+			} else {
+				nextCheckpoint = advanceSpaceCheckpoint(options?.checkpoint, maxSettledRev, {
+					now: options?.checkpoint?.seenAt ?? listed.checkpoint.seenAt,
+				});
+			}
+
+			const failed: Did[] = [];
+			for (let i = 0; i < timeline.length; i++) {
+				if (statuses[i] === 'failed') {
+					failed.push(timeline[i]!.repo);
+				}
+			}
+
+			terminal = {
+				type: 'completed',
+				checkpoint: nextCheckpoint,
+				complete: listed.complete,
+				writers: activeWriterDids,
+				failed,
+			};
+		};
+
+		return {
+			[Symbol.asyncIterator]: () => {
+				if (started) {
+					throw new Error(`space pass has already been iterated`);
+				}
+				started = true;
+				return runPass(this);
+			},
+			result() {
+				if (terminal === undefined) {
+					throw new Error(`space pass has not finished iterating`);
+				}
+				return terminal;
+			},
 		};
 	}
 

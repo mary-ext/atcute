@@ -149,6 +149,64 @@ for large repositories where you want to process records without buffering them 
 `reader.getRepoStream(writerDid)` (which verifies the commit MAC up front and exposes
 `reader.lthash()` once `records` finishes iterating).
 
+### syncing a whole space
+
+`reader.pass()` walks the writer set from a `SpaceCheckpoint` and pulls changed writers with bounded
+concurrency, yielding per-writer outcomes instead of aborting on the first bad writer. call
+`pass.result()` once iteration finishes for the updated checkpoint (or a space-level `deleted` /
+`denied` / `suspended` state):
+
+```ts
+const pass = reader.pass({
+	checkpoint,
+	head: (repo) => db.getRepoHead(repo),
+	concurrency: 4,
+});
+
+for await (const outcome of pass) {
+	switch (outcome.type) {
+		case 'pulled': {
+			await applyPullResult(outcome.repo, outcome.result);
+			break;
+		}
+		case 'removed': {
+			await db.dropRepo(outcome.repo);
+			break;
+		}
+		case 'unavailable': {
+			await db.markRepoUnavailable(outcome.repo, outcome.reason);
+			break;
+		}
+		case 'failed': {
+			// transient failure: checkpoint stops before this writer so the next pass retries it
+			log.warn('writer pull failed', outcome.repo, outcome.error);
+			break;
+		}
+	}
+}
+
+const end = pass.result();
+switch (end.type) {
+	case 'completed': {
+		if (end.complete) {
+			await db.pruneReposNotIn(end.writers);
+		}
+		await db.saveSpaceCheckpoint(end.checkpoint);
+		break;
+	}
+	case 'deleted': {
+		await db.deleteSpace(reader.space);
+		break;
+	}
+	case 'denied':
+	case 'suspended': {
+		break;
+	}
+}
+```
+
+calling `reader.pass()` without `head` pulls every active writer as a snapshot.
+
 ### receiving space update notifications
 
 if you register a `notifyRegistrationProvider` on your credential resolver, use
@@ -156,8 +214,8 @@ if you register a `notifyRegistrationProvider` on your credential resolver, use
 `notifySpaceUpdate` payloads and compare the body `token` in constant time.
 
 notify registrations lapse with their credential (typically 10 minutes), so renew them periodically
-by calling `credentialResolver.resolve(space)` on a timer — or call `reader.status()` to probe
-space status and check `status.credential.spaceRev` with `observeSpaceAuthorization()` if a
+by calling `credentialResolver.resolve(space)` on a timer — or call `reader.status()` to probe space
+status and check `status.credential.spaceRev` with `observeSpaceAuthorization()` if a
 `registration_expired` or `space_deleted` update arrives:
 
 ```ts

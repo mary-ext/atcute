@@ -6,6 +6,7 @@ import type { DidDocument } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import type { Did, SpaceRecordUri, SpaceRef, Tid } from '@atcute/lexicons/syntax';
 import { SpaceMacError, SpaceRepoVerificationError, SpaceTokenError } from '@atcute/space';
+import { SPACE_REMOVAL_RETENTION_MS, type SpaceCheckpoint } from '@atcute/space/checkpoint';
 import { decapsulate } from '@atcute/space/kem';
 import { LtHash } from '@atcute/space/lthash';
 import {
@@ -23,7 +24,6 @@ import { encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { SPACE_REMOVAL_RETENTION_MS } from '@atcute/space/checkpoint';
 import { XrpcSpaceCredentialResolver } from './credentials.ts';
 import {
 	FailedSpaceCredentialResolutionError,
@@ -31,11 +31,12 @@ import {
 	SpaceBlobTooLargeError,
 	SpaceDelegationError,
 	SpaceDeletedError,
+	SpaceHostResolutionError,
 	SpaceRepoUnavailableError,
 	SpaceSuspendedError,
 	SpaceTokenRejectedError,
 } from './errors.ts';
-import { SpaceReader } from './reader.ts';
+import { type PullRepoCheckpoint, SpaceReader, type SpaceWriterOutcome } from './reader.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
 const WRITER: Did = 'did:example:alice';
@@ -1465,5 +1466,767 @@ describe('SpaceReader.status', () => {
 		const ac = new AbortController();
 		ac.abort(new Error('probe aborted'));
 		await expect(reader.status({ signal: ac.signal })).rejects.toThrow('probe aborted');
+	});
+});
+
+describe('SpaceReader.pass', () => {
+	const WRITER_A: Did = 'did:example:writer-a';
+	const WRITER_B: Did = 'did:example:writer-b';
+	const WRITER_C: Did = 'did:example:writer-c';
+	const WRITER_D: Did = 'did:example:writer-d';
+	const WRITER_E: Did = 'did:example:writer-e';
+	const REV_4: Tid = '3kbcq3p7ad42e';
+	const REV_5: Tid = '3kbcq3p7ad42f';
+
+	interface WriterConfig {
+		did: Did;
+		spaceRev: Tid;
+		removed?: boolean;
+		repoRev?: Tid;
+		records?: { collection: 'app.bsky.feed.post'; rkey: string; value: Record<string, unknown> }[];
+		ops?: {
+			rev: Tid;
+			collection: 'app.bsky.feed.post';
+			rkey: string;
+			cid: string | null;
+			prev: string | null;
+			value?: Record<string, unknown>;
+		}[];
+		didMode?: 'ok' | 'no_pds' | 'invalid_pds' | 'no_kem_key' | 'invalid_kem_key';
+		hostError?: { error: string; status: number } | 'network';
+		delayMs?: number;
+		onPullStart?: () => void;
+		onPullEnd?: () => void;
+	}
+
+	const setupMultiWriterEnv = async (
+		writers: WriterConfig[],
+		opts?: {
+			authorityListError?: { error: string; status: number };
+			authorityAuthErrorAfterFirst?: { error: string; status: number };
+			revokeOnWriter?: Did;
+			delegationShouldFailOnRetry?: boolean;
+		},
+	) => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const authorityDidKey = await authorityKey.exportPublicKey('did');
+
+		const writerState = new Map<
+			string,
+			{
+				cfg: WriterConfig;
+				kemPriv: Uint8Array<ArrayBuffer>;
+				kemDidKey: DidKeyString;
+				kemMultikey: string;
+				archive: Uint8Array<ArrayBuffer>;
+				commit: Awaited<ReturnType<typeof writeSpaceRepoArchive>>['commit'];
+				state: Uint8Array<ArrayBuffer>;
+				pullCalls: number;
+			}
+		>();
+
+		for (const cfg of writers) {
+			const kemKeypair = await P256PrivateKeyExportable.createKeypair();
+			const kemPriv = await kemKeypair.exportPrivateKey('raw');
+			const kemDidKey = await kemKeypair.exportPublicKey('did');
+			const kemMultikey = await kemKeypair.exportPublicKey('multikey');
+			const built = await writeSpaceRepoArchive({
+				space: SPACE,
+				repo: cfg.did,
+				rev: cfg.repoRev ?? REV_1,
+				records: cfg.records ?? [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+			});
+			writerState.set(cfg.did, {
+				cfg,
+				kemPriv,
+				kemDidKey,
+				kemMultikey,
+				archive: built.archive,
+				commit: built.commit,
+				state: built.state,
+				pullCalls: 0,
+			});
+		}
+
+		let authCount = 0;
+		let delCount = 0;
+
+		const didResolver: DidDocumentResolver = {
+			resolve: async (did) => {
+				if (did === AUTHORITY) {
+					return {
+						id: AUTHORITY,
+						service: [
+							{
+								id: '#atproto_pds',
+								type: 'AtprotoPersonalDataServer',
+								serviceEndpoint: 'https://authority.example',
+							},
+						],
+					};
+				}
+
+				const ws = writerState.get(did);
+				if (!ws) {
+					throw new Error(`unknown DID: ${did}`);
+				}
+
+				const mode = ws.cfg.didMode ?? 'ok';
+				if (mode === 'no_pds') {
+					return { id: did };
+				}
+				if (mode === 'invalid_pds') {
+					return {
+						id: did,
+						service: [
+							{
+								id: '#atproto_pds',
+								type: 'AtprotoPersonalDataServer',
+								serviceEndpoint: 'http://evil.example',
+							},
+						],
+					};
+				}
+				if (mode === 'no_kem_key') {
+					return {
+						id: did,
+						service: [
+							{
+								id: '#atproto_pds',
+								type: 'AtprotoPersonalDataServer',
+								serviceEndpoint: `https://${did.replace(/:/g, '-')}.example`,
+							},
+						],
+					};
+				}
+				if (mode === 'invalid_kem_key') {
+					return {
+						id: did,
+						verificationMethod: [
+							{
+								id: `${did}#atproto_kem`,
+								type: 'Multikey',
+								controller: did,
+								publicKeyMultibase: 'not-a-valid-key',
+							},
+						],
+						service: [
+							{
+								id: '#atproto_pds',
+								type: 'AtprotoPersonalDataServer',
+								serviceEndpoint: `https://${did.replace(/:/g, '-')}.example`,
+							},
+						],
+					};
+				}
+
+				return {
+					id: did,
+					verificationMethod: [
+						{
+							id: `${did}#atproto_kem`,
+							type: 'Multikey',
+							controller: did,
+							publicKeyMultibase: ws.kemMultikey,
+						},
+					],
+					service: [
+						{
+							id: '#atproto_pds',
+							type: 'AtprotoPersonalDataServer',
+							serviceEndpoint: `https://${did.replace(/:/g, '-')}.example`,
+						},
+					],
+				};
+			},
+		};
+
+		const mockFetch: typeof globalThis.fetch = async (input, init) => {
+			const req = new Request(input, init);
+			const url = new URL(req.url);
+
+			if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
+				authCount++;
+				if (authCount > 1 && opts?.authorityAuthErrorAfterFirst) {
+					return Response.json(
+						{ error: opts.authorityAuthErrorAfterFirst.error },
+						{ status: opts.authorityAuthErrorAfterFirst.status },
+					);
+				}
+				const body: { credentialKey: DidKeyString } = await req.json();
+				const credential = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential });
+			}
+
+			if (url.pathname === '/xrpc/com.atproto.space.listWriters') {
+				if (opts?.authorityListError) {
+					return Response.json(
+						{ error: opts.authorityListError.error },
+						{ status: opts.authorityListError.status },
+					);
+				}
+				const cursor = url.searchParams.get('cursor');
+				const entries = writers
+					.filter((w) => cursor === null || w.spaceRev > cursor)
+					.toSorted((a, b) => (a.spaceRev < b.spaceRev ? -1 : a.spaceRev > b.spaceRev ? 1 : 0))
+					.map((w) => {
+						if (w.removed) {
+							return {
+								$type: 'com.atproto.space.defs#repoRemoved',
+								repo: w.did,
+								spaceRev: w.spaceRev,
+							};
+						}
+						const ws = writerState.get(w.did)!;
+						return {
+							$type: 'com.atproto.space.defs#repoWrite',
+							repo: w.did,
+							repoRev: ws.commit.rev,
+							data: CBOR.toBytes(ws.commit.data),
+							spaceRev: w.spaceRev,
+						};
+					});
+				return Response.json({
+					repos: entries,
+					cursor: entries.length > 0 ? entries[entries.length - 1]!.spaceRev : undefined,
+				});
+			}
+
+			const repoParam = url.searchParams.get('repo');
+			const ws = repoParam !== null ? writerState.get(repoParam) : undefined;
+			if (ws === undefined) {
+				return new Response('not found', { status: 404 });
+			}
+
+			// verify credential
+			const jwt = parseSpaceCredentialAuth(req.headers.get('authorization'));
+			const verified = await verifySpaceToken('credential', jwt!, {
+				getSigningKey: () => authorityDidKey,
+				sub: SPACE,
+			});
+			await verifyCredentialPopHeaders(req.headers, verified.payload.cnf.kid);
+
+			ws.pullCalls++;
+			ws.cfg.onPullStart?.();
+
+			try {
+				if (ws.cfg.delayMs) {
+					await new Promise<void>((resolve, reject) => {
+						const timer = setTimeout(resolve, ws.cfg.delayMs);
+						req.signal.addEventListener(
+							'abort',
+							() => {
+								clearTimeout(timer);
+								reject(req.signal.reason);
+							},
+							{ once: true },
+						);
+					});
+				}
+
+				if (opts?.revokeOnWriter === repoParam) {
+					return Response.json({ error: 'CredentialRevoked' }, { status: 401 });
+				}
+
+				if (ws.cfg.hostError === 'network') {
+					throw new Error('writer PDS unreachable');
+				}
+				if (ws.cfg.hostError) {
+					return Response.json({ error: ws.cfg.hostError.error }, { status: ws.cfg.hostError.status });
+				}
+
+				const macReq = parseMacRequest(req.headers.get('accept-signature'), COMMIT_MAC_PROFILE)!;
+				const secret = await decapsulate(ws.kemPriv, macReq.keyShare, ws.kemDidKey);
+				const macHeaders = (await createCommitMacHeaders(ws.commit, { ...macReq, secret })).headers;
+
+				if (url.pathname === '/xrpc/com.atproto.space.listRepoOps') {
+					return Response.json(
+						{
+							commit: {
+								ver: 1,
+								space: SPACE,
+								repo: ws.cfg.did,
+								rev: ws.commit.rev,
+								data: CBOR.toBytes(ws.commit.data),
+							},
+							ops: ws.cfg.ops ?? [],
+						},
+						{ headers: macHeaders },
+					);
+				}
+
+				if (url.pathname === '/xrpc/com.atproto.space.getRepo') {
+					return new Response(ws.archive, {
+						status: 200,
+						headers: { 'content-type': 'application/vnd.dasl.star', ...macHeaders },
+					});
+				}
+
+				return new Response('not found', { status: 404 });
+			} finally {
+				ws.cfg.onPullEnd?.();
+			}
+		};
+
+		const credentialResolver = new XrpcSpaceCredentialResolver({
+			didResolver,
+			fetch: mockFetch,
+			delegationTokenProvider: async () => {
+				delCount++;
+				if (delCount > 1 && opts?.delegationShouldFailOnRetry) {
+					throw new Error('delegation expired mid-pass');
+				}
+				return `del-${delCount}`;
+			},
+		});
+		const reader = new SpaceReader({ space: SPACE, credentialResolver, didResolver, fetch: mockFetch });
+
+		return { reader, writerState };
+	};
+
+	it('runs a full pass without head (allRecords), yields active snapshots and removals, and returns completed result', async () => {
+		const { reader } = await setupMultiWriterEnv([
+			{
+				did: WRITER_A,
+				spaceRev: REV_1,
+				repoRev: REV_1,
+				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+			},
+			{ did: WRITER_B, spaceRev: REV_2, removed: true },
+			{
+				did: WRITER_C,
+				spaceRev: REV_3,
+				repoRev: REV_2,
+				records: [{ collection: 'app.bsky.feed.post', rkey: 'b', value: RECORD_2 }],
+			},
+		]);
+
+		const pass = reader.pass({ concurrency: 2 });
+		// result() throws before iteration completes
+		expect(() => pass.result()).toThrow(/not finished/);
+
+		const outcomes: SpaceWriterOutcome[] = [];
+		for await (const outcome of pass) {
+			outcomes.push(outcome);
+		}
+
+		// second iteration throws
+		expect(() => pass[Symbol.asyncIterator]()).toThrow(/already been iterated/);
+
+		expect(outcomes).toHaveLength(3);
+		const byRepo = new Map(outcomes.map((o) => [o.repo, o]));
+		expect(byRepo.get(WRITER_A)).toMatchObject({
+			type: 'pulled',
+			repo: WRITER_A,
+			spaceRev: REV_1,
+			result: { type: 'snapshot' },
+		});
+		expect(byRepo.get(WRITER_B)).toEqual({ type: 'removed', repo: WRITER_B, spaceRev: REV_2 });
+		expect(byRepo.get(WRITER_C)).toMatchObject({
+			type: 'pulled',
+			repo: WRITER_C,
+			spaceRev: REV_3,
+			result: { type: 'snapshot' },
+		});
+
+		const end = pass.result();
+		expect(end.type).toBe('completed');
+		if (end.type === 'completed') {
+			expect(end.complete).toBe(true);
+			expect(end.writers).toEqual([WRITER_A, WRITER_C]);
+			expect(end.failed).toEqual([]);
+			expect(end.checkpoint.spaceRev).toBe(REV_3);
+		}
+	});
+
+	it('skips already up-to-date writers using head + LtHash digest while keeping them in end.writers', async () => {
+		const initialA = await writeSpaceRepoArchive({
+			space: SPACE,
+			repo: WRITER_A,
+			rev: REV_1,
+			records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+		});
+		const initialB = await writeSpaceRepoArchive({
+			space: SPACE,
+			repo: WRITER_B,
+			rev: REV_1,
+			records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+		});
+
+		const { reader, writerState } = await setupMultiWriterEnv([
+			// WRITER_A: matches head.rev AND head.state digest -> skipped with 0 network calls
+			{
+				did: WRITER_A,
+				spaceRev: REV_1,
+				repoRev: REV_1,
+				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+			},
+			// WRITER_B: head.rev === repoRev, but digest mismatches -> MUST pull and recover via snapshot
+			{
+				did: WRITER_B,
+				spaceRev: REV_2,
+				repoRev: REV_1,
+				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_2 }],
+			},
+			// WRITER_C: head.rev > repoRev -> skipped with 0 network calls
+			{
+				did: WRITER_C,
+				spaceRev: REV_3,
+				repoRev: REV_1,
+				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+			},
+			// WRITER_D: head is behind -> pulled incrementally
+			{
+				did: WRITER_D,
+				spaceRev: REV_4,
+				repoRev: REV_2,
+				records: [
+					{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 },
+					{ collection: 'app.bsky.feed.post', rkey: 'b', value: RECORD_2 },
+				],
+				ops: [
+					{
+						rev: REV_2,
+						collection: 'app.bsky.feed.post',
+						rkey: 'b',
+						cid: CID.toString(RECORD_2_CID),
+						prev: null,
+						value: RECORD_2,
+					},
+				],
+			},
+		]);
+
+		const heads = new Map<Did, PullRepoCheckpoint>([
+			[WRITER_A, { rev: REV_1, state: initialA.state }],
+			[WRITER_B, { rev: REV_1, state: initialB.state }],
+			[WRITER_C, { rev: REV_2, state: new LtHash().state() }],
+			[WRITER_D, { rev: REV_1, state: initialA.state }],
+		]);
+
+		const pass = reader.pass({
+			head: (repo) => heads.get(repo),
+		});
+
+		const outcomes: SpaceWriterOutcome[] = [];
+		for await (const outcome of pass) {
+			outcomes.push(outcome);
+		}
+
+		expect(writerState.get(WRITER_A)!.pullCalls).toBe(0);
+		expect(writerState.get(WRITER_C)!.pullCalls).toBe(0);
+		expect(writerState.get(WRITER_B)!.pullCalls).toBeGreaterThan(0);
+		expect(writerState.get(WRITER_D)!.pullCalls).toBeGreaterThan(0);
+
+		const byRepo = new Map(outcomes.map((o) => [o.repo, o]));
+		expect(byRepo.has(WRITER_A)).toBe(false);
+		expect(byRepo.has(WRITER_C)).toBe(false);
+		expect(byRepo.get(WRITER_B)).toMatchObject({ type: 'pulled', result: { type: 'snapshot' } });
+		expect(byRepo.get(WRITER_D)).toMatchObject({ type: 'pulled', result: { type: 'changes' } });
+
+		const end = pass.result();
+		expect(end.type).toBe('completed');
+		if (end.type === 'completed') {
+			expect(end.complete).toBe(true);
+			// skipped writers remain in end.writers so full-pass pruning does not drop them
+			expect(end.writers).toEqual([WRITER_A, WRITER_B, WRITER_C, WRITER_D]);
+			expect(end.checkpoint.spaceRev).toBe(REV_4);
+		}
+	});
+
+	it('classifies unavailable vs failed writers and advances checkpoint only past the contiguous settled prefix', async () => {
+		const { reader } = await setupMultiWriterEnv([
+			// settled: unavailable (no_kem_key)
+			{ did: WRITER_A, spaceRev: REV_2, didMode: 'no_kem_key' },
+			// settled: unavailable (space_not_found)
+			{ did: WRITER_B, spaceRev: REV_3, hostError: { error: 'SpaceNotFound', status: 404 } },
+			// FAILED: transient 503 -> blocks checkpoint here!
+			{ did: WRITER_C, spaceRev: REV_4, hostError: { error: 'UpstreamTimeout', status: 503 } },
+			// settled after failure: pulled successfully (still yielded, but checkpoint stops at REV_3)
+			{ did: WRITER_D, spaceRev: REV_5 },
+		]);
+
+		// incremental pass with a failure preserves seenAt and stops at REV_3
+		const priorSeenAt = Date.now() - 60_000;
+		const priorCheckpoint: SpaceCheckpoint = { spaceRev: REV_1, seenAt: priorSeenAt };
+		const incPass = reader.pass({ checkpoint: priorCheckpoint, concurrency: 4 });
+		const incOutcomes: SpaceWriterOutcome[] = [];
+		for await (const outcome of incPass) {
+			incOutcomes.push(outcome);
+		}
+
+		const byRepo = new Map(incOutcomes.map((o) => [o.repo, o]));
+		const writerAOutcome = byRepo.get(WRITER_A);
+		expect(writerAOutcome).toMatchObject({
+			type: 'unavailable',
+			repo: WRITER_A,
+			spaceRev: REV_2,
+			reason: 'no_kem_key',
+		});
+		if (writerAOutcome?.type === 'unavailable') {
+			expect(writerAOutcome.error).toBeInstanceOf(SpaceHostResolutionError);
+		}
+		expect(byRepo.get(WRITER_B)).toMatchObject({
+			type: 'unavailable',
+			repo: WRITER_B,
+			spaceRev: REV_3,
+			reason: 'space_not_found',
+		});
+		expect(byRepo.get(WRITER_C)).toMatchObject({
+			type: 'failed',
+			repo: WRITER_C,
+			spaceRev: REV_4,
+		});
+		expect(byRepo.get(WRITER_D)).toMatchObject({
+			type: 'pulled',
+			repo: WRITER_D,
+			spaceRev: REV_5,
+			result: { type: 'snapshot' },
+		});
+
+		const incEnd = incPass.result();
+		expect(incEnd.type).toBe('completed');
+		if (incEnd.type === 'completed') {
+			expect(incEnd.complete).toBe(false);
+			expect(incEnd.failed).toEqual([WRITER_C]);
+			expect(incEnd.checkpoint).toEqual({ spaceRev: REV_3, seenAt: priorSeenAt });
+		}
+
+		// full pass where index 0 fails: omits spaceRev so next pass stays whole, refreshes seenAt
+		const { reader: firstFailReader } = await setupMultiWriterEnv([
+			{ did: WRITER_A, spaceRev: REV_1, hostError: 'network' },
+			{ did: WRITER_B, spaceRev: REV_2, didMode: 'no_pds' },
+			{ did: WRITER_C, spaceRev: REV_3, didMode: 'invalid_pds' },
+			{ did: WRITER_D, spaceRev: REV_4, didMode: 'invalid_kem_key' },
+			{ did: WRITER_E, spaceRev: REV_5, hostError: { error: 'RepoDeactivated', status: 400 } },
+		]);
+
+		const fullPass = firstFailReader.pass({
+			// expired prior checkpoint with a higher spaceRev -> full listing must NOT keep REV_5 past failing REV_1
+			checkpoint: { spaceRev: REV_5, seenAt: Date.now() - SPACE_REMOVAL_RETENTION_MS - 1_000 },
+		});
+		const fullOutcomes: SpaceWriterOutcome[] = [];
+		for await (const outcome of fullPass) {
+			fullOutcomes.push(outcome);
+		}
+		const fullByRepo = new Map(fullOutcomes.map((o) => [o.repo, o]));
+		expect(fullByRepo.get(WRITER_A)).toMatchObject({ type: 'failed' });
+		expect(fullByRepo.get(WRITER_B)).toMatchObject({ type: 'unavailable', reason: 'no_pds' });
+		expect(fullByRepo.get(WRITER_C)).toMatchObject({ type: 'unavailable', reason: 'invalid_pds' });
+		expect(fullByRepo.get(WRITER_D)).toMatchObject({ type: 'unavailable', reason: 'invalid_kem_key' });
+		expect(fullByRepo.get(WRITER_E)).toMatchObject({ type: 'unavailable', reason: 'deactivated' });
+
+		const fullEnd = fullPass.result();
+		expect(fullEnd.type).toBe('completed');
+		if (fullEnd.type === 'completed') {
+			expect(fullEnd.complete).toBe(true);
+			expect(fullEnd.failed).toEqual([WRITER_A]);
+			expect(fullEnd.checkpoint.spaceRev).toBeUndefined();
+		}
+
+		// full pass where index 0 settles and index 1 fails: advances spaceRev to REV_1 (not expired REV_5)
+		const { reader: midFailFullReader } = await setupMultiWriterEnv([
+			{ did: WRITER_A, spaceRev: REV_1 },
+			{ did: WRITER_B, spaceRev: REV_2, hostError: 'network' },
+		]);
+		const midFailFullPass = midFailFullReader.pass({
+			checkpoint: { spaceRev: REV_5, seenAt: Date.now() - SPACE_REMOVAL_RETENTION_MS - 1_000 },
+		});
+		for await (const _o of midFailFullPass) {
+			// drain
+		}
+		const midFailFullEnd = midFailFullPass.result();
+		expect(midFailFullEnd.type).toBe('completed');
+		if (midFailFullEnd.type === 'completed') {
+			expect(midFailFullEnd.complete).toBe(true);
+			expect(midFailFullEnd.failed).toEqual([WRITER_B]);
+			expect(midFailFullEnd.checkpoint.spaceRev).toBe(REV_1);
+		}
+	});
+
+	it('returns space-level deleted/denied/suspended on listing errors and mid-pass authority revocation', async () => {
+		// authority error during listWriters -> returns union arm with 0 yielded outcomes
+		for (const [wire, status, expected] of [
+			['SpaceDeleted', 410, { type: 'deleted' }],
+			['SpaceNotFound', 404, { type: 'denied', reason: 'not_found' }],
+			['RepoTakendown', 400, { type: 'suspended', reason: 'takendown' }],
+		] as const) {
+			const { reader } = await setupMultiWriterEnv([{ did: WRITER_A, spaceRev: REV_1 }], {
+				authorityListError: { error: wire, status },
+			});
+			const pass = reader.pass();
+			const outcomes: SpaceWriterOutcome[] = [];
+			for await (const o of pass) {
+				outcomes.push(o);
+			}
+			expect(outcomes).toEqual([]);
+			expect(pass.result()).toEqual(expected);
+		}
+
+		// mid-pass: credential revoked on WRITER_A -> re-authorize gets SpaceDeleted / SpaceNotFound / RepoSuspended
+		for (const [wire, status, expected] of [
+			['SpaceDeleted', 410, { type: 'deleted' }],
+			['SpaceNotFound', 404, { type: 'denied', reason: 'not_found' }],
+			['RepoSuspended', 400, { type: 'suspended', reason: 'suspended' }],
+		] as const) {
+			const { reader } = await setupMultiWriterEnv(
+				[
+					{ did: WRITER_A, spaceRev: REV_1 },
+					{ did: WRITER_B, spaceRev: REV_2, delayMs: 200 },
+				],
+				{
+					revokeOnWriter: WRITER_A,
+					authorityAuthErrorAfterFirst: { error: wire, status },
+				},
+			);
+			const pass = reader.pass({ concurrency: 2 });
+			for await (const _o of pass) {
+				// drain
+			}
+			expect(pass.result()).toEqual(expected);
+		}
+
+		// unexpected 500 during listWriters still throws
+		const { reader: errReader } = await setupMultiWriterEnv([{ did: WRITER_A, spaceRev: REV_1 }], {
+			authorityListError: { error: 'InternalServerError', status: 500 },
+		});
+		const errPass = errReader.pass();
+		await expect(async () => {
+			for await (const _o of errPass) {
+				// drain
+			}
+		}).rejects.toThrow(ClientResponseError);
+		expect(() => errPass.result()).toThrow(/not finished/);
+	});
+
+	it('enforces bounded concurrency, propagates caller callback/delegation errors, and cancels on break or abort', async () => {
+		// invalid concurrency throws RangeError
+		const { reader: baseReader } = await setupMultiWriterEnv([]);
+		expect(() => baseReader.pass({ concurrency: 0 })).toThrow(RangeError);
+		expect(() => baseReader.pass({ concurrency: 1.5 })).toThrow(RangeError);
+
+		// peak concurrency never exceeds configured bound
+		let inFlight = 0;
+		let peak = 0;
+		const { reader: boundedReader } = await setupMultiWriterEnv(
+			[WRITER_A, WRITER_B, WRITER_C, WRITER_D, WRITER_E].map((did, i) => ({
+				did,
+				spaceRev: [REV_1, REV_2, REV_3, REV_4, REV_5][i]!,
+				delayMs: 15,
+				onPullStart: () => {
+					inFlight++;
+					peak = Math.max(peak, inFlight);
+				},
+				onPullEnd: () => {
+					inFlight--;
+				},
+			})),
+		);
+		const boundedPass = boundedReader.pass({ concurrency: 2 });
+		let count = 0;
+		for await (const _outcome of boundedPass) {
+			count++;
+		}
+		expect(count).toBe(5);
+		expect(peak).toBeLessThanOrEqual(2);
+		expect(boundedPass.result()).toMatchObject({ type: 'completed', failed: [] });
+
+		// early break aborts in-flight pulls and leaves pass.result() throwing
+		const breakPass = boundedReader.pass({ concurrency: 2 });
+		for await (const _outcome of breakPass) {
+			break;
+		}
+		expect(() => breakPass.result()).toThrow(/not finished/);
+
+		// caller head() error throws rather than turning into 'failed'
+		const headBoom = new Error('local db offline');
+		const headErrPass = boundedReader.pass({
+			head: () => {
+				throw headBoom;
+			},
+		});
+		await expect(async () => {
+			for await (const _o of headErrPass) {
+				// drain
+			}
+		}).rejects.toThrow(headBoom);
+
+		// caller invalid head.state throws TypeError
+		const badStatePass = boundedReader.pass({
+			head: () => ({ rev: REV_1, state: new Uint8Array(10) }),
+		});
+		await expect(async () => {
+			for await (const _o of badStatePass) {
+				// drain
+			}
+		}).rejects.toThrow(TypeError);
+
+		// caller lookup() error throws rather than turning into 'failed'
+		const initialA = await writeSpaceRepoArchive({
+			space: SPACE,
+			repo: WRITER_A,
+			rev: REV_1,
+			records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+		});
+		const lookupBoom = new Error('lookup db failed');
+		const { reader: lookupReader } = await setupMultiWriterEnv([
+			{
+				did: WRITER_A,
+				spaceRev: REV_2,
+				repoRev: REV_2,
+				records: [
+					{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 },
+					{ collection: 'app.bsky.feed.post', rkey: 'b', value: RECORD_2 },
+				],
+				ops: [
+					{
+						rev: REV_2,
+						collection: 'app.bsky.feed.post',
+						rkey: 'b',
+						cid: CID.toString(RECORD_2_CID),
+						prev: null,
+						value: RECORD_2,
+					},
+				],
+			},
+		]);
+		const lookupErrPass = lookupReader.pass({
+			head: () => ({ rev: REV_1, state: initialA.state }),
+			lookup: () => {
+				throw lookupBoom;
+			},
+		});
+		await expect(async () => {
+			for await (const _o of lookupErrPass) {
+				// drain
+			}
+		}).rejects.toThrow(lookupBoom);
+
+		// mid-pass delegation failure throws SpaceDelegationError
+		const { reader: delFailReader } = await setupMultiWriterEnv([{ did: WRITER_A, spaceRev: REV_1 }], {
+			revokeOnWriter: WRITER_A,
+			delegationShouldFailOnRetry: true,
+		});
+		const delFailPass = delFailReader.pass();
+		await expect(async () => {
+			for await (const _o of delFailPass) {
+				// drain
+			}
+		}).rejects.toThrow(SpaceDelegationError);
+
+		// signal abort throws signal.reason
+		const ac = new AbortController();
+		const abortPass = boundedReader.pass({ concurrency: 2, signal: ac.signal });
+		setTimeout(() => ac.abort(new Error('pass cancelled')), 5);
+		await expect(async () => {
+			for await (const _o of abortPass) {
+				// drain
+			}
+		}).rejects.toThrow('pass cancelled');
 	});
 });
