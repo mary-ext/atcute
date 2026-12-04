@@ -684,13 +684,15 @@ describe('credentialHeaders', () => {
 			keyId: holderDidKey,
 			keypair: authorityKey,
 		});
+		const now = Date.now();
 		const credential = {
 			token,
 			space: SPACE,
 			keypair: holderKey,
 			keyId: holderDidKey,
-			issuedAt: Date.now(),
-			expiresAt: Date.now() + 600_000,
+			issuedAt: now,
+			expiresAt: now + 600_000,
+			renewAt: now + 540_000,
 		};
 
 		const h1 = await credentialHeaders(credential, SERVICE_A);
@@ -728,13 +730,15 @@ describe('credentialHeaders', () => {
 			keyId: holderDidKey,
 			keypair: authorityKey,
 		});
+		const now = Date.now();
 		const credential = {
 			token,
 			space: SPACE,
 			keypair: holderKey,
 			keyId: holderDidKey,
-			issuedAt: Date.now(),
-			expiresAt: Date.now() + 600_000,
+			issuedAt: now,
+			expiresAt: now + 600_000,
+			renewAt: now + 540_000,
 		};
 
 		await expect(credentialHeaders(credential, 'did:bad:not valid')).rejects.toThrow(TypeError);
@@ -749,5 +753,46 @@ describe('credentialHeaders', () => {
 		const recovered = await credentialHeaders(credential, SERVICE_A);
 		expect(recovered['atproto-space-audience']).toBe(SERVICE_A);
 		expect(signSpy).toHaveBeenCalledTimes(2);
+	});
+
+	it('computes renewAt on SpaceCredential with default, custom, and half-lifetime capped leeway', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const didResolver: DidDocumentResolver = {
+			resolve: async (did) => makeDidDoc(did, 'https://authority.example'),
+		};
+
+		const makeFetch = (expiresIn: number): typeof fetch => {
+			return async (input, init) => {
+				const body: {
+					space: SpaceRef;
+					credentialKey: `did:key:${string}`;
+				} = await new Request(input, init).json();
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: body.space,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+					expiresIn,
+				});
+				return Response.json({ credential: jwt });
+			};
+		};
+
+		// 600s lifetime with default 60s leeway -> renewAt = expiresAt - 60_000
+		const cDefault = await authorizeSpaceSync(SPACE, { didResolver, fetch: makeFetch(600) });
+		expect(cDefault.renewAt).toBe(cDefault.expiresAt - 60_000);
+
+		// 600s lifetime with custom 120s leeway -> renewAt = expiresAt - 120_000
+		const resolver = new XrpcSpaceCredentialResolver({
+			didResolver,
+			leeway: 120_000,
+			fetch: makeFetch(600),
+		});
+		const cCustom = await resolver.resolve(SPACE);
+		expect(cCustom.renewAt).toBe(cCustom.expiresAt - 120_000);
+
+		// 20s lifetime with default 60s leeway -> capped at half lifetime (10_000ms)
+		const cShort = await authorizeSpaceSync(SPACE, { didResolver, fetch: makeFetch(20) });
+		expect(cShort.renewAt).toBe(cShort.expiresAt - 10_000);
 	});
 });

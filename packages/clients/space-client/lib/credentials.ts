@@ -56,6 +56,8 @@ export interface SpaceCredential {
 	readonly issuedAt: number;
 	/** expiration timestamp in milliseconds since Unix epoch */
 	readonly expiresAt: number;
+	/** recommended renewal timestamp in milliseconds since Unix epoch */
+	readonly renewAt: number;
 	/** space revision returned by `authorizeSpaceSync`, omitted before the first update */
 	readonly spaceRev?: Tid;
 }
@@ -124,6 +126,12 @@ export interface SpaceCredentialExchangeOptions {
 	readonly clientAttestationProvider?: ClientAttestationProvider;
 	/** webhook registration provider renewed with every credential */
 	readonly notifyRegistrationProvider?: NotifyRegistrationProvider;
+	/**
+	 * renew credentials when within this many milliseconds of expiry, capped at half the credential's lifetime
+	 *
+	 * @default 60_000
+	 */
+	readonly leeway?: number;
 	/** custom `fetch` implementation for `authorizeSpaceSync` requests */
 	readonly fetch?: typeof globalThis.fetch;
 }
@@ -134,13 +142,6 @@ export interface AuthorizeSpaceSyncOptions
 
 /** options for {@link XrpcSpaceCredentialResolver} */
 export interface XrpcSpaceCredentialResolverOptions extends SpaceCredentialExchangeOptions {
-	/**
-	 * renew cached credentials when within this many milliseconds of expiry, capped at half the credential's
-	 * lifetime
-	 *
-	 * @default 60_000
-	 */
-	readonly leeway?: number;
 	/**
 	 * maximum cached credentials to retain before evicting expired or oldest entries
 	 *
@@ -209,6 +210,15 @@ const isPossibleMigrationError = (err: SpaceCredentialResolutionError): boolean 
 
 // #region credential exchange & resolver
 
+const DEFAULT_CREDENTIAL_LEEWAY = 60_000;
+
+const computeRenewAt = (issuedAt: number, expiresAt: number, leeway: number): number => {
+	const lifetime = Math.max(0, expiresAt - issuedAt);
+	const clampedLeeway = Number.isFinite(leeway) ? Math.max(0, leeway) : DEFAULT_CREDENTIAL_LEEWAY;
+	const effectiveLeeway = Math.min(clampedLeeway, lifetime / 2);
+	return expiresAt - effectiveLeeway;
+};
+
 /**
  * performs an uncached `com.atproto.space.authorizeSpaceSync` exchange against the space authority's PDS,
  * retrying once on rejected tokens or authority PDS migration.
@@ -237,6 +247,7 @@ export const authorizeSpaceSync = async (
 		delegationTokenProvider,
 		clientAttestationProvider,
 		notifyRegistrationProvider,
+		leeway = DEFAULT_CREDENTIAL_LEEWAY,
 		fetch: fetchImpl = globalThis.fetch,
 		signal,
 		noCache,
@@ -361,13 +372,17 @@ export const authorizeSpaceSync = async (
 			);
 		}
 
+		const issuedAt = parsedToken.payload.iat * 1000;
+		const expiresAt = parsedToken.payload.exp * 1000;
+
 		return {
 			token: output.credential,
 			space,
 			keypair,
 			keyId,
-			issuedAt: parsedToken.payload.iat * 1000,
-			expiresAt: parsedToken.payload.exp * 1000,
+			issuedAt,
+			expiresAt,
+			renewAt: computeRenewAt(issuedAt, expiresAt, leeway),
 			spaceRev: output.spaceRev,
 		};
 	};
@@ -445,7 +460,6 @@ interface InflightEntry {
  */
 export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	readonly #config: SpaceCredentialExchangeOptions;
-	readonly #leeway: number;
 	readonly #maxEntries: number;
 	readonly #cached = new Map<SpaceRef, SpaceCredential>();
 	readonly #inflight = new Map<SpaceRef, InflightEntry>();
@@ -461,9 +475,9 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 			delegationTokenProvider: options.delegationTokenProvider,
 			clientAttestationProvider: options.clientAttestationProvider,
 			notifyRegistrationProvider: options.notifyRegistrationProvider,
+			leeway: options.leeway ?? DEFAULT_CREDENTIAL_LEEWAY,
 			fetch: options.fetch,
 		};
-		this.#leeway = options.leeway ?? 60_000;
 		this.#maxEntries = options.maxEntries ?? 1024;
 	}
 
@@ -615,8 +629,7 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	}
 
 	#isFresh(cred: SpaceCredential, now: number): boolean {
-		const effectiveLeeway = Math.min(this.#leeway, Math.max(0, (cred.expiresAt - cred.issuedAt) / 2));
-		return now + effectiveLeeway < cred.expiresAt;
+		return now < cred.renewAt;
 	}
 
 	#prune(now: number): void {

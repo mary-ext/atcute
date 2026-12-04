@@ -89,14 +89,16 @@ const makeSignedHeaders = async (
 		keyId: holderDidKey,
 		keypair: authorityKey,
 	});
+	const now = Date.now();
 	const headers = await credentialHeaders(
 		{
 			token,
 			space,
 			keypair: holderKey,
 			keyId: holderDidKey,
-			issuedAt: Date.now(),
-			expiresAt: Date.now() + 600_000,
+			issuedAt: now,
+			expiresAt: now + 600_000,
+			renewAt: now + 540_000,
 		},
 		audience,
 	);
