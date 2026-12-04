@@ -9,7 +9,7 @@ npm install @atcute/crypto
 this package provides key generation, signing, and verification for the two elliptic curve systems
 used by AT Protocol to certify identity and repository data:
 
-- `p256`: uses WebCrypto API
+- `p256`: uses `node:crypto` on Node.js and Bun, WebCrypto API elsewhere
 - `secp256k1`: uses `node:crypto` on Node.js, [`@noble/secp256k1`][noble-secp256k1] elsewhere
 
 [noble-secp256k1]: https://github.com/paulmillr/noble-secp256k1

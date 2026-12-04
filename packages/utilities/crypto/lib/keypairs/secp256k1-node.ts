@@ -51,7 +51,7 @@ const ASN1_ALGORITHM_IDENTIFIER = Uint8Array.from([
 	/******/ ...[/* 1.3.132.0.10 (ansip256k1) */ 0x2b, 0x81, 0x04, 0x00, 0x0a],
 ]);
 
-// @see p256.ts
+// @see p256-web.ts
 /** @internal */
 export const PKCS8_PRIVATE_KEY_PREFIX = Uint8Array.from([
 	...[/* SEQ */ 0x30, /* len */ 0x3e], // PrivateKeyInfo

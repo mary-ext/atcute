@@ -22,6 +22,12 @@
 	"type": "module",
 	"sideEffects": false,
 	"imports": {
+		"#keypairs/p256": {
+			"deno": "./dist/keypairs/p256-web.js",
+			"bun": "./dist/keypairs/p256-node.js",
+			"node": "./dist/keypairs/p256-node.js",
+			"default": "./dist/keypairs/p256-web.js"
+		},
 		"#keypairs/secp256k1": {
 			"bun": "./dist/keypairs/secp256k1-web.js",
 			"deno": "./dist/keypairs/secp256k1-deno.js",

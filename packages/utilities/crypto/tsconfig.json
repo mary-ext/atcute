@@ -23,6 +23,7 @@
 		"declaration": true,
 		"stripInternal": true,
 		"paths": {
+			"#keypairs/p256": ["./lib/keypairs/p256-web.ts"],
 			"#keypairs/secp256k1": ["./lib/keypairs/secp256k1-web.ts"]
 		},
 		"erasableSyntaxOnly": true
