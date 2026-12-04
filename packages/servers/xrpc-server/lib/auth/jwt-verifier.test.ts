@@ -353,6 +353,27 @@ describe('ServiceJwtVerifier', () => {
 		await expectAuthError(verifier.verifyToken('not-a-jwt', { lxm }), 'BadJwt');
 	});
 
+	it('matches the Bearer scheme case-insensitively and rejects empty tokens', async () => {
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: makeResolver(keypair),
+		});
+
+		const jwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm });
+
+		for (const header of [`bearer ${jwt}`, `BEARER   ${jwt}  `]) {
+			const req = new Request('http://example.com/xrpc/com.example.method', {
+				headers: { authorization: header },
+			});
+			await expect(verifier.verifyRequest(req, { lxm })).resolves.toMatchObject({ issuer: issuerDid });
+		}
+
+		const emptyReq = new Request('http://example.com/xrpc/com.example.method', {
+			headers: { authorization: 'Bearer   ' },
+		});
+		await expectAuthError(verifier.verifyRequest(emptyReq, { lxm }), 'MissingBearer');
+	});
+
 	it('allowlists JWT typ values and rejects other token profiles before DID resolution', async () => {
 		const resolve = vi.fn(makeResolver(keypair).resolve);
 		const verifier = new ServiceJwtVerifier({

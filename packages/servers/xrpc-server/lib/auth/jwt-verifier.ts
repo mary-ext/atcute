@@ -16,6 +16,7 @@ type SupportedKid = `#${string}`;
 const DEFAULT_KID: SupportedKid = '#atproto';
 
 const SUPPORTED_ALGS = new Set(['ES256', 'ES256K']);
+const BEARER_RE = /^bearer\s+(\S+)$/i;
 
 const isAllowedTyp = (typ: string | undefined): boolean => {
 	if (typ === undefined) {
@@ -24,6 +25,11 @@ const isAllowedTyp = (typ: string | undefined): boolean => {
 
 	const lower = typ.toLowerCase();
 	return lower === 'jwt' || lower === 'application/jwt';
+};
+
+const extractBearerToken = (authorization: string): string | null => {
+	const match = BEARER_RE.exec(authorization.trim());
+	return match !== null ? match[1]! : null;
 };
 
 /**
@@ -94,8 +100,6 @@ export interface VerifiedJwt {
 	lxm: Nsid;
 }
 
-const BEARER_PREFIX = 'Bearer ';
-
 export class ServiceJwtVerifier {
 	didDocResolver: DidDocumentResolver;
 	acceptAudiences: (Did | AtprotoAudience)[] | null;
@@ -135,11 +139,10 @@ export class ServiceJwtVerifier {
 			});
 		}
 
-		if (!authorization.startsWith(BEARER_PREFIX)) {
+		const token = extractBearerToken(authorization);
+		if (token === null) {
 			throw authError({ error: 'MissingBearer', description: `expected a bearer token` });
 		}
-
-		const token = authorization.slice(BEARER_PREFIX.length).trim();
 
 		return this.verifyToken(token, {
 			...options,
