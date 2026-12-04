@@ -137,9 +137,25 @@ export class FailedSpaceCredentialResolutionError extends SpaceCredentialResolut
 
 // #region reader and host errors
 
-/** error raised when a DID document lacks a required `#atproto_pds` endpoint or `#atproto_kem` key */
+/** reason a DID document could not be resolved to a usable space host or `#atproto_kem` key */
+export type SpaceHostResolutionReason = 'no_pds' | 'invalid_pds' | 'no_kem_key' | 'invalid_kem_key';
+
+/** error raised when a DID document lacks a usable `#atproto_pds` endpoint or `#atproto_kem` key */
 export class SpaceHostResolutionError extends SpaceError {
 	override name = 'SpaceHostResolutionError';
+	readonly reason: SpaceHostResolutionReason;
+
+	/**
+	 * creates a new space host resolution error.
+	 *
+	 * @param message human-readable error description
+	 * @param reason classification of the missing or invalid DID document material
+	 * @param options optional error options such as `cause`
+	 */
+	constructor(message: string, reason: SpaceHostResolutionReason, options?: ErrorOptions) {
+		super(message, options);
+		this.reason = reason;
+	}
 }
 
 /** reason a writer's repository is unavailable on its host */

@@ -245,7 +245,10 @@ export const authorizeSpaceSync = async (
 			const doc = await didResolver.resolve(spaceDid, { signal, noCache: bypassCache });
 			const pds = getPdsEndpoint(doc);
 			if (!pds) {
-				throw new SpaceHostResolutionError(`DID document for ${spaceDid} has no #atproto_pds endpoint`);
+				throw new SpaceHostResolutionError(
+					`DID document for ${spaceDid} has no #atproto_pds endpoint`,
+					'no_pds',
+				);
 			}
 			return assertValidPdsUrl(pds, spaceDid);
 		} catch (cause) {

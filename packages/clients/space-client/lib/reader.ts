@@ -1122,7 +1122,7 @@ export class SpaceReader {
 
 		const pds = getPdsEndpoint(doc);
 		if (!pds) {
-			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_pds endpoint`);
+			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_pds endpoint`, 'no_pds');
 		}
 		const validPds = assertValidPdsUrl(pds, did);
 
@@ -1131,14 +1131,14 @@ export class SpaceReader {
 		}
 
 		if (!material) {
-			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_kem key`);
+			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_kem key`, 'no_kem_key');
 		}
 
 		let kemKey: DidKeyString;
 		try {
 			kemKey = p256DidKeyFromVerificationMaterial(material);
 		} catch (cause) {
-			throw new SpaceHostResolutionError(`invalid #atproto_kem key for ${did}`, { cause });
+			throw new SpaceHostResolutionError(`invalid #atproto_kem key for ${did}`, 'invalid_kem_key', { cause });
 		}
 
 		return { pds: validPds, kemKey, fresh };

@@ -631,6 +631,9 @@ describe('space credential resolver', () => {
 		expect(noPdsErr).toBeInstanceOf(FailedSpaceCredentialResolutionError);
 		if (noPdsErr instanceof FailedSpaceCredentialResolutionError) {
 			expect(noPdsErr.cause).toBeInstanceOf(SpaceHostResolutionError);
+			if (noPdsErr.cause instanceof SpaceHostResolutionError) {
+				expect(noPdsErr.cause.reason).toBe('no_pds');
+			}
 		}
 
 		const unsafeErr = await authorizeSpaceSync(SPACE, {
@@ -640,6 +643,7 @@ describe('space credential resolver', () => {
 		if (unsafeErr instanceof FailedSpaceCredentialResolutionError) {
 			expect(unsafeErr.cause).toBeInstanceOf(SpaceHostResolutionError);
 			if (unsafeErr.cause instanceof SpaceHostResolutionError) {
+				expect(unsafeErr.cause.reason).toBe('invalid_pds');
 				expect(unsafeErr.cause.message).toMatch(/expected https:/);
 			}
 		}

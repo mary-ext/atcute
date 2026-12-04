@@ -13,7 +13,9 @@ export const assertValidPdsUrl = (pds: string, did: Did): string => {
 	try {
 		parsed = new URL(pds);
 	} catch (cause) {
-		throw new SpaceHostResolutionError(`invalid #atproto_pds endpoint for ${did}: ${pds}`, { cause });
+		throw new SpaceHostResolutionError(`invalid #atproto_pds endpoint for ${did}: ${pds}`, 'invalid_pds', {
+			cause,
+		});
 	}
 
 	if (parsed.protocol === 'https:') {
@@ -26,5 +28,6 @@ export const assertValidPdsUrl = (pds: string, did: Did): string => {
 
 	throw new SpaceHostResolutionError(
 		`unsafe #atproto_pds endpoint for ${did}: expected https: (got ${parsed.protocol})`,
+		'invalid_pds',
 	);
 };
