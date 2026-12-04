@@ -7,7 +7,7 @@ export const PAIR_MARKER = 0x01;
 export const END_MARKER = 0x00;
 
 /** @internal */
-export const MAX_VARINT_BYTES = 9;
+export const MAX_VARINT_BYTES = 8;
 
 /** @internal */
 export const DEFAULT_MAX_META_LENGTH = 5 * 1024 * 1024;

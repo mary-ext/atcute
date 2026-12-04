@@ -1,9 +1,10 @@
+import * as varint from '@atcute/varint';
+
 import {
 	DEFAULT_MAX_KEY_LENGTH,
 	DEFAULT_MAX_META_LENGTH,
 	DEFAULT_MAX_VALUE_LENGTH,
 	END_MARKER,
-	MAX_VARINT_BYTES,
 	PAIR_MARKER,
 	STAR_MAGIC,
 } from './constants.ts';
@@ -118,7 +119,7 @@ const readHeader = (source: Uint8Array, maxMetaLength: number): StarHeader => {
 };
 
 const readFrame = (source: Uint8Array, offset: number, maxLength: number): { start: number; end: number } => {
-	const { value: length, nextOffset: start } = readLength(source, offset);
+	const { value: length, nextOffset: start } = varint.decode(source, offset);
 	if (length > maxLength) {
 		throw new RangeError(`star frame exceeds limit; length=${length} limit=${maxLength}`);
 	}
@@ -129,26 +130,4 @@ const readFrame = (source: Uint8Array, offset: number, maxLength: number): { sta
 	}
 
 	return { start, end };
-};
-
-// STAR limits varints to nine bytes (63 bits) and distinguishes truncation from overlong input
-const readLength = (source: Uint8Array, offset: number): { value: number; nextOffset: number } => {
-	let value = 0;
-
-	for (let i = 0; i < MAX_VARINT_BYTES; i++) {
-		const pos = offset + i;
-		if (pos >= source.length) {
-			throw new RangeError('unexpected end of data');
-		}
-
-		const byte = source[pos]!;
-		// bitwise shifts would truncate lengths above 32 bits
-		value += (byte & 0x7f) * 2 ** (7 * i);
-
-		if (byte < 0x80) {
-			return { value, nextOffset: pos + 1 };
-		}
-	}
-
-	throw new RangeError(`varint too long`);
 };

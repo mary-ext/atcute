@@ -194,6 +194,18 @@ describe('reader', () => {
 		await expectBothReject(header(new Uint8Array(0), new Uint8Array(10).fill(0x80)), /varint too long/);
 	});
 
+	it('rejects non-minimal varints', async () => {
+		const meta = CBOR.encode({ $type: 'test' });
+		// non-minimal meta length
+		await expectBothReject(header(meta, Uint8Array.of(meta.length | 0x80, 0x00)), /non-minimal varint/);
+
+		const base = serializeStarHeader({ $type: 'test' });
+		// non-minimal key length
+		await expectBothReject(concat([base, Uint8Array.of(1, 0x80, 0x00, 0, 0)]), /non-minimal varint/);
+		// non-minimal value length
+		await expectBothReject(concat([base, Uint8Array.of(1, 0, 0x80, 0x00, 0)]), /non-minimal varint/);
+	});
+
 	it('rejects oversized metadata before reading it', async () => {
 		// 5 MiB + 1 (5242881 = 0x81 0x80 0xc0 0x02)
 		await expectBothReject(
@@ -307,14 +319,32 @@ describe('reader', () => {
 		await expectBothReject(buf, /limit=8192/, { maxKeyLength: NaN });
 		await expectBothReject(buf, /limit=8192/, { maxKeyLength: -1 });
 
-		// Infinity clamps to MAX_SAFE_INTEGER rather than lifting bounds
-		const hugeLength = concat([
+		// varints past MAX_SAFE_INTEGER are rejected even when limits are lifted
+		const beyondSafeInt = concat([
+			serializeStarHeader({ $type: 'test' }),
+			Uint8Array.of(1, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10),
+		]);
+		await expectBothReject(beyondSafeInt, /exceeds maximum safe integer/, {
+			maxKeyLength: Infinity,
+		});
+
+		const nineByteLength = concat([
 			serializeStarHeader({ $type: 'test' }),
 			Uint8Array.of(1, 0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40),
 		]);
-		await expectBothReject(hugeLength, new RegExp(`limit=${Number.MAX_SAFE_INTEGER}`), {
+		await expectBothReject(nineByteLength, /varint too long/, {
 			maxKeyLength: Infinity,
 		});
+
+		// MAX_SAFE_INTEGER itself passes Infinity limit clamping, then fails on EOF
+		const maxSafeLength = concat([
+			serializeStarHeader({ $type: 'test' }),
+			Uint8Array.of(1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f),
+		]);
+		await expectBothReject(maxSafeLength, /unexpected end of data/, {
+			maxKeyLength: Infinity,
+		});
+		await expectBothReject(maxSafeLength, new RegExp(`length=${Number.MAX_SAFE_INTEGER} limit=8192`));
 	});
 
 	it('cancels the source when the transform fails', async () => {

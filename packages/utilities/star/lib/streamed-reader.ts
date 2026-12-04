@@ -110,19 +110,34 @@ export const fromStream = (
 			const byte = chunk[chunkPos++]!;
 			offset++;
 
-			// bitwise shifts would truncate lengths above 32 bits
-			value += (byte & 0x7f) * 2 ** (7 * i);
-
 			if (byte < 0x80) {
+				if (i > 0 && byte === 0) {
+					throw new RangeError('non-minimal varint');
+				}
+
+				if (i === MAX_VARINT_BYTES - 1 && byte > 0x0f) {
+					throw new RangeError('varint exceeds maximum safe integer');
+				}
+
+				// bitwise shifts would truncate lengths above 32 bits
+				value += byte * 2 ** (7 * i);
+
 				if (value > maxLength) {
 					throw new RangeError(`star frame exceeds limit; length=${value} limit=${maxLength}`);
 				}
 
 				return value;
 			}
+
+			// bitwise shifts would truncate lengths above 32 bits
+			value += (byte & 0x7f) * 2 ** (7 * i);
 		}
 
-		throw new RangeError(`varint too long`);
+		if (chunkPos >= chunk.length && !(await refill())) {
+			throw new RangeError('unexpected end of data');
+		}
+
+		throw new RangeError('varint too long');
 	};
 
 	const readExact = async (n: number): Promise<Uint8Array> => {
