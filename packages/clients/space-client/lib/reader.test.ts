@@ -65,6 +65,9 @@ type OpsMode =
 	| 'missing_value'
 	| 'not_found'
 	| 'invalid_cursor'
+	| 'full_recovery'
+	| 'rev_not_found'
+	| 'corrupt_mac'
 	| 'stuck_cursor'
 	| 'custom';
 
@@ -345,6 +348,15 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				if (opsMode === 'invalid_cursor') {
 					return Response.json({ error: 'InvalidCursor', message: 'compacted' }, { status: 400 });
 				}
+				if (opsMode === 'full_recovery') {
+					return Response.json(
+						{ error: 'full_repo_recovery_required', message: 'oplog evicted' },
+						{ status: 409 },
+					);
+				}
+				if (opsMode === 'rev_not_found') {
+					return Response.json({ error: 'RevNotFound', message: 'since ahead of head' }, { status: 400 });
+				}
 
 				const { commit } = await buildCommit();
 				const since = url.searchParams.get('since');
@@ -352,6 +364,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				let macHeaders: Record<string, string> = {};
 				if (macReq) {
 					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					if (corruptMac || opsMode === 'corrupt_mac') {
+						secret[0] = (secret[0]! ^ 0xff) & 0xff;
+					}
 					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 
@@ -427,6 +442,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 				let macHeaders: Record<string, string> = {};
 				if (macReq) {
 					const secret = await decapsulate(kemPriv, macReq.keyShare, kemDidKey);
+					if (corruptMac) {
+						secret[0] = (secret[0]! ^ 0xff) & 0xff;
+					}
 					macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
 				}
 				return new Response(archive, {
@@ -892,6 +910,24 @@ describe('SpaceReader', () => {
 		env.setOpsMode('invalid_cursor');
 		const invalidCursorFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(invalidCursorFallback.type).toBe('snapshot');
+
+		// full_repo_recovery_required (409) and RevNotFound (400) fall back to snapshot
+		env.setOpsMode('full_recovery');
+		const fullRecoveryFallback = await env.reader.syncRepo(WRITER, { head });
+		expect(fullRecoveryFallback.type).toBe('snapshot');
+
+		env.setOpsMode('rev_not_found');
+		const revNotFoundFallback = await env.reader.syncRepo(WRITER, { head });
+		expect(revNotFoundFallback.type).toBe('snapshot');
+
+		// SpaceMacError on listRepoOps falls back to snapshot, which still verifies its own commit MAC
+		env.setOpsMode('corrupt_mac');
+		const macFallback = await env.reader.syncRepo(WRITER, { head });
+		expect(macFallback.type).toBe('snapshot');
+
+		env.setCorruptMac(true);
+		await expect(env.reader.syncRepo(WRITER, { head })).rejects.toThrow(SpaceMacError);
+		env.setCorruptMac(false);
 
 		// stuck cursor during listRepoOps falls back to snapshot
 		env.setOpsMode('stuck_cursor');

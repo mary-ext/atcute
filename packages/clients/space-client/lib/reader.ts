@@ -399,6 +399,18 @@ interface ResolvedHost {
 	readonly fresh: boolean;
 }
 
+// `listRepoOps` host error codes that signal oplog recovery isn't possible and a full snapshot is required
+const SNAPSHOT_FALLBACK_ERRORS = new Set(['InvalidCursor', 'full_repo_recovery_required', 'RevNotFound']);
+
+const isSnapshotFallbackError = (err: unknown): boolean => {
+	if (err instanceof SpaceMacError) {
+		return true;
+	}
+	return (
+		err instanceof ClientResponseError && err.error !== undefined && SNAPSHOT_FALLBACK_ERRORS.has(err.error)
+	);
+};
+
 const CREDENTIAL_RETRY_ERRORS = new Set([
 	'CredentialRevoked',
 	'JwtExpired',
@@ -1357,7 +1369,7 @@ export class SpaceReader {
 					if (err instanceof SpaceRepoUnavailableError && err.reason === 'not_found') {
 						return { type: 'empty' };
 					}
-					if (err instanceof ClientResponseError && err.error === 'InvalidCursor') {
+					if (isSnapshotFallbackError(err)) {
 						diverged = true;
 						break;
 					}
