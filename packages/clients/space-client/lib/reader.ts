@@ -90,15 +90,15 @@ export interface SpaceWriterRemoval {
 
 /** discriminated writer update from a single `listWriters` page */
 export type SpaceWriterUpdate =
-	| ({ readonly type: 'write' } & SpaceWriterEntry)
-	| ({ readonly type: 'removed' } & SpaceWriterRemoval);
+	| ({ readonly type: 'repo_write' } & SpaceWriterEntry)
+	| ({ readonly type: 'repo_removed' } & SpaceWriterRemoval);
 
 /** options for {@link SpaceReader.writers} */
 export interface SpaceWritersOptions extends SpaceReadCallOptions {
 	/** locally persisted space checkpoint; omit for an initial full listing */
 	readonly checkpoint?: SpaceCheckpoint;
 	/** maximum checkpoint age in milliseconds before falling back to a full listing (defaults to 72 hours) */
-	readonly maxAgeMs?: number;
+	readonly retentionWindow?: number;
 	/** page size passed to `listWriters` */
 	readonly limit?: number;
 }
@@ -373,7 +373,7 @@ export class SpaceReader {
 		for (const entry of res.data.repos) {
 			if (entry.$type === 'com.atproto.space.defs#repoWrite') {
 				repos.push({
-					type: 'write',
+					type: 'repo_write',
 					repo: entry.repo,
 					repoRev: entry.repoRev,
 					data: CBOR.fromBytes(entry.data),
@@ -381,7 +381,7 @@ export class SpaceReader {
 				});
 			} else if (entry.$type === 'com.atproto.space.defs#repoRemoved') {
 				repos.push({
-					type: 'removed',
+					type: 'repo_removed',
 					repo: entry.repo,
 					spaceRev: entry.spaceRev,
 				});
@@ -406,7 +406,7 @@ export class SpaceReader {
 		const startedAt = Date.now();
 		const plan = planSpaceCatchUp(options?.checkpoint, {
 			now: startedAt,
-			maxAgeMs: options?.maxAgeMs,
+			retentionWindow: options?.retentionWindow,
 		});
 		const complete = plan.type === 'whole';
 
@@ -438,7 +438,7 @@ export class SpaceReader {
 					continue;
 				}
 
-				if (entry.type === 'write') {
+				if (entry.type === 'repo_write') {
 					removed.delete(entry.repo);
 					active.set(entry.repo, {
 						repo: entry.repo,
@@ -769,7 +769,7 @@ export class SpaceReader {
 						limit: options?.limit,
 					});
 				} catch (err) {
-					if (err instanceof SpaceRepoUnavailableError && err.reason === 'not-found') {
+					if (err instanceof SpaceRepoUnavailableError && err.reason === 'not_found') {
 						return { type: 'empty' };
 					}
 					if (err instanceof ClientResponseError && err.error === 'InvalidCursor') {
@@ -890,7 +890,7 @@ export class SpaceReader {
 		try {
 			full = await this.getRepo(repo, { signal: options?.signal });
 		} catch (err) {
-			if (err instanceof SpaceRepoUnavailableError && err.reason === 'not-found') {
+			if (err instanceof SpaceRepoUnavailableError && err.reason === 'not_found') {
 				return { type: 'empty' };
 			}
 			throw err;
@@ -1110,7 +1110,7 @@ export class SpaceReader {
 				}
 				case 'SpaceNotFound': {
 					this.#credentialResolver.evict?.(this.space, failedCred);
-					return new SpaceAccessDeniedError(this.space, 'not-found', { cause: err });
+					return new SpaceAccessDeniedError(this.space, 'not_found', { cause: err });
 				}
 				case 'RepoTakendown': {
 					return new SpaceSuspendedError(this.space, 'takendown', { cause: err });
@@ -1125,10 +1125,10 @@ export class SpaceReader {
 		} else {
 			switch (err.error) {
 				case 'RepoNotFound': {
-					return new SpaceRepoUnavailableError(audience, 'not-found', { cause: err });
+					return new SpaceRepoUnavailableError(audience, 'not_found', { cause: err });
 				}
 				case 'SpaceNotFound': {
-					return new SpaceRepoUnavailableError(audience, 'space-not-found', { cause: err });
+					return new SpaceRepoUnavailableError(audience, 'space_not_found', { cause: err });
 				}
 				case 'RepoTakendown': {
 					return new SpaceRepoUnavailableError(audience, 'takendown', { cause: err });

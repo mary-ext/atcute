@@ -134,7 +134,7 @@ export interface XrpcSpaceCredentialResolverOptions extends SpaceCredentialExcha
 	 *
 	 * @default 60_000
 	 */
-	readonly leewayMs?: number;
+	readonly leeway?: number;
 	/**
 	 * maximum number of credentials to retain in memory before evicting expired or oldest entries
 	 *
@@ -154,16 +154,16 @@ const classifyAuthorizeError = (space: SpaceRef, err: unknown): SpaceCredentialR
 				return new SpaceDeletedError(space, { cause: err });
 			}
 			case 'SpaceNotFound': {
-				return new SpaceAccessDeniedError(space, 'not-found', { cause: err });
+				return new SpaceAccessDeniedError(space, 'not_found', { cause: err });
 			}
 			case 'AccountNotAuthorized': {
-				return new SpaceAccessDeniedError(space, 'account-not-authorized', { cause: err });
+				return new SpaceAccessDeniedError(space, 'account_not_authorized', { cause: err });
 			}
 			case 'AppNotAuthorized': {
-				return new SpaceAccessDeniedError(space, 'app-not-authorized', { cause: err });
+				return new SpaceAccessDeniedError(space, 'app_not_authorized', { cause: err });
 			}
 			case 'NotAuthorized': {
-				return new SpaceAccessDeniedError(space, 'not-authorized', { cause: err });
+				return new SpaceAccessDeniedError(space, 'not_authorized', { cause: err });
 			}
 			case 'RepoTakendown': {
 				return new SpaceSuspendedError(space, 'takendown', { cause: err });
@@ -178,7 +178,7 @@ const classifyAuthorizeError = (space: SpaceRef, err: unknown): SpaceCredentialR
 				return new SpaceTokenRejectedError(space, 'delegation', { cause: err });
 			}
 			case 'InvalidClientAttestation': {
-				return new SpaceTokenRejectedError(space, 'client-attestation', { cause: err });
+				return new SpaceTokenRejectedError(space, 'client_attestation', { cause: err });
 			}
 		}
 	}
@@ -190,7 +190,7 @@ const isPossibleMigrationError = (err: SpaceCredentialResolutionError): boolean 
 	if (err instanceof FailedSpaceCredentialResolutionError) {
 		return true;
 	}
-	if (err instanceof SpaceAccessDeniedError && err.reason === 'not-found') {
+	if (err instanceof SpaceAccessDeniedError && err.reason === 'not_found') {
 		return true;
 	}
 	if (err instanceof SpaceSuspendedError && err.reason === 'deactivated') {
@@ -381,7 +381,7 @@ export const authorizeSpaceSync = async (
 				!retriedToken &&
 				classified instanceof SpaceTokenRejectedError &&
 				((classified.tokenType === 'delegation' && delegationTokenProvider !== undefined) ||
-					(classified.tokenType === 'client-attestation' && clientAttestationProvider !== undefined))
+					(classified.tokenType === 'client_attestation' && clientAttestationProvider !== undefined))
 			) {
 				retriedToken = true;
 				[delegationToken, clientAttestation] = await Promise.all([
@@ -435,7 +435,7 @@ interface InflightEntry {
  */
 export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	readonly #config: SpaceCredentialExchangeOptions;
-	readonly #leewayMs: number;
+	readonly #leeway: number;
 	readonly #maxEntries: number;
 	readonly #cached = new Map<SpaceRef, SpaceCredential>();
 	readonly #inflight = new Map<SpaceRef, InflightEntry>();
@@ -453,7 +453,7 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 			notifyRegistrationProvider: options.notifyRegistrationProvider,
 			fetch: options.fetch,
 		};
-		this.#leewayMs = options.leewayMs ?? 60_000;
+		this.#leeway = options.leeway ?? 60_000;
 		this.#maxEntries = options.maxEntries ?? 1024;
 	}
 
@@ -606,7 +606,7 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	}
 
 	#isFresh(cred: SpaceCredential, now: number): boolean {
-		const effectiveLeeway = Math.min(this.#leewayMs, Math.max(0, (cred.expiresAt - cred.issuedAt) / 2));
+		const effectiveLeeway = Math.min(this.#leeway, Math.max(0, (cred.expiresAt - cred.issuedAt) / 2));
 		return now + effectiveLeeway < cred.expiresAt;
 	}
 
@@ -718,7 +718,12 @@ export const delegationTokenProviderFromClient = (client: Client): DelegationTok
 export const delegationTokenProviderFromKeypair = (options: {
 	readonly did: Did;
 	readonly keypair: PrivateKey;
-	readonly expiresInSec?: number;
+	/**
+	 * token lifetime in seconds
+	 *
+	 * @default 60
+	 */
+	readonly expiresIn?: number;
 }): DelegationTokenProvider => {
 	return (space) => {
 		const { spaceDid } = parseSpaceRef(space);
@@ -727,7 +732,7 @@ export const delegationTokenProviderFromKeypair = (options: {
 			sub: space,
 			aud: spaceHostAud(spaceDid),
 			keypair: options.keypair,
-			expiresInSec: options.expiresInSec,
+			expiresIn: options.expiresIn,
 		});
 	};
 };
@@ -743,7 +748,12 @@ export const clientAttestationProviderFromKeypair = (options: {
 	readonly clientId: string;
 	readonly keypair: PrivateKey;
 	readonly kid?: string;
-	readonly expiresInSec?: number;
+	/**
+	 * attestation lifetime in seconds
+	 *
+	 * @default 60
+	 */
+	readonly expiresIn?: number;
 }): ClientAttestationProvider => {
 	return (aud) => {
 		return createClientAttestation({
@@ -751,7 +761,7 @@ export const clientAttestationProviderFromKeypair = (options: {
 			aud,
 			keypair: options.keypair,
 			kid: options.kid,
-			expiresInSec: options.expiresInSec,
+			expiresIn: options.expiresIn,
 		});
 	};
 };
@@ -766,18 +776,23 @@ export const clientAttestationProviderFromKeypair = (options: {
 export const clientAttestationProviderFromSigner = (options: {
 	readonly clientId: string;
 	readonly sign: (
-		token: UnsignedSpaceToken<'clientAttestation'>,
+		token: UnsignedSpaceToken<'client_attestation'>,
 		options?: { signal?: AbortSignal },
 	) => string | Promise<string>;
 	readonly kid?: string;
-	readonly expiresInSec?: number;
+	/**
+	 * attestation lifetime in seconds
+	 *
+	 * @default 60
+	 */
+	readonly expiresIn?: number;
 }): ClientAttestationProvider => {
 	return async (aud, callOptions) => {
 		const unsigned = buildClientAttestation({
 			clientId: options.clientId,
 			aud,
 			kid: options.kid,
-			expiresInSec: options.expiresInSec,
+			expiresIn: options.expiresIn,
 		});
 		return options.sign(unsigned, callOptions);
 	};

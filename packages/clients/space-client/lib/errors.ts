@@ -38,10 +38,10 @@ export class SpaceDeletedError extends SpaceCredentialResolutionError {
 
 /** reason a space authority refused to issue a credential */
 export type SpaceAccessDeniedReason =
-	| 'not-found'
-	| 'account-not-authorized'
-	| 'app-not-authorized'
-	| 'not-authorized';
+	| 'not_found'
+	| 'account_not_authorized'
+	| 'app_not_authorized'
+	| 'not_authorized';
 
 /** error raised when the space authority refuses access to the space */
 export class SpaceAccessDeniedError extends SpaceCredentialResolutionError {
@@ -83,7 +83,7 @@ export class SpaceSuspendedError extends SpaceCredentialResolutionError {
 }
 
 /** token kind rejected by the space authority during `authorizeSpaceSync` */
-export type SpaceRejectedTokenType = 'delegation' | 'client-attestation';
+export type SpaceRejectedTokenType = 'delegation' | 'client_attestation';
 
 /** error raised when the space authority rejects a delegation token or client attestation */
 export class SpaceTokenRejectedError extends SpaceCredentialResolutionError {
@@ -144,8 +144,8 @@ export class SpaceHostResolutionError extends SpaceError {
 
 /** reason a writer's repository is unavailable on its host */
 export type SpaceRepoUnavailableReason =
-	| 'not-found'
-	| 'space-not-found'
+	| 'not_found'
+	| 'space_not_found'
 	| 'takendown'
 	| 'deactivated'
 	| 'suspended';
@@ -167,7 +167,7 @@ export class SpaceRepoUnavailableError extends SpaceError {
 	 * @param options optional error options such as `cause`
 	 */
 	constructor(repo: Did, reason: SpaceRepoUnavailableReason, options?: ErrorOptions) {
-		const detail = reason === 'space-not-found' ? `space not found on repo host` : `space repo is ${reason}`;
+		const detail = reason === 'space_not_found' ? `space not found on repo host` : `space repo is ${reason}`;
 		super(`${detail}; repo=${repo}`, options);
 		this.repo = repo;
 		this.reason = reason;

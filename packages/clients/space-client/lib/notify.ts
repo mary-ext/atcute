@@ -21,7 +21,7 @@ export interface ConfirmedSpaceRegistration {
 /** decoded event from a verified `com.atproto.space.notifySpaceUpdate` notification */
 export type SpaceNotifyEvent =
 	| {
-			readonly type: 'repoWrite';
+			readonly type: 'repo_write';
 			readonly space: SpaceRef;
 			readonly repo: Did;
 			readonly repoRev: Tid;
@@ -30,19 +30,19 @@ export type SpaceNotifyEvent =
 			readonly prevSpaceRev?: Tid;
 	  }
 	| {
-			readonly type: 'repoRemoved';
+			readonly type: 'repo_removed';
 			readonly space: SpaceRef;
 			readonly repo: Did;
 			readonly spaceRev: Tid;
 			readonly prevSpaceRev?: Tid;
 	  }
 	| {
-			readonly type: 'registrationExpired';
+			readonly type: 'registration_expired';
 			readonly space: SpaceRef;
 			readonly spaceRev: Tid;
 	  }
 	| {
-			readonly type: 'spaceDeleted';
+			readonly type: 'space_deleted';
 			readonly space: SpaceRef;
 	  };
 
@@ -122,7 +122,7 @@ export class SpaceNotifyVerifier {
 				return {
 					ok: true,
 					value: {
-						type: 'repoWrite',
+						type: 'repo_write',
 						space,
 						repo: update.repo,
 						repoRev: update.repoRev,
@@ -136,7 +136,7 @@ export class SpaceNotifyVerifier {
 				return {
 					ok: true,
 					value: {
-						type: 'repoRemoved',
+						type: 'repo_removed',
 						space,
 						repo: update.repo,
 						spaceRev: update.spaceRev,
@@ -148,7 +148,7 @@ export class SpaceNotifyVerifier {
 				return {
 					ok: true,
 					value: {
-						type: 'registrationExpired',
+						type: 'registration_expired',
 						space,
 						spaceRev: update.spaceRev,
 					},
@@ -158,7 +158,7 @@ export class SpaceNotifyVerifier {
 				return {
 					ok: true,
 					value: {
-						type: 'spaceDeleted',
+						type: 'space_deleted',
 						space,
 					},
 				};

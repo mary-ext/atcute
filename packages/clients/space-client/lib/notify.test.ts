@@ -69,7 +69,7 @@ describe('SpaceNotifyVerifier', () => {
 		expect(writeRes).toEqual({
 			ok: true,
 			value: {
-				type: 'repoWrite',
+				type: 'repo_write',
 				space: SPACE,
 				repo: REPO,
 				repoRev: REV_1,
@@ -91,7 +91,7 @@ describe('SpaceNotifyVerifier', () => {
 		expect(removedRes).toEqual({
 			ok: true,
 			value: {
-				type: 'repoRemoved',
+				type: 'repo_removed',
 				space: SPACE,
 				repo: REPO,
 				spaceRev: REV_2,
@@ -109,7 +109,7 @@ describe('SpaceNotifyVerifier', () => {
 		expect(expiredRes).toEqual({
 			ok: true,
 			value: {
-				type: 'registrationExpired',
+				type: 'registration_expired',
 				space: SPACE,
 				spaceRev: REV_2,
 			},
@@ -125,7 +125,7 @@ describe('SpaceNotifyVerifier', () => {
 		expect(deletedRes).toEqual({
 			ok: true,
 			value: {
-				type: 'spaceDeleted',
+				type: 'space_deleted',
 				space: SPACE,
 			},
 		});

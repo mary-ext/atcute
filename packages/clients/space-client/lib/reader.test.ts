@@ -611,13 +611,13 @@ describe('SpaceReader', () => {
 		expect(expiredRes.checkpoint.spaceRev).toBe(REV_3);
 		expect(expiredRes.checkpoint.seenAt).toBeGreaterThan(staleSeenAt);
 
-		// custom maxAgeMs override triggers full listing
+		// custom retentionWindow override triggers full listing
 		env.seenListWritersCursors.length = 0;
-		const customMaxAgeRes = await env.reader.writers({
+		const customRetentionRes = await env.reader.writers({
 			checkpoint: { spaceRev: REV_1, seenAt: Date.now() - 10_000 },
-			maxAgeMs: 5_000,
+			retentionWindow: 5_000,
 		});
-		expect(customMaxAgeRes.complete).toBe(true);
+		expect(customRetentionRes.complete).toBe(true);
 		expect(env.seenListWritersCursors).toEqual([null, 'p2']);
 
 		env.setStuckWritersCursor(true);
@@ -965,8 +965,8 @@ describe('SpaceReader', () => {
 		await env.reader.authorize();
 
 		for (const [wire, reason] of [
-			['RepoNotFound', 'not-found'],
-			['SpaceNotFound', 'space-not-found'],
+			['RepoNotFound', 'not_found'],
+			['SpaceNotFound', 'space_not_found'],
 			['RepoTakendown', 'takendown'],
 			['RepoDeactivated', 'deactivated'],
 			['RepoSuspended', 'suspended'],
@@ -991,7 +991,7 @@ describe('SpaceReader', () => {
 			const spaceNotFoundErr = await env.reader.pullRepo(WRITER, opts).catch((e: unknown) => e);
 			expect(spaceNotFoundErr).toBeInstanceOf(SpaceRepoUnavailableError);
 			if (spaceNotFoundErr instanceof SpaceRepoUnavailableError) {
-				expect(spaceNotFoundErr.reason).toBe('space-not-found');
+				expect(spaceNotFoundErr.reason).toBe('space_not_found');
 			}
 		}
 

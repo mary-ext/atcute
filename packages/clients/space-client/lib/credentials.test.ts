@@ -65,7 +65,7 @@ describe('space credential resolver', () => {
 				} = await new Request(input, init).json();
 				authorizeCalls.push(body);
 
-				const attest = await verifySpaceToken('clientAttestation', String(body.clientAttestation), {
+				const attest = await verifySpaceToken('client_attestation', String(body.clientAttestation), {
 					getSigningKey: () => clientDidKey,
 					aud: `${AUTHORITY}#atproto_pds`,
 				});
@@ -76,7 +76,7 @@ describe('space credential resolver', () => {
 					sub: body.space,
 					keyId: body.credentialKey,
 					keypair: authorityKey,
-					expiresInSec: 600,
+					expiresIn: 600,
 				});
 
 				return Response.json({ credential: jwt, spaceRev: '3kbcq3p7ad42b' });
@@ -142,7 +142,7 @@ describe('space credential resolver', () => {
 					sub: SPACE,
 					keyId: body.credentialKey,
 					keypair: authorityKey,
-					expiresInSec: 600,
+					expiresIn: 600,
 				});
 				return Response.json({ credential: jwt });
 			},
@@ -185,7 +185,7 @@ describe('space credential resolver', () => {
 					sub: SPACE,
 					keyId: body.credentialKey,
 					keypair: authorityKey,
-					expiresInSec: 600,
+					expiresIn: 600,
 				});
 				return Response.json({ credential: jwt });
 			},
@@ -242,7 +242,7 @@ describe('space credential resolver', () => {
 				sub: body.space,
 				keyId: body.credentialKey,
 				keypair: authorityKey,
-				expiresInSec: 10, // shorter than default 60s leeway
+				expiresIn: 10, // shorter than default 60s leeway
 			});
 			return Response.json({ credential: jwt });
 		};
@@ -317,10 +317,10 @@ describe('space credential resolver', () => {
 		await expect(makeErrorResolver('SpaceDeleted').resolve(SPACE)).rejects.toThrow(SpaceDeletedError);
 
 		for (const [wire, reason] of [
-			['SpaceNotFound', 'not-found'],
-			['AccountNotAuthorized', 'account-not-authorized'],
-			['AppNotAuthorized', 'app-not-authorized'],
-			['NotAuthorized', 'not-authorized'],
+			['SpaceNotFound', 'not_found'],
+			['AccountNotAuthorized', 'account_not_authorized'],
+			['AppNotAuthorized', 'app_not_authorized'],
+			['NotAuthorized', 'not_authorized'],
 		] as const) {
 			const err = await makeErrorResolver(wire)
 				.resolve(SPACE)
