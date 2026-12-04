@@ -24,8 +24,8 @@ const signRaw = async (keypair: PrivateKeyExportable, header: unknown, payload: 
 	return `${headerB64}.${payloadB64}.${toBase64Url(signature)}`;
 };
 
-const makeResolver = (kp: PrivateKeyExportable) => ({
-	async resolve(did: Did) {
+const makeResolver = (kp: PrivateKeyExportable) => {
+	const resolve = async (did: Did) => {
 		return {
 			'@context': [],
 			id: did,
@@ -38,8 +38,10 @@ const makeResolver = (kp: PrivateKeyExportable) => ({
 				},
 			],
 		};
-	},
-});
+	};
+
+	return { resolve };
+};
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- caller-asserted shape
 const decodePortion = <T>(part: string): T => {
@@ -336,5 +338,18 @@ describe('ServiceJwtVerifier', () => {
 		const signed = await signRaw(keypair, header, payload);
 
 		await expectAuthError(verifier.verifyRequest(bearer(signed), { lxm }), 'BadJwt');
+	});
+
+	it('verifies a raw JWT string via verifyToken()', async () => {
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: makeResolver(keypair),
+		});
+
+		const jwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm });
+		const result = await verifier.verifyToken(jwt, { lxm });
+		expect(result).toEqual({ audience: audienceDid, issuer: issuerDid, lxm });
+
+		await expectAuthError(verifier.verifyToken('not-a-jwt', { lxm }), 'BadJwt');
 	});
 });

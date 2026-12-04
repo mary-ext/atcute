@@ -298,7 +298,7 @@ router.addQuery(ComExampleProtectedEndpoint, {
 `verifyRequest` parses the `Authorization: Bearer` header, verifies the token, and throws an
 `AuthRequiredError` with a populated `WWW-Authenticate: Bearer error="…"` challenge on every failure
 path. it forwards `request.signal` into DID resolution so aborted requests don't keep network calls
-alive.
+alive. use `verifyToken(token, options)` to verify a raw JWT string directly without a `Request`.
 
 additional options tune verification:
 

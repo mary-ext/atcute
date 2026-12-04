@@ -101,6 +101,7 @@ export class ServiceJwtVerifier {
 	 *   overrides it.
 	 * @param options verification options; `lxm` restricts which lexicon methods the token is allowed to
 	 *   invoke.
+	 * @returns validated JWT claims
 	 * @throws {AuthRequiredError} on missing header, malformed token, signature mismatch, audience/lxm
 	 *   rejection, replay, or expiry.
 	 */
@@ -108,19 +109,36 @@ export class ServiceJwtVerifier {
 		const authorization = request.headers.get('authorization');
 		if (authorization === null) {
 			throw new AuthRequiredError({
-				message: 'authorization header required',
+				message: `authorization header required`,
 				wwwAuthenticate: { scheme: 'Bearer' },
 			});
 		}
 
 		if (!authorization.startsWith(BEARER_PREFIX)) {
-			throw authError({ error: 'MissingBearer', description: 'expected a bearer token' });
+			throw authError({ error: 'MissingBearer', description: `expected a bearer token` });
 		}
 
 		const token = authorization.slice(BEARER_PREFIX.length).trim();
-		const signal = options.signal ?? request.signal;
 
-		const result = await this.#verifyToken(token, { lxm: options.lxm, signal });
+		return this.verifyToken(token, {
+			...options,
+			signal: options.signal ?? request.signal,
+		});
+	}
+
+	/**
+	 * verify a raw service auth JWT string and return the validated claims. throws {@link AuthRequiredError}
+	 * with a populated `WWW-Authenticate: Bearer` challenge on every failure path.
+	 *
+	 * @param token compact JWS token string (without the `Bearer ` prefix)
+	 * @param options verification options; `lxm` restricts which lexicon methods the token is allowed to
+	 *   invoke.
+	 * @returns validated JWT claims
+	 * @throws {AuthRequiredError} on malformed token, signature mismatch, audience/lxm rejection, replay, or
+	 *   expiry.
+	 */
+	async verifyToken(token: string, options: VerifyJwtOptions): Promise<VerifiedJwt> {
+		const result = await this.#verifyToken(token, options);
 		if (!result.ok) {
 			throw authError(result.error);
 		}
@@ -132,16 +150,17 @@ export class ServiceJwtVerifier {
 		issuer: Did,
 		kid: SupportedKid,
 		noCache: boolean,
-		signal: AbortSignal,
+		signal?: AbortSignal,
 	): Promise<Result<FoundPublicKey, AuthError>> {
 		let didDocument: DidDocument;
 		let key: FoundPublicKey;
 
 		// issuer resolution precedes signature verification, so unverified tokens can trigger it.
-		const resolveSignal =
-			this.didResolveTimeout !== null
-				? AbortSignal.any([signal, AbortSignal.timeout(this.didResolveTimeout)])
-				: signal;
+		let resolveSignal: AbortSignal | undefined = signal;
+		if (this.didResolveTimeout !== null) {
+			const timeoutSignal = AbortSignal.timeout(this.didResolveTimeout);
+			resolveSignal = signal !== undefined ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+		}
 
 		try {
 			didDocument = await this.didDocResolver.resolve(issuer, { noCache, signal: resolveSignal });
@@ -198,10 +217,7 @@ export class ServiceJwtVerifier {
 		}
 	}
 
-	async #verifyToken(
-		token: string,
-		options: { lxm: Nsid | Nsid[]; signal: AbortSignal },
-	): Promise<Result<VerifiedJwt, AuthError>> {
+	async #verifyToken(token: string, options: VerifyJwtOptions): Promise<Result<VerifiedJwt, AuthError>> {
 		const parsed = parseJwt(token);
 		if (!parsed.ok) {
 			return parsed;
