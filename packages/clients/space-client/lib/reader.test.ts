@@ -966,7 +966,7 @@ describe('SpaceReader', () => {
 
 		for (const [wire, reason] of [
 			['RepoNotFound', 'not-found'],
-			['SpaceNotFound', 'not-found'],
+			['SpaceNotFound', 'space-not-found'],
 			['RepoTakendown', 'takendown'],
 			['RepoDeactivated', 'deactivated'],
 			['RepoSuspended', 'suspended'],
@@ -980,9 +980,20 @@ describe('SpaceReader', () => {
 			}
 		}
 
-		// pullRepo returns empty for not-found, but throws SpaceRepoUnavailableError for takendown
+		// pullRepo returns empty for confirmed RepoNotFound, but throws SpaceRepoUnavailableError for
+		// SpaceNotFound (never dropping data) and takendown
 		env.setWriterError('RepoNotFound');
 		expect(await env.reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
+
+		const checkpoint = { rev: REV_1, state: new LtHash().state() };
+		env.setWriterError('SpaceNotFound');
+		for (const opts of [undefined, { checkpoint }]) {
+			const spaceNotFoundErr = await env.reader.pullRepo(WRITER, opts).catch((e: unknown) => e);
+			expect(spaceNotFoundErr).toBeInstanceOf(SpaceRepoUnavailableError);
+			if (spaceNotFoundErr instanceof SpaceRepoUnavailableError) {
+				expect(spaceNotFoundErr.reason).toBe('space-not-found');
+			}
+		}
 
 		env.setWriterError('RepoTakendown');
 		await expect(env.reader.pullRepo(WRITER)).rejects.toThrow(SpaceRepoUnavailableError);
@@ -1120,5 +1131,162 @@ describe('SpaceReader', () => {
 		const invalidCredErr = await env.reader.listRecords(WRITER).catch((e: unknown) => e);
 		expect(invalidCredErr).toBeInstanceOf(ClientResponseError);
 		expect(env.getAuthorizeCount()).toBe(beforeAuthCount);
+	});
+
+	it('refreshes writer DID before treating RepoNotFound as empty and follows writer PDS migration', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const authorityDidKey = await authorityKey.exportPublicKey('did');
+
+		const oldKemKey = await P256PrivateKeyExportable.createKeypair();
+		const oldKemMultikey = await oldKemKey.exportPublicKey('multikey');
+
+		const newKemKey = await P256PrivateKeyExportable.createKeypair();
+		const newKemPriv = await newKemKey.exportPrivateKey('raw');
+		const newKemDidKey = await newKemKey.exportPublicKey('did');
+		const newKemMultikey = await newKemKey.exportPublicKey('multikey');
+
+		let authorizeCalls = 0;
+		let oldPdsCalls = 0;
+		let newPdsCalls = 0;
+		let oldPdsError: 'RepoNotFound' | 'RepoDeactivated' = 'RepoNotFound';
+		let writerDidMode: 'migrated' | 'same-host' | 'refresh-error' = 'migrated';
+
+		const mockFetch: typeof fetch = async (input, init) => {
+			const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+			const headers = new Headers(init?.headers);
+
+			if (
+				url.origin === 'https://authority.example' &&
+				url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync'
+			) {
+				authorizeCalls++;
+				const body: { credentialKey: DidKeyString } = await new Request(input, init).json();
+				const jwt = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential: jwt, spaceRev: REV_1 });
+			}
+
+			if (url.origin === 'https://alice-old.example') {
+				oldPdsCalls++;
+				return Response.json({ error: oldPdsError, message: oldPdsError }, { status: 400 });
+			}
+
+			if (url.origin === 'https://alice-new.example' && url.pathname === '/xrpc/com.atproto.space.getRepo') {
+				newPdsCalls++;
+				const jwt = parseSpaceCredentialAuth(headers.get('authorization'));
+				const verified = await verifySpaceToken('credential', jwt!, {
+					getSigningKey: () => authorityDidKey,
+					sub: SPACE,
+				});
+				await verifyCredentialPopHeaders(headers, verified.payload.cnf.kid);
+
+				const { commit, archive } = await writeSpaceRepoArchive({
+					space: SPACE,
+					repo: WRITER,
+					rev: REV_1,
+					records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
+				});
+				const macReq = parseMacRequest(headers.get('accept-signature'), COMMIT_MAC_PROFILE)!;
+				const secret = await decapsulate(newKemPriv, macReq.keyShare, newKemDidKey);
+				const macHeaders = (await createCommitMacHeaders(commit, { ...macReq, secret })).headers;
+				return new Response(archive, {
+					status: 200,
+					headers: { 'content-type': 'application/vnd.dasl.star', ...macHeaders },
+				});
+			}
+
+			return new Response('not found', { status: 404 });
+		};
+
+		const didResolver: DidDocumentResolver = {
+			async resolve(did, opts): Promise<DidDocument> {
+				if (did === AUTHORITY) {
+					return {
+						'@context': ['https://www.w3.org/ns/did/v1'],
+						id: AUTHORITY,
+						service: [
+							{
+								id: '#atproto_pds',
+								type: 'AtprotoPersonalDataServer',
+								serviceEndpoint: 'https://authority.example',
+							},
+						],
+					};
+				}
+
+				if (opts?.noCache && writerDidMode === 'refresh-error') {
+					throw new Error('PLC directory unavailable');
+				}
+
+				const migrated = opts?.noCache && writerDidMode === 'migrated';
+				return {
+					'@context': ['https://www.w3.org/ns/did/v1'],
+					id: WRITER,
+					verificationMethod: [
+						{
+							id: `${WRITER}#atproto_kem`,
+							type: 'Multikey',
+							controller: WRITER,
+							publicKeyMultibase: migrated ? newKemMultikey : oldKemMultikey,
+						},
+					],
+					service: [
+						{
+							id: '#atproto_pds',
+							type: 'AtprotoPersonalDataServer',
+							serviceEndpoint: migrated ? 'https://alice-new.example' : 'https://alice-old.example',
+						},
+					],
+				};
+			},
+		};
+
+		const credentialResolver = new XrpcSpaceCredentialResolver({ didResolver, fetch: mockFetch });
+		const reader = new SpaceReader({ space: SPACE, credentialResolver, didResolver, fetch: mockFetch });
+
+		// writer migrated PDS: stale PDS returns RepoNotFound -> refreshes DID & KEM key, succeeds on
+		// the new PDS in one shot without re-minting the space credential
+		await reader.authorize();
+		expect(authorizeCalls).toBe(1);
+
+		const migratedOnNotFound = await reader.pullRepo(WRITER);
+		expect(migratedOnNotFound.type).toBe('snapshot');
+		expect(oldPdsCalls).toBe(1);
+		expect(newPdsCalls).toBe(1);
+		expect(authorizeCalls).toBe(1);
+
+		// writer migrated PDS: stale PDS returns RepoDeactivated -> refreshes DID & succeeds
+		oldPdsError = 'RepoDeactivated';
+		oldPdsCalls = 0;
+		newPdsCalls = 0;
+		const migratedOnDeactivated = await reader.pullRepo(WRITER);
+		expect(migratedOnDeactivated.type).toBe('snapshot');
+		expect(oldPdsCalls).toBe(1);
+		expect(newPdsCalls).toBe(1);
+		expect(authorizeCalls).toBe(1);
+
+		// confirmed RepoNotFound (same PDS after DID refresh) -> returns empty without a second PDS call
+		writerDidMode = 'same-host';
+		oldPdsError = 'RepoNotFound';
+		oldPdsCalls = 0;
+		expect(await reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
+		expect(oldPdsCalls).toBe(1);
+
+		// RepoNotFound when DID refresh fails -> fails closed instead of returning empty
+		writerDidMode = 'refresh-error';
+		oldPdsError = 'RepoNotFound';
+		await expect(reader.pullRepo(WRITER)).rejects.toThrow('PLC directory unavailable');
+
+		// RepoDeactivated when DID refresh fails -> surfaces RepoDeactivated unavailable error
+		oldPdsError = 'RepoDeactivated';
+		const deactivatedErr = await reader.pullRepo(WRITER).catch((e: unknown) => e);
+		expect(deactivatedErr).toBeInstanceOf(SpaceRepoUnavailableError);
+		if (deactivatedErr instanceof SpaceRepoUnavailableError) {
+			expect(deactivatedErr.reason).toBe('deactivated');
+		}
 	});
 });

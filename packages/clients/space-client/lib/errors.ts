@@ -143,9 +143,17 @@ export class SpaceHostResolutionError extends SpaceError {
 }
 
 /** reason a writer's repository is unavailable on its host */
-export type SpaceRepoUnavailableReason = 'not-found' | 'takendown' | 'deactivated' | 'suspended';
+export type SpaceRepoUnavailableReason =
+	| 'not-found'
+	| 'space-not-found'
+	| 'takendown'
+	| 'deactivated'
+	| 'suspended';
 
-/** error raised when a writer's repository is missing, taken down, deactivated, or suspended on its host */
+/**
+ * error raised when a writer's repository is missing, refused, taken down, deactivated, or suspended on its
+ * host
+ */
 export class SpaceRepoUnavailableError extends SpaceError {
 	override name = 'SpaceRepoUnavailableError';
 	readonly repo: Did;
@@ -159,7 +167,8 @@ export class SpaceRepoUnavailableError extends SpaceError {
 	 * @param options optional error options such as `cause`
 	 */
 	constructor(repo: Did, reason: SpaceRepoUnavailableReason, options?: ErrorOptions) {
-		super(`space repo is ${reason}; repo=${repo}`, options);
+		const detail = reason === 'space-not-found' ? `space not found on repo host` : `space repo is ${reason}`;
+		super(`${detail}; repo=${repo}`, options);
 		this.repo = repo;
 		this.reason = reason;
 	}

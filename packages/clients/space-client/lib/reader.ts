@@ -222,6 +222,12 @@ export interface GetSpaceBlobOptions extends SpaceReadCallOptions {
 
 type HostRole = 'authority' | 'writer';
 
+interface ResolvedHost {
+	readonly pds: string;
+	readonly kemKey?: DidKeyString;
+	readonly fresh: boolean;
+}
+
 const CREDENTIAL_RETRY_ERRORS = new Set([
 	'CredentialRevoked',
 	'JwtExpired',
@@ -1052,32 +1058,43 @@ export class SpaceReader {
 
 	// #region internal transport & retry helpers
 
-	async #resolvePds(did: Did, signal?: AbortSignal, noCache?: boolean): Promise<string> {
-		const doc = await this.#didResolver.resolve(did, { signal, noCache });
+	async #resolveHost(
+		did: Did,
+		signal: AbortSignal | undefined,
+		noCache: boolean,
+		needKem: boolean,
+	): Promise<ResolvedHost> {
+		let fresh = noCache;
+		let doc = await this.#didResolver.resolve(did, { signal, noCache: fresh });
+		let material = needKem ? getAtprotoKemVerificationMaterial(doc) : undefined;
+		if (needKem && !material && !fresh) {
+			fresh = true;
+			doc = await this.#didResolver.resolve(did, { signal, noCache: true });
+			material = getAtprotoKemVerificationMaterial(doc);
+		}
+
 		const pds = getPdsEndpoint(doc);
 		if (!pds) {
 			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_pds endpoint`);
 		}
+		const validPds = assertValidPdsUrl(pds, did);
 
-		return assertValidPdsUrl(pds, did);
-	}
-
-	async #resolveKemKey(did: Did, signal?: AbortSignal, noCache?: boolean): Promise<DidKeyString> {
-		let doc = await this.#didResolver.resolve(did, { signal, noCache });
-		let material = getAtprotoKemVerificationMaterial(doc);
-		if (!material && noCache !== true) {
-			doc = await this.#didResolver.resolve(did, { signal, noCache: true });
-			material = getAtprotoKemVerificationMaterial(doc);
+		if (!needKem) {
+			return { pds: validPds, fresh };
 		}
+
 		if (!material) {
 			throw new SpaceHostResolutionError(`DID document for ${did} has no #atproto_kem key`);
 		}
 
+		let kemKey: DidKeyString;
 		try {
-			return p256DidKeyFromVerificationMaterial(material);
+			kemKey = p256DidKeyFromVerificationMaterial(material);
 		} catch (cause) {
 			throw new SpaceHostResolutionError(`invalid #atproto_kem key for ${did}`, { cause });
 		}
+
+		return { pds: validPds, kemKey, fresh };
 	}
 
 	#classifyHostError(err: unknown, audience: Did, role: HostRole, failedCred?: SpaceCredential): unknown {
@@ -1107,9 +1124,11 @@ export class SpaceReader {
 			}
 		} else {
 			switch (err.error) {
-				case 'RepoNotFound':
-				case 'SpaceNotFound': {
+				case 'RepoNotFound': {
 					return new SpaceRepoUnavailableError(audience, 'not-found', { cause: err });
+				}
+				case 'SpaceNotFound': {
+					return new SpaceRepoUnavailableError(audience, 'space-not-found', { cause: err });
 				}
 				case 'RepoTakendown': {
 					return new SpaceRepoUnavailableError(audience, 'takendown', { cause: err });
@@ -1130,46 +1149,82 @@ export class SpaceReader {
 		audience: Did,
 		role: HostRole,
 		signal: AbortSignal | undefined,
-		run: (client: Client, authHeaders: Record<string, string>) => Promise<R | FailedClientResponse>,
+		run: (
+			client: Client,
+			authHeaders: Record<string, string>,
+			host: ResolvedHost,
+		) => Promise<R | FailedClientResponse>,
+		options?: {
+			readonly needKem?: boolean;
+			readonly initialHost?: ResolvedHost;
+		},
 	): Promise<R> {
-		let usedCred: SpaceCredential | undefined;
+		const needKem = options?.needKem === true;
 
-		const execute = async (pdsNoCache: boolean, credNoCache: boolean): Promise<R> => {
-			const [pds, cred] = await Promise.all([
-				this.#resolvePds(audience, signal, pdsNoCache),
-				this.#credentialResolver.resolve(this.space, { signal, noCache: credNoCache }),
-			]);
-			usedCred = cred;
+		let [host, cred] = await Promise.all([
+			options?.initialHost !== undefined
+				? Promise.resolve(options.initialHost)
+				: this.#resolveHost(audience, signal, false, needKem),
+			this.#credentialResolver.resolve(this.space, { signal }),
+		]);
 
+		let retriedCred = false;
+		let retriedMigration = false;
+
+		while (true) {
 			const headers = await credentialHeaders(cred, audience);
-			const client = new Client({ handler: simpleFetchHandler({ service: pds, fetch: this.#fetch }) });
+			const client = new Client({ handler: simpleFetchHandler({ service: host.pds, fetch: this.#fetch }) });
 
-			const response = await run(client, headers);
-			if (!response.ok) {
-				throw new ClientResponseError(response);
+			const response = await run(client, headers, host);
+			if (response.ok) {
+				return response;
 			}
 
-			return response;
-		};
+			const err = new ClientResponseError(response);
 
-		try {
-			return await execute(false, false);
-		} catch (err) {
-			if (!isCredentialRetryError(err, role)) {
-				throw this.#classifyHostError(err, audience, role, usedCred);
+			if (!retriedCred && isCredentialRetryError(err, role)) {
+				retriedCred = true;
+
+				if (role === 'authority' && !host.fresh) {
+					host = await this.#resolveHost(audience, signal, true, false);
+				}
+
+				let credNoCache = true;
+				if (this.#credentialResolver.evict !== undefined) {
+					this.#credentialResolver.evict(this.space, cred);
+					credNoCache = false;
+				}
+
+				cred = await this.#credentialResolver.resolve(this.space, { signal, noCache: credNoCache });
+				continue;
 			}
 
-			let credNoCache = true;
-			if (this.#credentialResolver.evict !== undefined) {
-				this.#credentialResolver.evict(this.space, usedCred);
-				credNoCache = false;
+			if (
+				role === 'writer' &&
+				!retriedMigration &&
+				!host.fresh &&
+				(err.error === 'RepoNotFound' || err.error === 'RepoDeactivated')
+			) {
+				retriedMigration = true;
+
+				let freshHost: ResolvedHost;
+				try {
+					freshHost = await this.#resolveHost(audience, signal, true, needKem);
+				} catch (didErr) {
+					if (signal?.aborted || err.error === 'RepoNotFound') {
+						// fail closed on RepoNotFound so callers never treat an unconfirmed miss as empty
+						throw didErr;
+					}
+					throw this.#classifyHostError(err, audience, role, cred);
+				}
+
+				if (freshHost.pds !== host.pds) {
+					host = freshHost;
+					continue;
+				}
 			}
 
-			try {
-				return await execute(role === 'authority', credNoCache);
-			} catch (retryErr) {
-				throw this.#classifyHostError(retryErr, audience, role, usedCred);
-			}
+			throw this.#classifyHostError(err, audience, role, cred);
 		}
 	}
 
@@ -1193,37 +1248,46 @@ export class SpaceReader {
 			}>,
 		) => Promise<T>,
 	): Promise<T> {
-		const runWithKemKey = (kemKey: DidKeyString): Promise<T> => {
-			return run((send) => {
-				return this.#withCredentialRetry(repo, 'writer', signal, async (client, authHeaders) => {
-					const { keyShare, secret } = await encapsulate(kemKey);
-					const res = await send(client, {
-						...authHeaders,
-						[MAC_REQUEST_HEADER]: formatMacRequest(profile, keyShare),
-					});
-					if (!res.ok) {
-						return res;
-					}
+		let usedHost: ResolvedHost | undefined;
 
-					return { ...res, keyShare, secret };
-				});
+		const runWithHost = (initialHost?: ResolvedHost): Promise<T> => {
+			return run((send) => {
+				return this.#withCredentialRetry(
+					repo,
+					'writer',
+					signal,
+					async (client, authHeaders, host) => {
+						usedHost = host;
+						const { keyShare, secret } = await encapsulate(host.kemKey!);
+						const res = await send(client, {
+							...authHeaders,
+							[MAC_REQUEST_HEADER]: formatMacRequest(profile, keyShare),
+						});
+						if (!res.ok) {
+							return res;
+						}
+
+						return { ...res, keyShare, secret };
+					},
+					{ needKem: true, initialHost },
+				);
 			});
 		};
 
-		const firstKemKey = await this.#resolveKemKey(repo, signal, false);
 		try {
-			return await runWithKemKey(firstKemKey);
+			return await runWithHost();
 		} catch (err) {
-			if (!(err instanceof SpaceMacError)) {
+			if (!(err instanceof SpaceMacError) || usedHost?.fresh) {
 				throw err;
 			}
 
 			// the writer's #atproto_kem key may have rotated since it was cached
-			const freshKemKey = await this.#resolveKemKey(repo, signal, true);
-			if (freshKemKey === firstKemKey) {
+			const freshHost = await this.#resolveHost(repo, signal, true, true);
+			if (freshHost.kemKey === usedHost?.kemKey) {
 				throw err;
 			}
-			return await runWithKemKey(freshKemKey);
+
+			return await runWithHost(freshHost);
 		}
 	}
 
