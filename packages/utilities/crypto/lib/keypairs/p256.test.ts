@@ -53,48 +53,6 @@ it('verifies valid signatures', async () => {
 	await expect(keypair.verify(sig, data)).resolves.toBe(true);
 });
 
-describe('.importCryptoKey()', () => {
-	it('imports public keys', async () => {
-		const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-			'sign',
-			'verify',
-		]);
-
-		await expect(P256PublicKey.importCryptoKey(publicKey)).resolves.toBeInstanceOf(P256PublicKey);
-	});
-
-	it('imports private keys without specifying public key', async () => {
-		const { privateKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-			'sign',
-			'verify',
-		]);
-
-		await expect(P256PrivateKey.importCryptoKey(privateKey)).resolves.toBeInstanceOf(P256PrivateKey);
-	});
-
-	it('imports keypairs', async () => {
-		const cryptoKeyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-			'sign',
-			'verify',
-		]);
-
-		await expect(P256PrivateKey.importCryptoKeyPair(cryptoKeyPair)).resolves.toBeInstanceOf(P256PrivateKey);
-	});
-
-	it('throws on mismatching public/private keys', async () => {
-		const { publicKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-			'sign',
-			'verify',
-		]);
-		const { privateKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-			'sign',
-			'verify',
-		]);
-
-		await expect(P256PrivateKey.importCryptoKey(privateKey, publicKey)).rejects.toThrowError(TypeError);
-	});
-});
-
 describe('.importRaw()', () => {
 	it('imports public keys', async () => {
 		const privateKeyBytes = p256.utils.randomSecretKey();

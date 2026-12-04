@@ -1,4 +1,3 @@
-// oxlint-disable typescript/no-explicit-any
 // oxlint-disable no-useless-spread
 
 import { toBase16 } from '@atcute/multibase';
@@ -7,7 +6,6 @@ import { concat } from '@atcute/uint8array';
 import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyOptions } from '../types.ts';
 import {
 	P256_CURVE_ORDER,
-	assertType,
 	assertUnreachable,
 	checkKeypairRelationship,
 	compressPoint,
@@ -93,16 +91,6 @@ export class P256PublicKey implements PublicKey {
 	static async importRaw(publicKeyBytes: Uint8Array): Promise<P256PublicKey> {
 		const imported = await importPublicKey(publicKeyBytes, true, ['verify']);
 		return new P256PublicKey(imported);
-	}
-
-	static async importCryptoKey(publicKey: CryptoKey): Promise<P256PublicKey> {
-		// Type cast to make resulting code smaller
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-		assertType((publicKey.algorithm as any).namedCurve === 'P-256', 'not an ECDSA P-256 key');
-		assertType(publicKey.type === 'public', 'not a public key');
-		assertType(publicKey.extractable, 'key must be extractable');
-
-		return new P256PublicKey(publicKey);
 	}
 
 	async verify(sig: Uint8Array, data: Uint8Array, options?: VerifyOptions): Promise<boolean> {
@@ -193,41 +181,6 @@ export class P256PrivateKey extends P256PublicKey implements PrivateKey {
 		return keypair;
 	}
 
-	static override async importCryptoKey(
-		privateKey: CryptoKey,
-		publicKey?: CryptoKey,
-	): Promise<P256PrivateKey> {
-		// Type cast to make resulting code smaller
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-		assertType((privateKey.algorithm as any).namedCurve === 'P-256', '1st key is not an ECDSA P-256 key');
-		assertType(privateKey.type === 'private', '1st key is not a private key');
-
-		if (publicKey) {
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-			assertType((publicKey.algorithm as any).namedCurve === 'P-256', '2nd key is not an ECDSA P-256 key');
-			assertType(publicKey.type === 'public', '2nd key is not a public key');
-			assertType(publicKey.extractable, 'public key must be extractable');
-		} else {
-			assertType(privateKey.extractable, 'private key must be extractable if no public key is provided');
-		}
-
-		const keypair = new P256PrivateKey(
-			privateKey,
-			publicKey ?? (await deriveEcPublicKeyFromPrivateKey(privateKey, ['verify'])),
-		);
-
-		if (publicKey) {
-			await checkKeypairRelationship(keypair);
-		}
-
-		return keypair;
-	}
-
-	// convenience shortcut
-	static async importCryptoKeyPair(keypair: CryptoKeyPair): Promise<P256PrivateKey> {
-		return await this.importCryptoKey(keypair.privateKey, keypair.publicKey);
-	}
-
 	async sign(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
 		const sig = await crypto.subtle.sign(ECDSA_ALG, this._privateKey, data as BufferSource);
@@ -265,38 +218,6 @@ export class P256PrivateKeyExportable extends P256PrivateKey implements PrivateK
 		}
 
 		return keypair;
-	}
-
-	static override async importCryptoKey(
-		privateKey: CryptoKey,
-		publicKey?: CryptoKey,
-	): Promise<P256PrivateKeyExportable> {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-		assertType((privateKey.algorithm as any).namedCurve === 'P-256', '1st key is not an ECDSA P-256 key');
-		assertType(privateKey.type === 'private', '1st key is not a private key');
-		assertType(privateKey.extractable, 'private key must be extractable');
-
-		if (publicKey) {
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-			assertType((publicKey.algorithm as any).namedCurve === 'P-256', '2nd key is not an ECDSA P-256 key');
-			assertType(publicKey.type === 'public', '2nd key is not a public key');
-			assertType(publicKey.extractable, 'public key must be extractable');
-		}
-
-		const keypair = new P256PrivateKeyExportable(
-			privateKey,
-			publicKey ?? (await deriveEcPublicKeyFromPrivateKey(privateKey, ['verify'])),
-		);
-
-		if (publicKey) {
-			await checkKeypairRelationship(keypair);
-		}
-
-		return keypair;
-	}
-
-	static override async importCryptoKeyPair(keypair: CryptoKeyPair): Promise<P256PrivateKeyExportable> {
-		return await this.importCryptoKey(keypair.privateKey, keypair.publicKey);
 	}
 
 	exportPrivateKey(format: 'jwk'): Promise<JsonWebKey>;
