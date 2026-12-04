@@ -537,4 +537,23 @@ describe('ServiceJwtVerifier', () => {
 		expect(resolve.mock.calls[0]![1]?.noCache).toBe(false);
 		expect(resolve.mock.calls[1]![1]?.noCache).toBe(true);
 	});
+
+	it('propagates caller AbortSignal instead of returning DidResolutionFailed', async () => {
+		const controller = new AbortController();
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: {
+				async resolve(_did, opts) {
+					controller.abort(new DOMException('cancelled', 'AbortError'));
+					opts?.signal?.throwIfAborted();
+					throw new Error('unreachable');
+				},
+			},
+		});
+
+		const jwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm });
+		await expect(verifier.verifyToken(jwt, { lxm, signal: controller.signal })).rejects.toMatchObject({
+			name: 'AbortError',
+		});
+	});
 });

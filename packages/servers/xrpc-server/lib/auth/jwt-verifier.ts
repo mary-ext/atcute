@@ -176,6 +176,8 @@ export class ServiceJwtVerifier {
 		noCache: boolean,
 		signal?: AbortSignal,
 	): Promise<Result<FoundPublicKey, AuthError>> {
+		signal?.throwIfAborted();
+
 		let didDocument: DidDocument;
 		let key: FoundPublicKey;
 
@@ -189,6 +191,10 @@ export class ServiceJwtVerifier {
 		try {
 			didDocument = await this.didDocResolver.resolve(issuer, { noCache, signal: resolveSignal });
 		} catch {
+			if (signal?.aborted) {
+				throw signal.reason;
+			}
+
 			return {
 				ok: false,
 				error: {
