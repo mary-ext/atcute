@@ -458,7 +458,8 @@ export class ServiceJwtVerifier {
 		// can't burn entries (memory dos) or evict legitimate `(iss, jti)` pairs
 		// before the real request lands.
 		if (this.replayStore !== undefined && jti !== undefined) {
-			const unique = await this.replayStore.check({ iss: payload.iss, jti }, this.maxAge);
+			const ttlSeconds = Math.max(1, Math.ceil(payload.exp + this.clockLeeway - now));
+			const unique = await this.replayStore.check({ iss: payload.iss, jti }, ttlSeconds);
 			if (!unique) {
 				return {
 					ok: false,

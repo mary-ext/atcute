@@ -340,6 +340,33 @@ describe('ServiceJwtVerifier', () => {
 		await expectAuthError(verifier.verifyRequest(bearer(signed), { lxm }), 'BadJwt');
 	});
 
+	it('passes a replay TTL covering exp + clockLeeway', async () => {
+		const check = vi.fn<ReplayStore['check']>(async () => true);
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: makeResolver(keypair),
+			clockLeeway: 5,
+			replayStore: { check },
+		});
+
+		const now = Math.floor(Date.now() / 1_000);
+		const jwt = await createServiceJwt({
+			keypair,
+			issuer: issuerDid,
+			audience: audienceDid,
+			lxm,
+			issuedAt: now,
+			expiresIn: 60,
+		});
+
+		await verifier.verifyToken(jwt, { lxm });
+
+		expect(check).toHaveBeenCalledTimes(1);
+		const [, ttlSeconds] = check.mock.calls[0]!;
+		expect(ttlSeconds).toBeGreaterThanOrEqual(64);
+		expect(ttlSeconds).toBeLessThanOrEqual(66);
+	});
+
 	it('verifies a raw JWT string via verifyToken()', async () => {
 		const verifier = new ServiceJwtVerifier({
 			acceptAudiences: [audienceDid],
