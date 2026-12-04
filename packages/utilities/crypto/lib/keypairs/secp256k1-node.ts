@@ -14,12 +14,14 @@ import { toBase16 } from '@atcute/multibase';
 
 import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyOptions } from '../types.ts';
 import {
+	assertType,
 	assertUnreachable,
 	checkKeypairRelationship,
 	compressPoint,
 	extractEcPrivateScalar,
 	isCompressedPoint,
 	isSignatureNormalized,
+	isUncompressedPoint,
 	normalizeSignature,
 	toMultikey,
 } from '../utils.ts';
@@ -64,11 +66,34 @@ export const PKCS8_PRIVATE_KEY_PREFIX = Uint8Array.from([
 	/**********/ ...[/* OCT_STR */ 0x04, /* len: 32 */ 0x20 /* ... */],
 ]);
 
-const SPKI_PREFIX = Uint8Array.from([
+const SPKI_COMPRESSED_PREFIX = Uint8Array.from([
 	...[/* SEQ */ 0x30, /* len */ 0x36], // SubjectPublicKeyInfo
 	/**/ ...ASN1_ALGORITHM_IDENTIFIER, // AlgorithmIdentifier
-	/**/ ...[/* BIT_STR */ 0x03, /* len: 33 */ 0x22, 0x00 /* ... */], // PublicKey
+	/**/ ...[/* BIT_STR */ 0x03, /* len: 34 */ 0x22, /* unused */ 0x00 /* ... */], // PublicKey
 ]);
+
+const SPKI_UNCOMPRESSED_PREFIX = Uint8Array.from([
+	...[/* SEQ */ 0x30, /* len */ 0x56], // SubjectPublicKeyInfo
+	/**/ ...ASN1_ALGORITHM_IDENTIFIER, // AlgorithmIdentifier
+	/**/ ...[/* BIT_STR */ 0x03, /* len: 66 */ 0x42, /* unused */ 0x00 /* ... */], // PublicKey
+]);
+
+const importPublicKey = (publicKeyBytes: Uint8Array): KeyObject => {
+	let prefix: Uint8Array;
+	if (isCompressedPoint(publicKeyBytes) && publicKeyBytes.length === 33) {
+		prefix = SPKI_COMPRESSED_PREFIX;
+	} else if (isUncompressedPoint(publicKeyBytes) && publicKeyBytes.length === 65) {
+		prefix = SPKI_UNCOMPRESSED_PREFIX;
+	} else {
+		assertType(false, `invalid secp256k1 public key`);
+	}
+
+	return createPublicKey({
+		key: Buffer.concat([prefix, publicKeyBytes]),
+		format: 'der',
+		type: 'spki',
+	});
+};
 
 class NodeSecp256k1PublicKey implements PublicKey {
 	readonly type = 'secp256k1';
@@ -83,11 +108,7 @@ class NodeSecp256k1PublicKey implements PublicKey {
 	}
 
 	static async importRaw(publicKeyBytes: Uint8Array): Promise<NodeSecp256k1PublicKey> {
-		const publicKey = createPublicKey({
-			key: Buffer.concat([SPKI_PREFIX, publicKeyBytes]),
-			format: 'der',
-			type: 'spki',
-		});
+		const publicKey = importPublicKey(publicKeyBytes);
 
 		return new NodeSecp256k1PublicKey(publicKey);
 	}
@@ -116,7 +137,8 @@ class NodeSecp256k1PublicKey implements PublicKey {
 		}
 
 		const publicKeySpki = toUint8Array(publicKey.export({ format: 'der', type: 'spki' }));
-		const rawPublicKey = publicKeySpki.subarray(SPKI_PREFIX.length);
+		// both compressed and uncompressed SPKI headers are 23 bytes long
+		const rawPublicKey = publicKeySpki.subarray(SPKI_COMPRESSED_PREFIX.length);
 
 		// OpenSSL preserves the key's point conversion form, so keys imported from compressed SPKI
 		// export back as a compressed 33-byte point while derived/generated keys export uncompressed.
@@ -163,13 +185,7 @@ class NodeSecp256k1PrivateKey extends NodeSecp256k1PublicKey implements PrivateK
 			type: 'pkcs8',
 		});
 
-		const publicKey = publicKeyBytes
-			? createPublicKey({
-					key: Buffer.concat([SPKI_PREFIX, publicKeyBytes]),
-					format: 'der',
-					type: 'spki',
-				})
-			: derivePublicKey(privateKey);
+		const publicKey = publicKeyBytes ? importPublicKey(publicKeyBytes) : derivePublicKey(privateKey);
 
 		const keypair = new NodeSecp256k1PrivateKey(privateKey, publicKey);
 
@@ -203,13 +219,7 @@ class NodeSecp256k1PrivateKeyExportable extends NodeSecp256k1PrivateKey implemen
 			type: 'pkcs8',
 		});
 
-		const publicKey = publicKeyBytes
-			? createPublicKey({
-					key: Buffer.concat([SPKI_PREFIX, publicKeyBytes]),
-					format: 'der',
-					type: 'spki',
-				})
-			: derivePublicKey(privateKey);
+		const publicKey = publicKeyBytes ? importPublicKey(publicKeyBytes) : derivePublicKey(privateKey);
 
 		const keypair = new NodeSecp256k1PrivateKeyExportable(privateKey, publicKey);
 

@@ -56,9 +56,46 @@ it('verifies valid signatures', async () => {
 describe('.importRaw()', () => {
 	it('imports public keys', async () => {
 		const privateKeyBytes = secp256k1.utils.randomSecretKey();
-		const publicKeyBytes = secp256k1.getPublicKey(privateKeyBytes);
+		const compressed = secp256k1.getPublicKey(privateKeyBytes, true);
+		const uncompressed = secp256k1.getPublicKey(privateKeyBytes, false);
 
-		await expect(Secp256k1PublicKey.importRaw(publicKeyBytes)).resolves.toBeInstanceOf(Secp256k1PublicKey);
+		const fromCompressed = await Secp256k1PublicKey.importRaw(compressed);
+		const fromUncompressed = await Secp256k1PublicKey.importRaw(uncompressed);
+
+		expect(fromCompressed).toBeInstanceOf(Secp256k1PublicKey);
+		expect(fromUncompressed).toBeInstanceOf(Secp256k1PublicKey);
+		await expect(fromCompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
+		await expect(fromUncompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
+		await expect(fromUncompressed.exportPublicKey('did')).resolves.toBe(
+			await fromCompressed.exportPublicKey('did'),
+		);
+		await expect(fromUncompressed.exportPublicKey('multikey')).resolves.toBe(
+			await fromCompressed.exportPublicKey('multikey'),
+		);
+		await expect(fromUncompressed.exportPublicKey('rawHex')).resolves.toBe(
+			await fromCompressed.exportPublicKey('rawHex'),
+		);
+		await expect(fromUncompressed.exportPublicKey('jwk')).resolves.toEqual(
+			await fromCompressed.exportPublicKey('jwk'),
+		);
+	});
+
+	it('throws on invalid public key bytes', async () => {
+		const privateKeyBytes = secp256k1.utils.randomSecretKey();
+		const uncompressed = secp256k1.getPublicKey(privateKeyBytes, false);
+
+		// garbage bytes
+		await expect(Secp256k1PublicKey.importRaw(new Uint8Array([1, 2, 3]))).rejects.toThrow();
+
+		// off-curve uncompressed point with valid X and preserved Y parity bit
+		const offCurve = uncompressed.slice();
+		offCurve[64]! ^= 0x02;
+		await expect(Secp256k1PublicKey.importRaw(offCurve)).rejects.toThrow();
+
+		// hybrid point prefix (0x06 / 0x07)
+		const hybrid = uncompressed.slice();
+		hybrid[0] = 0x06 + (hybrid[64]! & 1);
+		await expect(Secp256k1PublicKey.importRaw(hybrid)).rejects.toThrow();
 	});
 
 	it('imports private keys without specifying public key', async () => {
@@ -138,6 +175,36 @@ describe('.exportPublicKey()', () => {
 		await expect(keypair.exportPublicKey('rawHex')).resolves.toBe(
 			'03504094e4cf1edaf47c38c14470cf37cafb4a12456e718c89bc3cc3720a9f7e70',
 		);
+	});
+
+	it('exports public keys from keypairs imported with explicit public key bytes', async () => {
+		const privateKeyBytes = fromBase64('mLFOaqkgWJ2Pm8yOPayLmpAkehgOx9XOEO0Fj/8/ZIU');
+		const compressed = fromBase16('03504094e4cf1edaf47c38c14470cf37cafb4a12456e718c89bc3cc3720a9f7e70');
+		const uncompressed = secp256k1.getPublicKey(privateKeyBytes, false);
+
+		const keypair = await Secp256k1PrivateKey.importRaw(privateKeyBytes, compressed);
+		const exportable = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes, compressed);
+		const keypairUncompressed = await Secp256k1PrivateKey.importRaw(privateKeyBytes, uncompressed);
+		const exportableUncompressed = await Secp256k1PrivateKeyExportable.importRaw(
+			privateKeyBytes,
+			uncompressed,
+		);
+
+		await expect(keypair.exportPublicKey('raw')).resolves.toEqual(compressed);
+		await expect(exportable.exportPublicKey('raw')).resolves.toEqual(compressed);
+		await expect(keypairUncompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
+		await expect(exportableUncompressed.exportPublicKey('raw')).resolves.toEqual(compressed);
+	});
+
+	it('does not alias the public key', async () => {
+		const privateKeyBytes = secp256k1.utils.randomSecretKey();
+		const publicKeyBytes = secp256k1.getPublicKey(privateKeyBytes, true);
+		const key = await Secp256k1PublicKey.importRaw(publicKeyBytes);
+
+		const exported = await key.exportPublicKey('raw');
+		exported.fill(0);
+
+		await expect(key.exportPublicKey('raw')).resolves.toEqual(publicKeyBytes);
 	});
 });
 

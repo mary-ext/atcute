@@ -39,20 +39,24 @@ const toJsonWebKey = (publicKey: Uint8Array, privateKey?: Uint8Array): JsonWebKe
 	return key;
 };
 
+const importPublicKey = (publicKeyBytes: Uint8Array): Uint8Array<ArrayBuffer> => {
+	return Point.fromBytes(publicKeyBytes).toBytes(true);
+};
+
 export class Secp256k1PublicKey implements PublicKey {
 	readonly type = 'secp256k1';
 	readonly jwtAlg = 'ES256K';
 
 	/** @internal */
-	protected _publicKey: Uint8Array;
+	protected _publicKey: Uint8Array<ArrayBuffer>;
 
 	/** @internal */
-	protected constructor(publicKey: Uint8Array) {
+	protected constructor(publicKey: Uint8Array<ArrayBuffer>) {
 		this._publicKey = publicKey;
 	}
 
 	static async importRaw(publicKeyBytes: Uint8Array): Promise<Secp256k1PublicKey> {
-		return new Secp256k1PublicKey(publicKeyBytes);
+		return new Secp256k1PublicKey(importPublicKey(publicKeyBytes));
 	}
 
 	async verify(sig: Uint8Array, data: Uint8Array, options?: VerifyOptions): Promise<boolean> {
@@ -90,8 +94,7 @@ export class Secp256k1PublicKey implements PublicKey {
 				return toMultikey(SECP256K1_PUBLIC_PREFIX, publicKeyBytes);
 			}
 			case 'raw': {
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- returns the bytes given at import as-is
-				return publicKeyBytes as Uint8Array<ArrayBuffer>;
+				return publicKeyBytes.slice();
 			}
 			case 'rawHex': {
 				return toBase16(publicKeyBytes);
@@ -107,7 +110,7 @@ export class Secp256k1PrivateKey extends Secp256k1PublicKey implements PrivateKe
 	protected _privateKey: Uint8Array;
 
 	/** @internal */
-	protected constructor(privateKeyBytes: Uint8Array, publicKeyBytes: Uint8Array) {
+	protected constructor(privateKeyBytes: Uint8Array, publicKeyBytes: Uint8Array<ArrayBuffer>) {
 		super(publicKeyBytes);
 		this._privateKey = privateKeyBytes;
 	}
@@ -116,7 +119,10 @@ export class Secp256k1PrivateKey extends Secp256k1PublicKey implements PrivateKe
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<Secp256k1PrivateKey> {
-		const keypair = new Secp256k1PrivateKey(privateKeyBytes, publicKeyBytes ?? getPublicKey(privateKeyBytes));
+		const keypair = new Secp256k1PrivateKey(
+			privateKeyBytes,
+			publicKeyBytes ? importPublicKey(publicKeyBytes) : getPublicKey(privateKeyBytes),
+		);
 
 		if (publicKeyBytes) {
 			await checkKeypairRelationship(keypair);
@@ -147,7 +153,7 @@ export class Secp256k1PrivateKeyExportable extends Secp256k1PrivateKey implement
 	): Promise<Secp256k1PrivateKeyExportable> {
 		const keypair = new Secp256k1PrivateKeyExportable(
 			privateKeyBytes,
-			publicKeyBytes ?? getPublicKey(privateKeyBytes),
+			publicKeyBytes ? importPublicKey(publicKeyBytes) : getPublicKey(privateKeyBytes),
 		);
 
 		if (publicKeyBytes) {
