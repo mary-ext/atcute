@@ -16,7 +16,6 @@ import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyO
 import {
 	assertType,
 	assertUnreachable,
-	checkKeypairRelationship,
 	compressPoint,
 	extractEcPrivateScalar,
 	isCompressedPoint,
@@ -93,6 +92,26 @@ const importPublicKey = (publicKeyBytes: Uint8Array): KeyObject => {
 		format: 'der',
 		type: 'spki',
 	});
+};
+
+const importKeypair = (
+	privateKeyBytes: Uint8Array,
+	publicKeyBytes?: Uint8Array,
+): { privateKey: KeyObject; publicKey: KeyObject } => {
+	const privateKey = createPrivateKey({
+		key: Buffer.concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]),
+		format: 'der',
+		type: 'pkcs8',
+	});
+
+	const publicKey = derivePublicKey(privateKey);
+
+	if (publicKeyBytes) {
+		const expected = importPublicKey(publicKeyBytes);
+		assertType(publicKey.equals(expected), `private and public keys are not related to each other`);
+	}
+
+	return { privateKey, publicKey };
 };
 
 class NodeSecp256k1PublicKey implements PublicKey {
@@ -188,21 +207,9 @@ class NodeSecp256k1PrivateKey extends NodeSecp256k1PublicKey implements PrivateK
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<NodeSecp256k1PrivateKey> {
-		const privateKey = createPrivateKey({
-			key: Buffer.concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]),
-			format: 'der',
-			type: 'pkcs8',
-		});
+		const { privateKey, publicKey } = importKeypair(privateKeyBytes, publicKeyBytes);
 
-		const publicKey = publicKeyBytes ? importPublicKey(publicKeyBytes) : derivePublicKey(privateKey);
-
-		const keypair = new NodeSecp256k1PrivateKey(privateKey, publicKey);
-
-		if (publicKeyBytes) {
-			await checkKeypairRelationship(keypair);
-		}
-
-		return keypair;
+		return new NodeSecp256k1PrivateKey(privateKey, publicKey);
 	}
 
 	async sign(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
@@ -222,21 +229,9 @@ class NodeSecp256k1PrivateKeyExportable extends NodeSecp256k1PrivateKey implemen
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<NodeSecp256k1PrivateKeyExportable> {
-		const privateKey = createPrivateKey({
-			key: Buffer.concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]),
-			format: 'der',
-			type: 'pkcs8',
-		});
+		const { privateKey, publicKey } = importKeypair(privateKeyBytes, publicKeyBytes);
 
-		const publicKey = publicKeyBytes ? importPublicKey(publicKeyBytes) : derivePublicKey(privateKey);
-
-		const keypair = new NodeSecp256k1PrivateKeyExportable(privateKey, publicKey);
-
-		if (publicKeyBytes) {
-			await checkKeypairRelationship(keypair);
-		}
-
-		return keypair;
+		return new NodeSecp256k1PrivateKeyExportable(privateKey, publicKey);
 	}
 
 	exportPrivateKey(format: 'jwk'): Promise<JsonWebKey>;

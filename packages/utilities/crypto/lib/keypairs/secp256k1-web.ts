@@ -1,10 +1,10 @@
 import { toBase16, toBase64Url } from '@atcute/multibase';
-import { toSha256 } from '@atcute/uint8array';
+import { equals, toSha256 } from '@atcute/uint8array';
 
 import { Point, getPublicKey, signAsync, utils, verify } from '@noble/secp256k1';
 
 import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyOptions } from '../types.ts';
-import { assertUnreachable, checkKeypairRelationship, toMultikey } from '../utils.ts';
+import { assertType, assertUnreachable, compressPoint, isUncompressedPoint, toMultikey } from '../utils.ts';
 
 // Reference: https://atproto.com/specs/cryptography#public-key-encoding
 export const SECP256K1_PUBLIC_PREFIX = Uint8Array.from([0xe7, 0x01]);
@@ -39,6 +39,23 @@ const toJsonWebKey = (publicKey: Uint8Array, privateKey?: Uint8Array): JsonWebKe
 
 const importPublicKey = (publicKeyBytes: Uint8Array): Uint8Array<ArrayBuffer> => {
 	return Point.fromBytes(publicKeyBytes).toBytes(true);
+};
+
+const deriveAndVerifyPublicKey = (
+	privateKeyBytes: Uint8Array,
+	publicKeyBytes?: Uint8Array,
+): Uint8Array<ArrayBuffer> => {
+	if (publicKeyBytes) {
+		// match the input's point form so uncompressed keys have their full Y coordinate verified
+		const isUncompressed = isUncompressedPoint(publicKeyBytes);
+		const derived = getPublicKey(privateKeyBytes, !isUncompressed);
+
+		assertType(equals(derived, publicKeyBytes), `private and public keys are not related to each other`);
+
+		return isUncompressed ? compressPoint(derived) : derived;
+	}
+
+	return getPublicKey(privateKeyBytes);
 };
 
 export class Secp256k1PublicKey implements PublicKey {
@@ -117,16 +134,9 @@ export class Secp256k1PrivateKey extends Secp256k1PublicKey implements PrivateKe
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<Secp256k1PrivateKey> {
-		const keypair = new Secp256k1PrivateKey(
-			privateKeyBytes,
-			publicKeyBytes ? importPublicKey(publicKeyBytes) : getPublicKey(privateKeyBytes),
-		);
+		const derived = deriveAndVerifyPublicKey(privateKeyBytes, publicKeyBytes);
 
-		if (publicKeyBytes) {
-			await checkKeypairRelationship(keypair);
-		}
-
-		return keypair;
+		return new Secp256k1PrivateKey(privateKeyBytes, derived);
 	}
 
 	async sign(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
@@ -149,16 +159,9 @@ export class Secp256k1PrivateKeyExportable extends Secp256k1PrivateKey implement
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<Secp256k1PrivateKeyExportable> {
-		const keypair = new Secp256k1PrivateKeyExportable(
-			privateKeyBytes,
-			publicKeyBytes ? importPublicKey(publicKeyBytes) : getPublicKey(privateKeyBytes),
-		);
+		const derived = deriveAndVerifyPublicKey(privateKeyBytes, publicKeyBytes);
 
-		if (publicKeyBytes) {
-			await checkKeypairRelationship(keypair);
-		}
-
-		return keypair;
+		return new Secp256k1PrivateKeyExportable(privateKeyBytes, derived);
 	}
 
 	exportPrivateKey(format: 'jwk'): Promise<JsonWebKey>;

@@ -128,11 +128,27 @@ describe('.importRaw()', () => {
 
 	it('throws on mismatching public/private keys', async () => {
 		const privateKeyBytes = secp256k1.utils.randomSecretKey();
-		const publicKeyBytes = secp256k1.getPublicKey(secp256k1.utils.randomSecretKey());
+		const otherPrivateKeyBytes = secp256k1.utils.randomSecretKey();
+		const otherCompressed = secp256k1.getPublicKey(otherPrivateKeyBytes, true);
+		const otherUncompressed = secp256k1.getPublicKey(otherPrivateKeyBytes, false);
 
-		await expect(Secp256k1PrivateKey.importRaw(privateKeyBytes, publicKeyBytes)).rejects.toThrowError(
+		await expect(Secp256k1PrivateKey.importRaw(privateKeyBytes, otherCompressed)).rejects.toThrowError(
 			TypeError,
 		);
+		await expect(Secp256k1PrivateKey.importRaw(privateKeyBytes, otherUncompressed)).rejects.toThrowError(
+			TypeError,
+		);
+		await expect(
+			Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes, otherCompressed),
+		).rejects.toThrowError(TypeError);
+		await expect(
+			Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes, otherUncompressed),
+		).rejects.toThrowError(TypeError);
+
+		// off-curve uncompressed point with matching X and preserved Y parity bit
+		const offCurve = secp256k1.getPublicKey(privateKeyBytes, false);
+		offCurve[64]! ^= 0x02;
+		await expect(Secp256k1PrivateKey.importRaw(privateKeyBytes, offCurve)).rejects.toThrow();
 	});
 });
 
