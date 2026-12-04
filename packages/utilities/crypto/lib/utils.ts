@@ -5,60 +5,86 @@ import type { PrivateKey } from './types.ts';
 
 // -- Cryptographic commons --
 
-const getSignatureS = (sig: Uint8Array): bigint => {
-	// Low-level signature operation; you likely want to use `normalizeSignature` and `isSignatureNormalized` instead.
+export interface CurveOrder {
+	order: Uint8Array;
+	halfOrder: Uint8Array;
+}
 
-	// Reference: [1] RFC 7518 JSON Web Algorithms (JWA), § 3.4. Digital Signature with ECDSA -- https://datatracker.ietf.org/doc/html/rfc7518#section-3.4
-	// Trivia:    This format is also known as IEEE P1363, however the standard is paid (and inactive).
-	// We want the upper-half of the sig, which contains s according to [1]
-	let len: number;
-	let s = 0n;
-	for (let i = 1; i <= (len = sig.length) >> 1; i++) {
-		// s is encoded as big-endian; c.f. [1] Point 2.
-		s |= BigInt(sig[len - i]!) << BigInt(8 * (i - 1));
+// NIST SP 800-186, § 3.2.1.3. P-256
+// n      = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+// n >> 1 = 0x7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8
+export const P256_CURVE_ORDER: CurveOrder = {
+	order: /*#__PURE__*/ Uint8Array.from([
+		0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xbc,
+		0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x51,
+	]),
+	halfOrder: /*#__PURE__*/ Uint8Array.from([
+		0x7f, 0xff, 0xff, 0xff, 0x80, 0x00, 0x00, 0x00, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xde,
+		0x73, 0x7d, 0x56, 0xd3, 0x8b, 0xcf, 0x42, 0x79, 0xdc, 0xe5, 0x61, 0x7e, 0x31, 0x92, 0xa8,
+	]),
+};
+
+// SEC 2, ver. 2.0, § 2.4.1 Recommended Parameters secp256k1
+// n      = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141
+// n >> 1 = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0
+export const SECP256K1_CURVE_ORDER: CurveOrder = {
+	order: /*#__PURE__*/ Uint8Array.from([
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, 0xba,
+		0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
+	]),
+	halfOrder: /*#__PURE__*/ Uint8Array.from([
+		0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x5d,
+		0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b, 0x20, 0xa0,
+	]),
+};
+
+export const isSignatureNormalized = (sig: Uint8Array, curve: CurveOrder): boolean => {
+	// reference: [1] RFC 7518 JWA, § 3.4 (IEEE P1363 big-endian r || s)
+	//            [2] Bitcoin BIP 0146 -- https://github.com/bitcoin/bips/blob/665712c/bip-0146.mediawiki#low_s
+	// upper bound is inclusive (`s <= n >> 1`)
+	const halfOrder = curve.halfOrder;
+	const len = halfOrder.length;
+	if (sig.length !== len * 2) {
+		return false;
 	}
 
-	return s;
-};
-
-const setSignatureS = (sig: Uint8Array, s: bigint): void => {
-	// Low-level signature operation; you likely want to use `normalizeSignature` and `isSignatureNormalized` instead.
-
-	// Reference: see getSignatureS
-	// We target the upper-half of the sig, which contains s according to [1]
-	let len: number;
-	for (let i = 1; i <= (len = sig.length) >> 1; i++) {
-		// s is encoded as big-endian; c.f. [1] Point 2.
-		sig[len - i] = Number((s >> BigInt(8 * (i - 1))) & 0xffn);
+	for (let i = 0; i < len; i++) {
+		const a = sig[len + i]!;
+		const b = halfOrder[i]!;
+		if (a !== b) {
+			return a < b;
+		}
 	}
+
+	return true;
 };
 
-export const isSignatureNormalized = (sig: Uint8Array, curveOrder: bigint): boolean => {
-	// Reference: Bitcoin BIP 0146 -- https://github.com/bitcoin/bips/blob/665712c/bip-0146.mediawiki#low_s
-	// Note: Upper bound is inclusive.
-	return getSignatureS(sig) <= curveOrder >> 1n;
-};
-
+/**
+ * normalizes an IEEE P1363 `(r || s)` ECDSA signature to low-S form in place.
+ *
+ * @param sig raw signature bytes (mutated in place when high-S)
+ * @param curve curve order and half-order bytes
+ * @returns `sig`, normalized to low-S
+ */
 export const normalizeSignature = (
 	sig: Uint8Array<ArrayBuffer>,
-	curveOrder: bigint,
+	curve: CurveOrder,
 ): Uint8Array<ArrayBuffer> => {
-	// Reference: [1] Bitcoin BIP 0146 -- https://github.com/bitcoin/bips/blob/665712c/bip-0146.mediawiki#low_s
+	// reference: [1] Bitcoin BIP 0146 -- https://github.com/bitcoin/bips/blob/665712c/bip-0146.mediawiki#low_s
 	//            [2] SEC 1, ver. 2.0, § 4.1.3 Signing Operation -- https://www.secg.org/sec1-v2.pdf
+	const order = curve.order;
+	const len = order.length;
 
-	// 1. Retrieve the s value of the (r, s) pair.
-	const s = getSignatureS(sig);
-
-	// 2. Check if s is greater than half of the curve order.
-	//    IF it is (sig is high-S as defined in [1]), then normalize it to low-S as defined in [1].
-	// Note: Upper bound is inclusive.
-	if (s > curveOrder >> 1n) {
-		// [2] "The signer may replace (r, s) with (r, −s mod n), because this is an equivalent signature."
-		// Stmt: Given `s > N / 2`, s is valid; then `-s mod N` is trivially equivalent to `N - s`.
-		setSignatureS(sig, curveOrder - s);
+	if (sig.length === len * 2 && !isSignatureNormalized(sig, curve)) {
+		// given `n / 2 < s < n`, `-s mod n` is `n - s`
+		let borrow = 0;
+		for (let i = len - 1; i >= 0; i--) {
+			const diff = order[i]! - sig[len + i]! - borrow;
+			sig[len + i] = diff & 0xff;
+			borrow = diff >>> 31;
+		}
 	}
 
-	// Return the signature to save the need for an extra reference when calling this function.
 	return sig;
 };
 

@@ -5,8 +5,8 @@ import { toBase16 } from '@atcute/multibase';
 import { concat } from '@atcute/uint8array';
 
 import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyOptions } from '../types.ts';
-import { P256_N } from '../utils-p256.ts';
 import {
+	P256_CURVE_ORDER,
 	assertType,
 	assertUnreachable,
 	checkKeypairRelationship,
@@ -111,7 +111,7 @@ export class P256PublicKey implements PublicKey {
 			return false;
 		}
 
-		if (!options?.allowMalleableSig && !isSignatureNormalized(sig, P256_N)) {
+		if (!options?.allowMalleableSig && !isSignatureNormalized(sig, P256_CURVE_ORDER)) {
 			// Invalid signature: not low-S normalized
 			return false;
 		}
@@ -231,7 +231,7 @@ export class P256PrivateKey extends P256PublicKey implements PrivateKey {
 	async sign(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
 		const sig = await crypto.subtle.sign(ECDSA_ALG, this._privateKey, data as BufferSource);
-		return normalizeSignature(new Uint8Array(sig), P256_N);
+		return normalizeSignature(new Uint8Array(sig), P256_CURVE_ORDER);
 	}
 }
 

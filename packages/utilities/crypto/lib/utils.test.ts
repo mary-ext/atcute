@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { uncompressP256Point } from './utils-p256.ts';
-import { compressPoint, extractEcPrivateScalar, isCompressedPoint, isUncompressedPoint } from './utils.ts';
+import { P256_N, uncompressP256Point } from './utils-p256.ts';
+import {
+	P256_CURVE_ORDER,
+	SECP256K1_CURVE_ORDER,
+	compressPoint,
+	extractEcPrivateScalar,
+	isCompressedPoint,
+	isSignatureNormalized,
+	isUncompressedPoint,
+	normalizeSignature,
+} from './utils.ts';
 
 const OID_PRIME256V1 = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 const OID_SECP256K1 = [0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a];
@@ -168,5 +177,115 @@ describe('P-256 point compression', () => {
 		expect(() => compressPoint(G_COMPRESSED)).toThrow(TypeError);
 		expect(() => compressPoint(new Uint8Array([0x04]))).toThrow(TypeError);
 		expect(() => compressPoint(new Uint8Array([0x04, 0x01, 0x02, 0x03]))).toThrow(TypeError);
+	});
+});
+
+const bigintToBytes32 = (value: bigint): Uint8Array<ArrayBuffer> => {
+	const out = new Uint8Array(32);
+	for (let i = 31; i >= 0; i--) {
+		out[i] = Number(value & 0xffn);
+		value >>= 8n;
+	}
+	return out;
+};
+
+const makeSig = (s: bigint): Uint8Array<ArrayBuffer> => {
+	const sig = new Uint8Array(64);
+	for (let i = 0; i < 32; i++) {
+		sig[i] = (i * 7 + 13) & 0xff;
+	}
+	sig.set(bigintToBytes32(s), 32);
+	return sig;
+};
+
+describe('signature low-S normalization', () => {
+	const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+
+	for (const [name, curve, orderBig] of [
+		['P-256', P256_CURVE_ORDER, P256_N],
+		['secp256k1', SECP256K1_CURVE_ORDER, SECP256K1_N],
+	] as const) {
+		const halfBig = orderBig >> 1n;
+
+		it(`matches the ${name} order and half-order constants`, () => {
+			expect(curve.order).toEqual(bigintToBytes32(orderBig));
+			expect(curve.halfOrder).toEqual(bigintToBytes32(halfBig));
+		});
+
+		it(`classifies and normalizes ${name} boundary and byte-by-byte values`, () => {
+			const values: bigint[] = [
+				0n,
+				1n,
+				2n,
+				halfBig - 2n,
+				halfBig - 1n,
+				halfBig,
+				halfBig + 1n,
+				halfBig + 2n,
+				orderBig - 2n,
+				orderBig - 1n,
+			];
+
+			// differ from halfOrder at every byte position to cover early and late loop exits
+			for (let idx = 0; idx < 32; idx++) {
+				const below = curve.halfOrder.slice();
+				if (below[idx]! > 0) {
+					below[idx] = below[idx]! - 1;
+					const sig = new Uint8Array(64);
+					sig.set(below, 32);
+					expect(isSignatureNormalized(sig, curve)).toBe(true);
+				}
+
+				const above = curve.halfOrder.slice();
+				if (above[idx]! < 0xff) {
+					above[idx] = above[idx]! + 1;
+					const sig = new Uint8Array(64);
+					sig.set(above, 32);
+					expect(isSignatureNormalized(sig, curve)).toBe(false);
+				}
+			}
+
+			for (const s of values) {
+				const isLow = s <= halfBig;
+				const sig = makeSig(s);
+				const r = sig.slice(0, 32);
+
+				expect(isSignatureNormalized(sig, curve)).toBe(isLow);
+
+				const expectedS = isLow ? s : orderBig - s;
+				const expected = makeSig(expectedS);
+
+				const normalized = normalizeSignature(sig, curve);
+				expect(normalized).toBe(sig);
+				expect(normalized.subarray(0, 32)).toEqual(r);
+				expect(normalized).toEqual(expected);
+				expect(isSignatureNormalized(normalized, curve)).toBe(true);
+
+				// idempotent on already-normalized signatures
+				expect(normalizeSignature(normalized, curve)).toEqual(expected);
+			}
+		});
+
+		it(`handles ${name} subarrays with non-zero byteOffset`, () => {
+			const s = halfBig + 12345n;
+			const padded = new Uint8Array(71);
+			padded.set(makeSig(s), 5);
+			const sub = padded.subarray(5, 69);
+
+			expect(isSignatureNormalized(sub, curve)).toBe(false);
+			normalizeSignature(sub, curve);
+			expect(sub).toEqual(makeSig(orderBig - s));
+			expect(isSignatureNormalized(sub, curve)).toBe(true);
+		});
+	}
+
+	it('rejects non-64-byte signatures in isSignatureNormalized and leaves them unchanged in normalizeSignature', () => {
+		for (const len of [0, 32, 63, 65]) {
+			const sig = new Uint8Array(len).fill(0xff);
+			const copy = sig.slice();
+
+			expect(isSignatureNormalized(sig, P256_CURVE_ORDER)).toBe(false);
+			expect(normalizeSignature(sig, P256_CURVE_ORDER)).toEqual(copy);
+		}
 	});
 });

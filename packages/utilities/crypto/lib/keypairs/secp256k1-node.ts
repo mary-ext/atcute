@@ -14,6 +14,7 @@ import { toBase16 } from '@atcute/multibase';
 
 import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyOptions } from '../types.ts';
 import {
+	SECP256K1_CURVE_ORDER,
 	assertType,
 	assertUnreachable,
 	compressPoint,
@@ -41,9 +42,6 @@ const toUint8Array = (buffer: Buffer<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
 // key to derive its public counterpart is still supported at runtime.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const derivePublicKey = createPublicKey as unknown as (privateKey: KeyObject) => KeyObject;
-
-// SEC 2, ver. 2.0, § 2.4.1 Recommended Parameters secp256k1
-const SECP256K1_CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
 const ASN1_ALGORITHM_IDENTIFIER = Uint8Array.from([
 	...[/* SEQ */ 0x30, /* len */ 0x10], // AlgorithmIdentifier
