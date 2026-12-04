@@ -150,6 +150,38 @@ export interface XrpcSpaceCredentialResolverOptions extends SpaceCredentialExcha
 	readonly maxEntries?: number;
 }
 
+/** options for constructing a {@link SpaceCredentialKeepalive} */
+export interface SpaceCredentialKeepaliveOptions {
+	/** credential resolver to keep warm */
+	readonly credentialResolver: SpaceCredentialResolver;
+	/** initial spaces to track */
+	readonly spaces?: Iterable<SpaceRef>;
+	/**
+	 * maximum concurrent resolutions
+	 *
+	 * @default 4
+	 */
+	readonly concurrency?: number;
+	/**
+	 * initial retry delay in milliseconds after a transient failure
+	 *
+	 * @default 5_000
+	 */
+	readonly retryDelay?: number;
+	/**
+	 * maximum retry delay in milliseconds
+	 *
+	 * @default 300_000
+	 */
+	readonly maxRetryDelay?: number;
+	/** abort signal to stop the keepalive */
+	readonly signal?: AbortSignal;
+	/** called when a space's credential is obtained or renewed */
+	readonly onRenew?: (space: SpaceRef, credential: SpaceCredential) => void;
+	/** called on renewal failure; terminal errors stop tracking the space */
+	readonly onError?: (space: SpaceRef, error: unknown) => void;
+}
+
 // #endregion
 
 // #region error classification helpers
@@ -646,6 +678,324 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 			}
 			this.#cached.delete(oldest.value);
 		}
+	}
+}
+
+// #endregion
+
+// #region registration keepalive
+
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const DEFAULT_KEEPALIVE_CONCURRENCY = 4;
+const DEFAULT_KEEPALIVE_RETRY_DELAY = 5_000;
+const DEFAULT_KEEPALIVE_MAX_RETRY_DELAY = 300_000;
+
+interface KeepaliveEntry {
+	readonly space: SpaceRef;
+	timer: ReturnType<typeof setTimeout> | undefined;
+	controller: AbortController | undefined;
+	credential: SpaceCredential | undefined;
+	failures: number;
+	queued: boolean;
+	running: boolean;
+}
+
+const unrefTimer = (timer: ReturnType<typeof setTimeout>): void => {
+	if (typeof timer === 'object' && timer !== null && 'unref' in timer && typeof timer.unref === 'function') {
+		timer.unref();
+	}
+};
+
+/**
+ * keeps a set of spaces authorized by resolving each at its credential's {@link SpaceCredential.renewAt}.
+ *
+ * timers are unref'd when supported; call {@link stop} or pass a `signal` to cancel in-flight renewals.
+ */
+export class SpaceCredentialKeepalive {
+	readonly #resolver: SpaceCredentialResolver;
+	readonly #concurrency: number;
+	readonly #retryDelay: number;
+	readonly #maxRetryDelay: number;
+	readonly #controller = new AbortController();
+	readonly #signal: AbortSignal;
+	readonly #onRenew: ((space: SpaceRef, credential: SpaceCredential) => void) | undefined;
+	readonly #onError: ((space: SpaceRef, error: unknown) => void) | undefined;
+
+	readonly #entries = new Map<SpaceRef, KeepaliveEntry>();
+	readonly #queue: KeepaliveEntry[] = [];
+	#active = 0;
+
+	/**
+	 * creates a new `SpaceCredentialKeepalive`.
+	 *
+	 * @param options keepalive options
+	 * @throws {RangeError} if `concurrency`, `retryDelay`, or `maxRetryDelay` is invalid
+	 * @throws {TypeError} if any space in `spaces` is not a valid space ref
+	 */
+	constructor(options: SpaceCredentialKeepaliveOptions) {
+		const concurrency = options.concurrency ?? DEFAULT_KEEPALIVE_CONCURRENCY;
+		if (!Number.isInteger(concurrency) || concurrency < 1) {
+			throw new RangeError(`concurrency must be a positive integer`);
+		}
+
+		const retryDelay = options.retryDelay ?? DEFAULT_KEEPALIVE_RETRY_DELAY;
+		if (!Number.isFinite(retryDelay) || retryDelay <= 0) {
+			throw new RangeError(`retryDelay must be a positive finite number`);
+		}
+
+		const maxRetryDelay = options.maxRetryDelay ?? Math.max(retryDelay, DEFAULT_KEEPALIVE_MAX_RETRY_DELAY);
+		if (!Number.isFinite(maxRetryDelay) || maxRetryDelay <= 0) {
+			throw new RangeError(`maxRetryDelay must be a positive finite number`);
+		}
+
+		const initialSpaces: SpaceRef[] = [];
+		if (options.spaces !== undefined) {
+			for (const space of options.spaces) {
+				if (!isSpaceRef(space)) {
+					throw new TypeError(`invalid space ref: ${space}`);
+				}
+				initialSpaces.push(space);
+			}
+		}
+
+		this.#resolver = options.credentialResolver;
+		this.#concurrency = concurrency;
+		this.#retryDelay = retryDelay;
+		this.#maxRetryDelay = Math.max(retryDelay, maxRetryDelay);
+		this.#signal =
+			options.signal !== undefined
+				? AbortSignal.any([options.signal, this.#controller.signal])
+				: this.#controller.signal;
+		this.#onRenew = options.onRenew;
+		this.#onError = options.onError;
+
+		if (this.#signal.aborted) {
+			return;
+		}
+
+		this.#signal.addEventListener(
+			'abort',
+			() => {
+				for (const entry of this.#entries.values()) {
+					entry.queued = false;
+					if (entry.timer !== undefined) {
+						clearTimeout(entry.timer);
+						entry.timer = undefined;
+					}
+					if (entry.controller !== undefined) {
+						entry.controller.abort();
+						entry.controller = undefined;
+					}
+				}
+
+				this.#entries.clear();
+				this.#queue.length = 0;
+			},
+			{ once: true },
+		);
+
+		for (const space of initialSpaces) {
+			this.add(space);
+		}
+	}
+
+	/** number of tracked spaces */
+	get size(): number {
+		return this.#entries.size;
+	}
+
+	/**
+	 * checks whether `space` is tracked.
+	 *
+	 * @param space space ref to check
+	 * @returns whether `space` is tracked
+	 */
+	has(space: SpaceRef): boolean {
+		return this.#entries.has(space);
+	}
+
+	/**
+	 * starts keeping `space` authorized.
+	 *
+	 * @param space space ref to add
+	 * @throws {TypeError} if `space` is not a valid space ref
+	 */
+	add(space: SpaceRef): void {
+		if (!isSpaceRef(space)) {
+			throw new TypeError(`invalid space ref: ${space}`);
+		}
+		if (this.#signal.aborted || this.#entries.has(space)) {
+			return;
+		}
+
+		const entry: KeepaliveEntry = {
+			space,
+			timer: undefined,
+			controller: undefined,
+			credential: undefined,
+			failures: 0,
+			queued: false,
+			running: false,
+		};
+
+		this.#entries.set(space, entry);
+		this.#enqueue(entry);
+	}
+
+	/**
+	 * stops keeping `space` authorized and cancels any pending renewal.
+	 *
+	 * @param space space ref to remove
+	 * @returns whether `space` was tracked
+	 */
+	delete(space: SpaceRef): boolean {
+		const entry = this.#entries.get(space);
+		if (entry === undefined) {
+			return false;
+		}
+
+		this.#entries.delete(space);
+		entry.queued = false;
+		if (entry.timer !== undefined) {
+			clearTimeout(entry.timer);
+			entry.timer = undefined;
+		}
+		if (entry.controller !== undefined) {
+			entry.controller.abort();
+			entry.controller = undefined;
+		}
+
+		return true;
+	}
+
+	/** stops renewing all spaces and cancels pending renewals. */
+	stop(): void {
+		if (!this.#signal.aborted) {
+			this.#controller.abort();
+		}
+	}
+
+	/** disposes the keepalive by calling {@link stop}. */
+	[Symbol.dispose](): void {
+		this.stop();
+	}
+
+	#enqueue(entry: KeepaliveEntry): void {
+		if (this.#signal.aborted || entry.queued || entry.running || this.#entries.get(entry.space) !== entry) {
+			return;
+		}
+
+		entry.queued = true;
+		this.#queue.push(entry);
+		this.#drain();
+	}
+
+	#drain(): void {
+		while (!this.#signal.aborted && this.#active < this.#concurrency && this.#queue.length > 0) {
+			const entry = this.#queue.shift()!;
+			entry.queued = false;
+			if (this.#entries.get(entry.space) !== entry) {
+				continue;
+			}
+
+			this.#active++;
+			entry.running = true;
+			void this.#run(entry);
+		}
+	}
+
+	async #run(entry: KeepaliveEntry): Promise<void> {
+		const controller = new AbortController();
+		entry.controller = controller;
+		const prev = entry.credential;
+
+		try {
+			let cred: SpaceCredential;
+			try {
+				cred = await this.#resolver.resolve(entry.space, { signal: controller.signal });
+				if (this.#signal.aborted || this.#entries.get(entry.space) !== entry) {
+					return;
+				}
+
+				// if the timer woke slightly before `renewAt` (or a custom resolver returned the same
+				// credential), bypass the cache so we actually renew instead of spinning
+				if (prev !== undefined && cred.token === prev.token) {
+					cred = await this.#resolver.resolve(entry.space, {
+						signal: controller.signal,
+						noCache: true,
+					});
+					if (this.#signal.aborted || this.#entries.get(entry.space) !== entry) {
+						return;
+					}
+				}
+			} catch (err) {
+				if (this.#signal.aborted || controller.signal.aborted || this.#entries.get(entry.space) !== entry) {
+					return;
+				}
+
+				if (err instanceof SpaceDeletedError || err instanceof SpaceAccessDeniedError) {
+					this.#entries.delete(entry.space);
+					this.#onError?.(entry.space, err);
+					return;
+				}
+
+				entry.failures++;
+				this.#onError?.(entry.space, err);
+				if (this.#signal.aborted || this.#entries.get(entry.space) !== entry) {
+					return;
+				}
+
+				const delay = Math.min(this.#retryDelay * 2 ** Math.min(entry.failures - 1, 30), this.#maxRetryDelay);
+				this.#scheduleAt(entry, Date.now() + delay);
+				return;
+			}
+
+			entry.credential = cred;
+			entry.failures = 0;
+			this.#onRenew?.(entry.space, cred);
+			if (this.#signal.aborted || this.#entries.get(entry.space) !== entry) {
+				return;
+			}
+
+			const now = Date.now();
+			const nextAt = cred.renewAt > now ? cred.renewAt : now + this.#retryDelay;
+			this.#scheduleAt(entry, nextAt);
+		} finally {
+			if (entry.controller === controller) {
+				entry.controller = undefined;
+			}
+			entry.running = false;
+			this.#active--;
+			this.#drain();
+		}
+	}
+
+	#scheduleAt(entry: KeepaliveEntry, targetMs: number): void {
+		if (entry.timer !== undefined) {
+			clearTimeout(entry.timer);
+			entry.timer = undefined;
+		}
+
+		if (this.#signal.aborted || this.#entries.get(entry.space) !== entry) {
+			return;
+		}
+
+		const remaining = targetMs - Date.now();
+		const wait = Math.min(Math.max(0, remaining), MAX_TIMEOUT_MS);
+		const timer = setTimeout(() => {
+			entry.timer = undefined;
+			if (this.#signal.aborted || this.#entries.get(entry.space) !== entry) {
+				return;
+			}
+			if (wait === MAX_TIMEOUT_MS && targetMs - Date.now() > 0) {
+				this.#scheduleAt(entry, targetMs);
+				return;
+			}
+			this.#enqueue(entry);
+		}, wait);
+
+		unrefTimer(timer);
+		entry.timer = timer;
 	}
 }
 

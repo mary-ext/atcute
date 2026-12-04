@@ -162,7 +162,10 @@ with `SpaceNotifyVerifier`. for stateless per-space tokens (no token table), sha
 
 ```ts
 import { observeSpaceAuthorization, observeSpaceUpdate } from '@atcute/space/checkpoint';
-import { XrpcSpaceCredentialResolver } from '@atcute/space-client/credentials';
+import {
+	SpaceCredentialKeepalive,
+	XrpcSpaceCredentialResolver,
+} from '@atcute/space-client/credentials';
 import { SpaceNotifyVerifier, createHmacNotifyTokenProvider } from '@atcute/space-client/notify';
 
 const getToken = createHmacNotifyTokenProvider(process.env.NOTIFY_SECRET!);
@@ -228,8 +231,22 @@ app.post('/xrpc/com.atproto.space.notifySpaceUpdate', async (c) => {
 });
 ```
 
-registrations expire with their credential (~10 minutes). renew active spaces by calling
-`credentialResolver.resolve(space)` periodically, or re-authorize on `registration_expired`.
+registrations expire with their credential (~10 minutes). you can rely on `registration_expired`
+notices to wake idle spaces, or keep active spaces renewed ahead of `credential.renewAt` with
+`SpaceCredentialKeepalive`:
+
+```ts
+const keepalive = new SpaceCredentialKeepalive({
+	credentialResolver,
+	spaces: activeSpaces,
+	onRenew(space, credential) {
+		// optionally pass credential.spaceRev to observeSpaceAuthorization()
+	},
+	onError(space, error) {
+		// SpaceDeletedError and SpaceAccessDeniedError stop tracking automatically
+	},
+});
+```
 
 ### verifying credentials on your own service
 

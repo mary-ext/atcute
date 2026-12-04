@@ -10,6 +10,9 @@ import { createSpaceCredential, parseSpaceToken, verifySpaceToken } from '@atcut
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+	type SpaceCredential,
+	SpaceCredentialKeepalive,
+	type SpaceCredentialResolver,
 	XrpcSpaceCredentialResolver,
 	authorizeSpaceSync,
 	clientAttestationProviderFromKeypair,
@@ -794,5 +797,264 @@ describe('credentialHeaders', () => {
 		// 20s lifetime with default 60s leeway -> capped at half lifetime (10_000ms)
 		const cShort = await authorizeSpaceSync(SPACE, { didResolver, fetch: makeFetch(20) });
 		expect(cShort.renewAt).toBe(cShort.expiresAt - 10_000);
+	});
+});
+
+describe('SpaceCredentialKeepalive', () => {
+	let sharedKeypair: P256PrivateKeyExportable;
+	let sharedKeyId: `did:key:${string}`;
+
+	const ensureSharedKey = async () => {
+		if (!sharedKeypair) {
+			sharedKeypair = await P256PrivateKeyExportable.createKeypair();
+			sharedKeyId = await sharedKeypair.exportPublicKey('did');
+		}
+	};
+
+	const makeCred = (space: SpaceRef, token: string, ttlMs: number, leewayMs = 60_000): SpaceCredential => {
+		const issuedAt = Date.now();
+		const expiresAt = issuedAt + ttlMs;
+		const effectiveLeeway = Math.min(leewayMs, Math.max(0, ttlMs / 2));
+		return {
+			token,
+			space,
+			keypair: sharedKeypair,
+			keyId: sharedKeyId,
+			issuedAt,
+			expiresAt,
+			renewAt: expiresAt - effectiveLeeway,
+		};
+	};
+
+	it('renews spaces at renewAt, reports renewals, and skips redundant calls when already refreshed', async () => {
+		await ensureSharedKey();
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-04T00:00:00Z'));
+
+		try {
+			const cached = new Map<SpaceRef, SpaceCredential>();
+			let mints = 0;
+
+			const resolve = vi.fn<SpaceCredentialResolver['resolve']>(async (space, options) => {
+				const existing = cached.get(space);
+				if (!options?.noCache && existing !== undefined && Date.now() < existing.renewAt) {
+					return existing;
+				}
+				const fresh = makeCred(space, `tok-${++mints}`, 600_000, 60_000);
+				cached.set(space, fresh);
+				return fresh;
+			});
+
+			const renewed: string[] = [];
+			const keepalive = new SpaceCredentialKeepalive({
+				credentialResolver: { resolve },
+				spaces: [SPACE],
+				onRenew: (_space, cred) => renewed.push(cred.token),
+			});
+
+			expect(keepalive.size).toBe(1);
+			expect(keepalive.has(SPACE)).toBe(true);
+
+			// initial resolve runs immediately
+			await vi.advanceTimersByTimeAsync(0);
+			expect(renewed).toEqual(['tok-1']);
+
+			// before renewAt (540s), no renewal yet
+			await vi.advanceTimersByTimeAsync(539_000);
+			expect(renewed).toEqual(['tok-1']);
+
+			// at renewAt (540s), renews to tok-2
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(renewed).toEqual(['tok-1', 'tok-2']);
+
+			// simulate another caller refreshing the cache before the next timer fires
+			await vi.advanceTimersByTimeAsync(200_000);
+			const externalCred = makeCred(SPACE, 'tok-external', 600_000, 60_000);
+			cached.set(SPACE, externalCred);
+			const callsBefore = resolve.mock.calls.length;
+
+			// when keepalive wakes at tok-2's renewAt, it adopts tok-external without forcing noCache
+			await vi.advanceTimersByTimeAsync(340_000);
+			expect(renewed).toEqual(['tok-1', 'tok-2', 'tok-external']);
+			expect(resolve.mock.calls.length).toBe(callsBefore + 1);
+			expect(resolve.mock.calls.at(-1)?.[1]?.noCache).toBeUndefined();
+
+			keepalive.stop();
+			expect(keepalive.size).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('forces noCache renewal if the cached token matches the previous credential on wake', async () => {
+		await ensureSharedKey();
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-04T00:00:00Z'));
+
+		try {
+			let mints = 0;
+			let cached: SpaceCredential | undefined;
+			const resolve = vi.fn<SpaceCredentialResolver['resolve']>(async (space, options) => {
+				// simulate a resolver whose cache still considers the previous token fresh on wake
+				if (!options?.noCache && cached !== undefined) {
+					return cached;
+				}
+				cached = makeCred(space, `tok-${++mints}`, 60_000, 30_000);
+				return cached;
+			});
+
+			const renewed: string[] = [];
+			using keepalive = new SpaceCredentialKeepalive({
+				credentialResolver: { resolve },
+				spaces: [SPACE],
+				onRenew: (_space, cred) => renewed.push(cred.token),
+			});
+
+			await vi.advanceTimersByTimeAsync(0);
+			expect(renewed).toEqual(['tok-1']);
+
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(renewed).toEqual(['tok-1', 'tok-2']);
+			expect(resolve.mock.calls.some((call) => call[1]?.noCache === true)).toBe(true);
+			expect(keepalive.has(SPACE)).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('bounds concurrency, stops on terminal errors, backs off on transient errors, and aborts cleanly', async () => {
+		await ensureSharedKey();
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-04T00:00:00Z'));
+
+		try {
+			const SPACE_3: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/third`;
+			let inFlight = 0;
+			let maxInFlight = 0;
+			let transientAttempts = 0;
+
+			const resolver: SpaceCredentialResolver = {
+				resolve: vi.fn(async (space, options) => {
+					inFlight++;
+					maxInFlight = Math.max(maxInFlight, inFlight);
+					try {
+						await new Promise<void>((resolve, reject) => {
+							const t = setTimeout(resolve, 10);
+							options?.signal?.addEventListener(
+								'abort',
+								() => {
+									clearTimeout(t);
+									reject(options.signal?.reason ?? new Error('aborted'));
+								},
+								{ once: true },
+							);
+						});
+
+						if (space === SPACE) {
+							throw new SpaceDeletedError(space);
+						}
+						if (space === SPACE_2) {
+							transientAttempts++;
+							if (transientAttempts <= 2) {
+								throw new SpaceSuspendedError(space, 'deactivated');
+							}
+							return makeCred(space, 'tok-recovered', 600_000, 60_000);
+						}
+						return makeCred(space, 'tok-3', 600_000, 60_000);
+					} finally {
+						inFlight--;
+					}
+				}),
+			};
+
+			const errors: Array<{ space: SpaceRef; err: unknown }> = [];
+			const renewed: SpaceRef[] = [];
+			const ac = new AbortController();
+
+			const keepalive = new SpaceCredentialKeepalive({
+				credentialResolver: resolver,
+				spaces: [SPACE, SPACE_2, SPACE_3],
+				concurrency: 2,
+				retryDelay: 1_000,
+				maxRetryDelay: 4_000,
+				signal: ac.signal,
+				onRenew: (space) => renewed.push(space),
+				onError: (space, err) => errors.push({ space, err }),
+			});
+
+			// initial batch respects concurrency=2
+			await vi.advanceTimersByTimeAsync(25);
+			expect(maxInFlight).toBe(2);
+
+			// SPACE got SpaceDeletedError -> removed automatically
+			expect(keepalive.has(SPACE)).toBe(false);
+			expect(keepalive.has(SPACE_2)).toBe(true);
+			expect(keepalive.has(SPACE_3)).toBe(true);
+			expect(renewed).toEqual([SPACE_3]);
+			expect(errors).toHaveLength(2);
+			expect(errors[0]?.err).toBeInstanceOf(SpaceDeletedError);
+			expect(errors[1]?.err).toBeInstanceOf(SpaceSuspendedError);
+
+			// SPACE_2 retries after 1_000ms (attempt 2 fails), then 2_000ms (attempt 3 succeeds)
+			await vi.advanceTimersByTimeAsync(1_020);
+			expect(transientAttempts).toBe(2);
+			expect(errors).toHaveLength(3);
+
+			await vi.advanceTimersByTimeAsync(2_020);
+			expect(transientAttempts).toBe(3);
+			expect(renewed).toEqual([SPACE_3, SPACE_2]);
+
+			// abort stops keepalive and clears tracked spaces without reporting errors
+			const errorsBeforeAbort = errors.length;
+			ac.abort();
+			expect(keepalive.size).toBe(0);
+			await vi.advanceTimersByTimeAsync(600_000);
+			expect(errors).toHaveLength(errorsBeforeAbort);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('validates options and handles pre-aborted signals and delete()', async () => {
+		await ensureSharedKey();
+		const resolve = vi.fn<SpaceCredentialResolver['resolve']>(async (space) =>
+			makeCred(space, 'tok', 600_000),
+		);
+		const resolver: SpaceCredentialResolver = { resolve };
+
+		expect(() => new SpaceCredentialKeepalive({ credentialResolver: resolver, concurrency: 0 })).toThrow(
+			RangeError,
+		);
+		expect(() => new SpaceCredentialKeepalive({ credentialResolver: resolver, retryDelay: 0 })).toThrow(
+			RangeError,
+		);
+		expect(() => new SpaceCredentialKeepalive({ credentialResolver: resolver, maxRetryDelay: 0 })).toThrow(
+			RangeError,
+		);
+		expect(
+			() =>
+				new SpaceCredentialKeepalive({
+					credentialResolver: resolver,
+					// @ts-expect-error testing invalid space ref
+					spaces: ['not-a-space'],
+				}),
+		).toThrow(TypeError);
+
+		const aborted = AbortSignal.abort();
+		const preAborted = new SpaceCredentialKeepalive({
+			credentialResolver: resolver,
+			spaces: [SPACE],
+			signal: aborted,
+		});
+		expect(preAborted.size).toBe(0);
+		expect(resolve).not.toHaveBeenCalled();
+
+		const live = new SpaceCredentialKeepalive({ credentialResolver: resolver });
+		// @ts-expect-error testing invalid space ref
+		expect(() => live.add('not-a-space')).toThrow(TypeError);
+		live.add(SPACE);
+		expect(live.delete(SPACE)).toBe(true);
+		expect(live.delete(SPACE)).toBe(false);
+		live.stop();
 	});
 });
