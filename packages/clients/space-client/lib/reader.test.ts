@@ -1289,4 +1289,59 @@ describe('SpaceReader', () => {
 			expect(deactivatedErr.reason).toBe('deactivated');
 		}
 	});
+
+	it('tolerates null cursors in listWriters and writers()', async () => {
+		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
+		const didResolver: DidDocumentResolver = {
+			resolve: async (did) => ({
+				id: did,
+				service: [
+					{
+						id: '#atproto_pds',
+						type: 'AtprotoPersonalDataServer',
+						serviceEndpoint: 'https://authority.example',
+					},
+				],
+			}),
+		};
+		const mockFetch: typeof globalThis.fetch = async (input, init) => {
+			const req = new Request(input, init);
+			const url = new URL(req.url);
+			if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
+				const body: { credentialKey: DidKeyString } = await req.json();
+				const credential = await createSpaceCredential({
+					iss: AUTHORITY,
+					sub: SPACE,
+					keyId: body.credentialKey,
+					keypair: authorityKey,
+				});
+				return Response.json({ credential });
+			}
+			if (url.pathname === '/xrpc/com.atproto.space.listWriters') {
+				return Response.json({
+					repos: [
+						{
+							$type: 'com.atproto.space.defs#repoWrite',
+							repo: WRITER,
+							repoRev: REV_1,
+							data: CBOR.toBytes(new LtHash().digestSync()),
+							spaceRev: REV_1,
+						},
+					],
+					cursor: null,
+				});
+			}
+			return new Response('not found', { status: 404 });
+		};
+		const credentialResolver = new XrpcSpaceCredentialResolver({ didResolver, fetch: mockFetch });
+		const reader = new SpaceReader({ space: SPACE, credentialResolver, didResolver, fetch: mockFetch });
+
+		const page = await reader.listWriters();
+		expect(page.cursor).toBeUndefined();
+		expect(page.repos).toHaveLength(1);
+		expect(page.repos[0]!.type).toBe('repo_write');
+
+		const listed = await reader.writers();
+		expect(listed.writers.map((w) => w.repo)).toEqual([WRITER]);
+	});
 });

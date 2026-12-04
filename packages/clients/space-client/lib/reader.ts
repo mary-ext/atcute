@@ -390,7 +390,7 @@ export class SpaceReader {
 
 		return {
 			repos,
-			cursor: res.data.cursor,
+			cursor: res.data.cursor ?? undefined,
 		};
 	}
 
@@ -455,7 +455,7 @@ export class SpaceReader {
 				}
 			}
 
-			if (page.cursor === undefined || page.repos.length === 0 || seenCursors.has(page.cursor)) {
+			if (!page.cursor || page.repos.length === 0 || seenCursors.has(page.cursor)) {
 				break;
 			}
 			seenCursors.add(page.cursor);
@@ -511,7 +511,7 @@ export class SpaceReader {
 
 		return {
 			records,
-			cursor: res.data.cursor,
+			cursor: res.data.cursor ?? undefined,
 		};
 	}
 
@@ -655,7 +655,7 @@ export class SpaceReader {
 			return {
 				commit,
 				ops,
-				cursor: res.data.cursor,
+				cursor: res.data.cursor ?? undefined,
 			};
 		});
 	}
@@ -830,7 +830,7 @@ export class SpaceReader {
 				if (diverged) {
 					break;
 				}
-				if (page.cursor === undefined) {
+				if (!page.cursor) {
 					break;
 				}
 				if (page.ops.length === 0 || seenCursors.has(page.cursor)) {
@@ -1052,7 +1052,7 @@ export class SpaceReader {
 
 		return {
 			cids: res.data.cids,
-			cursor: res.data.cursor,
+			cursor: res.data.cursor ?? undefined,
 		};
 	}
 
