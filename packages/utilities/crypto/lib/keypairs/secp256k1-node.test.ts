@@ -111,6 +111,17 @@ describe('.importRaw()', () => {
 		await expect(Secp256k1PublicKey.importRaw(hybrid)).rejects.toThrow();
 	});
 
+	it('throws on invalid private key bytes', async () => {
+		const order = fromBase16('fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
+		const aboveOrder = new Uint8Array(32).fill(0xff);
+
+		await expect(Secp256k1PrivateKey.importRaw(new Uint8Array(31))).rejects.toThrowError(TypeError);
+		await expect(Secp256k1PrivateKey.importRaw(new Uint8Array(33))).rejects.toThrowError(TypeError);
+		await expect(Secp256k1PrivateKey.importRaw(new Uint8Array(32))).rejects.toThrowError(TypeError);
+		await expect(Secp256k1PrivateKey.importRaw(order)).rejects.toThrowError(TypeError);
+		await expect(Secp256k1PrivateKey.importRaw(aboveOrder)).rejects.toThrowError(TypeError);
+	});
+
 	it('imports private keys without specifying public key', async () => {
 		const privateKeyBytes = secp256k1.utils.randomSecretKey();
 
@@ -285,13 +296,16 @@ describe('.exportPrivateKey()', () => {
 		});
 	});
 
-	it('retains leading zeroes in the scalar', async () => {
-		const privateKeyBytes = new Uint8Array(32);
-		privateKeyBytes[31] = 1;
+	it('handles boundary scalars (1 and n - 1)', async () => {
+		const minScalar = new Uint8Array(32);
+		minScalar[31] = 1;
+		const maxScalar = fromBase16('fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140');
 
-		const keypair = await Secp256k1PrivateKeyExportable.importRaw(privateKeyBytes);
-
-		await expect(keypair.exportPrivateKey('raw')).resolves.toEqual(privateKeyBytes);
+		for (const scalar of [minScalar, maxScalar]) {
+			const keypair = await Secp256k1PrivateKeyExportable.importRaw(scalar);
+			await expect(keypair.exportPrivateKey('raw')).resolves.toEqual(scalar);
+			await expect(keypair.exportPublicKey('raw')).resolves.toEqual(secp256k1.getPublicKey(scalar));
+		}
 	});
 });
 

@@ -38,6 +38,34 @@ export const SECP256K1_CURVE_ORDER: CurveOrder = {
 	]),
 };
 
+export const isValidPrivateScalar = (scalar: Uint8Array, curve: CurveOrder): boolean => {
+	const order = curve.order;
+	const len = order.length;
+	if (scalar.length !== len) {
+		return false;
+	}
+
+	let allZero = true;
+	let lessThanOrder = false;
+
+	for (let i = 0; i < len; i++) {
+		const a = scalar[i]!;
+		const b = order[i]!;
+
+		if (a !== 0) {
+			allZero = false;
+		}
+		if (!lessThanOrder && a !== b) {
+			if (a > b) {
+				return false;
+			}
+			lessThanOrder = true;
+		}
+	}
+
+	return !allZero && lessThanOrder;
+};
+
 export const isSignatureNormalized = (sig: Uint8Array, curve: CurveOrder): boolean => {
 	// reference: [1] RFC 7518 JWA, § 3.4 (IEEE P1363 big-endian r || s)
 	//            [2] Bitcoin BIP 0146 -- https://github.com/bitcoin/bips/blob/665712c/bip-0146.mediawiki#low_s

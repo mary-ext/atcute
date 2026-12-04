@@ -9,6 +9,7 @@ import {
 	isCompressedPoint,
 	isSignatureNormalized,
 	isUncompressedPoint,
+	isValidPrivateScalar,
 	normalizeSignature,
 } from './utils.ts';
 
@@ -288,4 +289,47 @@ describe('signature low-S normalization', () => {
 			expect(normalizeSignature(sig, P256_CURVE_ORDER)).toEqual(copy);
 		}
 	});
+});
+
+describe('isValidPrivateScalar()', () => {
+	const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+
+	for (const [name, curve, orderBig] of [
+		['P-256', P256_CURVE_ORDER, P256_N],
+		['secp256k1', SECP256K1_CURVE_ORDER, SECP256K1_N],
+	] as const) {
+		it(`validates ${name} boundary and byte-by-byte values`, () => {
+			expect(isValidPrivateScalar(bigintToBytes32(0n), curve)).toBe(false);
+			expect(isValidPrivateScalar(bigintToBytes32(1n), curve)).toBe(true);
+			expect(isValidPrivateScalar(bigintToBytes32(2n), curve)).toBe(true);
+			expect(isValidPrivateScalar(bigintToBytes32(orderBig - 1n), curve)).toBe(true);
+			expect(isValidPrivateScalar(bigintToBytes32(orderBig), curve)).toBe(false);
+			expect(isValidPrivateScalar(bigintToBytes32(orderBig + 1n), curve)).toBe(false);
+			expect(isValidPrivateScalar(new Uint8Array(32).fill(0xff), curve)).toBe(false);
+
+			for (let idx = 0; idx < 32; idx++) {
+				const below = curve.order.slice();
+				if (below[idx]! > 0) {
+					below[idx] = below[idx]! - 1;
+					expect(isValidPrivateScalar(below, curve)).toBe(true);
+				}
+
+				const above = curve.order.slice();
+				if (above[idx]! < 0xff) {
+					above[idx] = above[idx]! + 1;
+					expect(isValidPrivateScalar(above, curve)).toBe(false);
+				}
+			}
+		});
+
+		it(`handles ${name} subarrays and rejects invalid lengths`, () => {
+			const padded = new Uint8Array(40);
+			padded.set(bigintToBytes32(orderBig - 1n), 5);
+			expect(isValidPrivateScalar(padded.subarray(5, 37), curve)).toBe(true);
+
+			for (const len of [0, 31, 33]) {
+				expect(isValidPrivateScalar(new Uint8Array(len).fill(1), curve)).toBe(false);
+			}
+		});
+	}
 });

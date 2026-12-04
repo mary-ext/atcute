@@ -22,6 +22,7 @@ import {
 	isCompressedPoint,
 	isSignatureNormalized,
 	isUncompressedPoint,
+	isValidPrivateScalar,
 	normalizeSignature,
 	toMultikey,
 } from '../utils.ts';
@@ -95,38 +96,11 @@ const importPublicKey = (publicKeyBytes: Uint8Array): KeyObject => {
 	});
 };
 
-const isValidPrivateScalar = (scalar: Uint8Array, order: Uint8Array): boolean => {
-	const len = order.length;
-	if (scalar.length !== len) {
-		return false;
-	}
-
-	let allZero = true;
-	let lessThanOrder = false;
-
-	for (let i = 0; i < len; i++) {
-		const a = scalar[i]!;
-		const b = order[i]!;
-
-		if (a !== 0) {
-			allZero = false;
-		}
-		if (!lessThanOrder && a !== b) {
-			if (a > b) {
-				return false;
-			}
-			lessThanOrder = true;
-		}
-	}
-
-	return !allZero && lessThanOrder;
-};
-
 const importKeypair = (
 	privateKeyBytes: Uint8Array,
 	publicKeyBytes?: Uint8Array,
 ): { privateKey: KeyObject; publicKey: KeyObject } => {
-	assertType(isValidPrivateScalar(privateKeyBytes, P256_CURVE_ORDER.order), `invalid p256 private key`);
+	assertType(isValidPrivateScalar(privateKeyBytes, P256_CURVE_ORDER), `invalid p256 private key`);
 
 	// use an unpooled buffer and wipe it after import so the DER-encoded scalar isn't left in
 	// Node's shared Buffer pool slab

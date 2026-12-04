@@ -22,6 +22,7 @@ import {
 	isCompressedPoint,
 	isSignatureNormalized,
 	isUncompressedPoint,
+	isValidPrivateScalar,
 	normalizeSignature,
 	toMultikey,
 } from '../utils.ts';
@@ -96,6 +97,8 @@ const importKeypair = (
 	privateKeyBytes: Uint8Array,
 	publicKeyBytes?: Uint8Array,
 ): { privateKey: KeyObject; publicKey: KeyObject } => {
+	assertType(isValidPrivateScalar(privateKeyBytes, SECP256K1_CURVE_ORDER), `invalid secp256k1 private key`);
+
 	const privateKey = createPrivateKey({
 		key: Buffer.concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]),
 		format: 'der',
