@@ -160,7 +160,7 @@ by calling `credentialResolver.resolve(space)` on a timer — or re-authorize an
 `cred.spaceRev` with `observeSpaceAuthorization()` if a `registrationExpired` update arrives:
 
 ```ts
-import { observeSpaceAuthorization, observeSpaceUpdate } from '@atcute/space-client/checkpoint';
+import { observeSpaceAuthorization, observeSpaceUpdate } from '@atcute/space/checkpoint';
 import { SpaceNotifyVerifier } from '@atcute/space-client/notify';
 
 const verifier = new SpaceNotifyVerifier({

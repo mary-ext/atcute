@@ -21,7 +21,6 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./dist/index.js",
-		"./checkpoint": "./dist/checkpoint.js",
 		"./credentials": "./dist/credentials.js",
 		"./reader": "./dist/reader.js",
 		"./notify": "./dist/notify.js",

@@ -23,7 +23,7 @@ import { encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { SPACE_REMOVAL_RETENTION_MS } from './checkpoint.ts';
+import { SPACE_REMOVAL_RETENTION_MS } from '@atcute/space/checkpoint';
 import { XrpcSpaceCredentialResolver } from './credentials.ts';
 import {
 	SpaceBlobCidMismatchError,
