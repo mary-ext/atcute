@@ -114,6 +114,11 @@ class NodeSecp256k1PublicKey implements PublicKey {
 	}
 
 	async verify(sig: Uint8Array, data: Uint8Array, options?: VerifyOptions): Promise<boolean> {
+		if (sig.length !== 64) {
+			// invalid signature: must be exactly 64 bytes
+			return false;
+		}
+
 		if (!options?.allowMalleableSig && !isSignatureNormalized(sig, SECP256K1_CURVE_ORDER)) {
 			// Invalid signature: not low-S normalized
 			return false;

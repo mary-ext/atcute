@@ -39,6 +39,19 @@ it('produces valid signatures', async () => {
 	expect(secp256k1.verify(sig, hash, publicKeyBytes, { prehash: false, format: 'der' })).toBe(false);
 });
 
+it('rejects signatures that are not 64 bytes', async () => {
+	const privateKeyBytes = secp256k1.utils.randomSecretKey();
+	const publicKeyBytes = secp256k1.getPublicKey(privateKeyBytes);
+	const key = await Secp256k1PublicKey.importRaw(publicKeyBytes);
+
+	const data = Uint8Array.from([190, 1, 153, 17, 7, 119, 192, 24]);
+
+	for (const sig of [new Uint8Array(0), new Uint8Array(63), new Uint8Array(65)]) {
+		await expect(key.verify(sig, data)).resolves.toBe(false);
+		await expect(key.verify(sig, data, { allowMalleableSig: true })).resolves.toBe(false);
+	}
+});
+
 it('verifies valid signatures', async () => {
 	const privateKeyBytes = secp256k1.utils.randomSecretKey();
 	const publicKeyBytes = secp256k1.getPublicKey(privateKeyBytes);
