@@ -15,6 +15,17 @@ type SupportedKid = `#${string}`;
 /** only `#atproto` is accepted as a signing key identifier for now */
 const DEFAULT_KID: SupportedKid = '#atproto';
 
+const SUPPORTED_ALGS = new Set(['ES256', 'ES256K']);
+
+const isAllowedTyp = (typ: string | undefined): boolean => {
+	if (typ === undefined) {
+		return true;
+	}
+
+	const lower = typ.toLowerCase();
+	return lower === 'jwt' || lower === 'application/jwt';
+};
+
 /**
  * replay-protection store for service JWTs. when configured on a verifier, tokens must carry a `jti` claim
  * and the verifier consults this store to reject duplicates.
@@ -235,18 +246,26 @@ export class ServiceJwtVerifier {
 
 		const { header, payload } = parsed.value;
 
-		switch (header.typ) {
-			case 'at+jwt':
-			case 'refresh+jwt':
-			case 'dpop+jwt': {
-				return {
-					ok: false,
-					error: {
-						error: 'BadJwtType',
-						description: `invalid jwt type`,
-					},
-				};
-			}
+		// allowlist rather than denylist: rejects case variants, media-type prefixes,
+		// and other JWT profiles (at+jwt, dpop+jwt, space tokens, etc.) per RFC 7515 §4.1.9.
+		if (!isAllowedTyp(header.typ)) {
+			return {
+				ok: false,
+				error: {
+					error: 'BadJwtType',
+					description: `invalid jwt type`,
+				},
+			};
+		}
+
+		if (!SUPPORTED_ALGS.has(header.alg)) {
+			return {
+				ok: false,
+				error: {
+					error: 'BadJwt',
+					description: `unsupported jwt algorithm (${header.alg})`,
+				},
+			};
 		}
 
 		// resolve the `kid` header (defaulting to `#atproto`) and restrict to the set of

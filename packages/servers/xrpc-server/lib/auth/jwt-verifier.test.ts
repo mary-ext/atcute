@@ -353,6 +353,62 @@ describe('ServiceJwtVerifier', () => {
 		await expectAuthError(verifier.verifyToken('not-a-jwt', { lxm }), 'BadJwt');
 	});
 
+	it('allowlists JWT typ values and rejects other token profiles before DID resolution', async () => {
+		const resolve = vi.fn(makeResolver(keypair).resolve);
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: { resolve },
+		});
+
+		const [, payloadB64] = (
+			await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm })
+		).split('.');
+		const payload = decodePortion<Record<string, unknown>>(payloadB64!);
+
+		for (const typ of [undefined, 'JWT', 'jwt', 'application/jwt', 'application/JWT']) {
+			const header = typ === undefined ? { alg: keypair.jwtAlg } : { alg: keypair.jwtAlg, typ };
+			const signed = await signRaw(keypair, header, payload);
+			await expect(verifier.verifyToken(signed, { lxm })).resolves.toMatchObject({ issuer: issuerDid });
+		}
+
+		resolve.mockClear();
+
+		for (const typ of [
+			'at+jwt',
+			'AT+JWT',
+			'application/at+jwt',
+			'refresh+jwt',
+			'dpop+jwt',
+			'atproto-space-delegation+jwt',
+			'',
+		]) {
+			const signed = await signRaw(keypair, { alg: keypair.jwtAlg, typ }, payload);
+			await expectAuthError(verifier.verifyToken(signed, { lxm }), 'BadJwtType');
+		}
+
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('rejects unsupported alg values before DID resolution', async () => {
+		const resolve = vi.fn(makeResolver(keypair).resolve);
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: { resolve },
+		});
+
+		const [, payloadB64] = (
+			await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm })
+		).split('.');
+		const payload = decodePortion<Record<string, unknown>>(payloadB64!);
+
+		for (const alg of ['none', 'HS256', 'RS256']) {
+			const signed = await signRaw(keypair, { alg, typ: 'JWT' }, payload);
+			await expectAuthError(verifier.verifyToken(signed, { lxm }), 'BadJwt');
+		}
+
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
 	it('supports per-call acceptAudiences overrides', async () => {
 		const verifier = new ServiceJwtVerifier({
 			acceptAudiences: [audienceDid, audienceRef],
