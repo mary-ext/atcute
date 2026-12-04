@@ -36,7 +36,7 @@ import {
 	SpaceSuspendedError,
 	SpaceTokenRejectedError,
 } from './errors.ts';
-import { type PullRepoCheckpoint, SpaceReader, type SpaceWriterOutcome } from './reader.ts';
+import { SpaceReader, type SpaceRepoHead, type SpaceWriterOutcome } from './reader.ts';
 
 const AUTHORITY: Did = 'did:example:authority';
 const WRITER: Did = 'did:example:alice';
@@ -571,9 +571,9 @@ const createMockEnv = async (): Promise<MockEnv> => {
 };
 
 describe('SpaceReader', () => {
-	it('paginates and deduplicates writers(), advances checkpoints, enforces retention, and guards stuck cursors', async () => {
+	it('paginates and deduplicates getWriterSet(), advances checkpoints, enforces retention, and guards stuck cursors', async () => {
 		const env = await createMockEnv();
-		const res = await env.reader.writers();
+		const res = await env.reader.getWriterSet();
 		expect(res.complete).toBe(true);
 		expect(res.writers.map((w) => w.repo)).toEqual([WRITER]);
 		expect(res.removed.map((w) => w.repo)).toEqual(['did:example:bob']);
@@ -583,7 +583,7 @@ describe('SpaceReader', () => {
 
 		// fresh checkpoint resumes incrementally from its spaceRev
 		env.seenListWritersCursors.length = 0;
-		const sinceRes = await env.reader.writers({
+		const sinceRes = await env.reader.getWriterSet({
 			checkpoint: { spaceRev: REV_1, seenAt: Date.now() },
 		});
 		expect(sinceRes.complete).toBe(false);
@@ -593,7 +593,7 @@ describe('SpaceReader', () => {
 		// empty incremental response keeps spaceRev and refreshes seenAt
 		env.seenListWritersCursors.length = 0;
 		const earlier = Date.now() - 60_000;
-		const emptyRes = await env.reader.writers({
+		const emptyRes = await env.reader.getWriterSet({
 			checkpoint: { spaceRev: REV_2, seenAt: earlier },
 		});
 		expect(emptyRes.complete).toBe(false);
@@ -607,7 +607,7 @@ describe('SpaceReader', () => {
 		// garbage collected on the host, checkpoint keeps the higher spaceRev while refreshing seenAt
 		env.seenListWritersCursors.length = 0;
 		const staleSeenAt = Date.now() - SPACE_REMOVAL_RETENTION_MS - 1_000;
-		const expiredRes = await env.reader.writers({
+		const expiredRes = await env.reader.getWriterSet({
 			checkpoint: { spaceRev: REV_3, seenAt: staleSeenAt },
 		});
 		expect(expiredRes.complete).toBe(true);
@@ -617,7 +617,7 @@ describe('SpaceReader', () => {
 
 		// custom retentionWindow override triggers full listing
 		env.seenListWritersCursors.length = 0;
-		const customRetentionRes = await env.reader.writers({
+		const customRetentionRes = await env.reader.getWriterSet({
 			checkpoint: { spaceRev: REV_1, seenAt: Date.now() - 10_000 },
 			retentionWindow: 5_000,
 		});
@@ -625,7 +625,7 @@ describe('SpaceReader', () => {
 		expect(env.seenListWritersCursors).toEqual([null, 'p2']);
 
 		env.setStuckWritersCursor(true);
-		const stuck = await env.reader.writers();
+		const stuck = await env.reader.getWriterSet();
 		expect(stuck.complete).toBe(true);
 		expect(stuck.writers.map((w) => w.repo)).toEqual([WRITER]);
 		expect(stuck.checkpoint.spaceRev).toBe(REV_1);
@@ -680,11 +680,11 @@ describe('SpaceReader', () => {
 		expect(env.seenAcceptSignatures[0]).not.toBe(env.seenAcceptSignatures[1]);
 	});
 
-	it('pulls snapshot, unchanged, collapsed changes, empty, fallbacks, lookup guard, and rejects rollback', async () => {
+	it('syncs snapshot, unchanged, collapsed changes, empty, fallbacks, lookup guard, and rejects rollback', async () => {
 		const env = await createMockEnv();
 
 		// initial full snapshot
-		const snapshot = await env.reader.pullRepo(WRITER);
+		const snapshot = await env.reader.syncRepo(WRITER);
 		expect(snapshot.type).toBe('snapshot');
 		if (snapshot.type !== 'snapshot') {
 			return;
@@ -692,28 +692,28 @@ describe('SpaceReader', () => {
 		expect(snapshot.records).toHaveLength(1);
 		expect(LtHash.fromState(snapshot.state).matchesDigest(snapshot.commit.data)).toBe(true);
 
-		const checkpoint = { rev: snapshot.commit.rev, state: snapshot.state };
+		const head = { rev: snapshot.commit.rev, state: snapshot.state };
 
-		// invalid checkpoint state fails fast with TypeError
+		// invalid head state fails fast with TypeError
 		await expect(
-			env.reader.pullRepo(WRITER, { checkpoint: { rev: REV_1, state: new Uint8Array(10) } }),
+			env.reader.syncRepo(WRITER, { head: { rev: REV_1, state: new Uint8Array(10) } }),
 		).rejects.toThrow(TypeError);
 
-		// unchanged pull (same rev, 0 ops)
-		const unchanged = await env.reader.pullRepo(WRITER, { checkpoint });
+		// unchanged sync (same rev, 0 ops)
+		const unchanged = await env.reader.syncRepo(WRITER, { head });
 		expect(unchanged.type).toBe('unchanged');
 
 		// rev bumped with 0 ops and identical LtHash (e.g. account migration) returns changes: []
 		env.setWriterRev(REV_2, [{ rkey: 'a', value: RECORD_1 }]);
 		env.setCustomOps([]);
-		const migrated = await env.reader.pullRepo(WRITER, { checkpoint });
+		const migrated = await env.reader.syncRepo(WRITER, { head });
 		expect(migrated.type).toBe('changes');
 		if (migrated.type === 'changes') {
 			expect(migrated.commit.rev).toBe(REV_2);
 			expect(migrated.changes).toEqual([]);
 		}
 
-		// incremental pull with collapsed changes:
+		// incremental sync with collapsed changes:
 		// - b: create (value omitted) -> update (value present) => single put with prev: null
 		// - a: update -> delete => single delete with prev: RECORD_1_CID
 		// - c: create -> delete => cancelled out (omitted)
@@ -764,8 +764,8 @@ describe('SpaceReader', () => {
 			},
 		]);
 
-		const collapsed = await env.reader.pullRepo(WRITER, {
-			checkpoint,
+		const collapsed = await env.reader.syncRepo(WRITER, {
+			head,
 			lookup: (_col, rkey) => (rkey === 'a' ? RECORD_1_CID : null),
 		});
 		expect(collapsed.type).toBe('changes');
@@ -790,8 +790,8 @@ describe('SpaceReader', () => {
 		}
 
 		// mismatched lookup guard (local drift) falls back to full snapshot
-		const driftFallback = await env.reader.pullRepo(WRITER, {
-			checkpoint,
+		const driftFallback = await env.reader.syncRepo(WRITER, {
+			head,
 			lookup: () => CID.toString(RECORD_2_CID),
 		});
 		expect(driftFallback.type).toBe('snapshot');
@@ -819,7 +819,7 @@ describe('SpaceReader', () => {
 				value: RECORD_1,
 			},
 		]);
-		const reverted = await env.reader.pullRepo(WRITER, { checkpoint });
+		const reverted = await env.reader.syncRepo(WRITER, { head });
 		expect(reverted.type).toBe('changes');
 		if (reverted.type === 'changes') {
 			expect(reverted.changes).toEqual([]);
@@ -847,7 +847,7 @@ describe('SpaceReader', () => {
 				value: RECORD_2,
 			},
 		]);
-		const brokenChainFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const brokenChainFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(brokenChainFallback.type).toBe('snapshot');
 
 		// out-of-order op rev falls back to snapshot
@@ -861,12 +861,12 @@ describe('SpaceReader', () => {
 				value: RECORD_2,
 			},
 		]);
-		const outOfOrderFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const outOfOrderFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(outOfOrderFallback.type).toBe('snapshot');
 
 		// missing value on surviving put falls back to full snapshot
 		env.setOpsMode('missing_value');
-		const missingValueFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const missingValueFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(missingValueFallback.type).toBe('snapshot');
 		if (missingValueFallback.type === 'snapshot') {
 			expect(missingValueFallback.records).toHaveLength(2);
@@ -874,7 +874,7 @@ describe('SpaceReader', () => {
 
 		// tampered op.value (CID mismatch) falls back to full snapshot instead of throwing
 		env.setOpsMode('tampered');
-		const tamperedFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const tamperedFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(tamperedFallback.type).toBe('snapshot');
 		if (tamperedFallback.type === 'snapshot') {
 			expect(tamperedFallback.records).toHaveLength(2);
@@ -882,7 +882,7 @@ describe('SpaceReader', () => {
 
 		// truncated oplog -> LtHash diverges -> automatic fallback to snapshot
 		env.setOpsMode('truncated');
-		const truncatedFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const truncatedFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(truncatedFallback.type).toBe('snapshot');
 		if (truncatedFallback.type === 'snapshot') {
 			expect(truncatedFallback.records).toHaveLength(2);
@@ -890,27 +890,27 @@ describe('SpaceReader', () => {
 
 		// InvalidCursor during listRepoOps falls back to snapshot
 		env.setOpsMode('invalid_cursor');
-		const invalidCursorFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const invalidCursorFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(invalidCursorFallback.type).toBe('snapshot');
 
 		// stuck cursor during listRepoOps falls back to snapshot
 		env.setOpsMode('stuck_cursor');
-		const stuckCursorFallback = await env.reader.pullRepo(WRITER, { checkpoint });
+		const stuckCursorFallback = await env.reader.syncRepo(WRITER, { head });
 		expect(stuckCursorFallback.type).toBe('snapshot');
 
 		// rollback throws SpaceRepoVerificationError
 		env.setOpsMode('normal');
 		env.setWriterRev(REV_1, [{ rkey: 'a', value: RECORD_1 }]);
 		await expect(
-			env.reader.pullRepo(WRITER, {
-				checkpoint: { rev: REV_2, state: snapshot.state },
+			env.reader.syncRepo(WRITER, {
+				head: { rev: REV_2, state: snapshot.state },
 			}),
 		).rejects.toThrow(SpaceRepoVerificationError);
 
-		// RepoNotFound returns explicit empty result (both with and without checkpoint)
+		// RepoNotFound returns explicit empty result (both with and without head)
 		env.setOpsMode('not_found');
-		expect(await env.reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
-		expect(await env.reader.pullRepo(WRITER, { checkpoint })).toEqual({ type: 'empty' });
+		expect(await env.reader.syncRepo(WRITER)).toEqual({ type: 'empty' });
+		expect(await env.reader.syncRepo(WRITER, { head })).toEqual({ type: 'empty' });
 	});
 
 	it('streams and verifies blobs with maxBytes and always-on CID verification', async () => {
@@ -984,15 +984,15 @@ describe('SpaceReader', () => {
 			}
 		}
 
-		// pullRepo returns empty for confirmed RepoNotFound, but throws SpaceRepoUnavailableError for
+		// syncRepo returns empty for confirmed RepoNotFound, but throws SpaceRepoUnavailableError for
 		// SpaceNotFound (never dropping data) and takendown
 		env.setWriterError('RepoNotFound');
-		expect(await env.reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
+		expect(await env.reader.syncRepo(WRITER)).toEqual({ type: 'empty' });
 
-		const checkpoint = { rev: REV_1, state: new LtHash().state() };
+		const head = { rev: REV_1, state: new LtHash().state() };
 		env.setWriterError('SpaceNotFound');
-		for (const opts of [undefined, { checkpoint }]) {
-			const spaceNotFoundErr = await env.reader.pullRepo(WRITER, opts).catch((e: unknown) => e);
+		for (const opts of [undefined, { head }]) {
+			const spaceNotFoundErr = await env.reader.syncRepo(WRITER, opts).catch((e: unknown) => e);
 			expect(spaceNotFoundErr).toBeInstanceOf(SpaceRepoUnavailableError);
 			if (spaceNotFoundErr instanceof SpaceRepoUnavailableError) {
 				expect(spaceNotFoundErr.reason).toBe('space_not_found');
@@ -1000,7 +1000,7 @@ describe('SpaceReader', () => {
 		}
 
 		env.setWriterError('RepoTakendown');
-		await expect(env.reader.pullRepo(WRITER)).rejects.toThrow(SpaceRepoUnavailableError);
+		await expect(env.reader.syncRepo(WRITER)).rejects.toThrow(SpaceRepoUnavailableError);
 
 		// a writer host claiming SpaceDeleted cannot spoof SpaceDeletedError when the authority still authorizes
 		env.setWriterError('SpaceDeleted');
@@ -1257,7 +1257,7 @@ describe('SpaceReader', () => {
 		await reader.authorize();
 		expect(authorizeCalls).toBe(1);
 
-		const migratedOnNotFound = await reader.pullRepo(WRITER);
+		const migratedOnNotFound = await reader.syncRepo(WRITER);
 		expect(migratedOnNotFound.type).toBe('snapshot');
 		expect(oldPdsCalls).toBe(1);
 		expect(newPdsCalls).toBe(1);
@@ -1267,7 +1267,7 @@ describe('SpaceReader', () => {
 		oldPdsError = 'RepoDeactivated';
 		oldPdsCalls = 0;
 		newPdsCalls = 0;
-		const migratedOnDeactivated = await reader.pullRepo(WRITER);
+		const migratedOnDeactivated = await reader.syncRepo(WRITER);
 		expect(migratedOnDeactivated.type).toBe('snapshot');
 		expect(oldPdsCalls).toBe(1);
 		expect(newPdsCalls).toBe(1);
@@ -1277,24 +1277,24 @@ describe('SpaceReader', () => {
 		writerDidMode = 'same-host';
 		oldPdsError = 'RepoNotFound';
 		oldPdsCalls = 0;
-		expect(await reader.pullRepo(WRITER)).toEqual({ type: 'empty' });
+		expect(await reader.syncRepo(WRITER)).toEqual({ type: 'empty' });
 		expect(oldPdsCalls).toBe(1);
 
 		// RepoNotFound when DID refresh fails -> fails closed instead of returning empty
 		writerDidMode = 'refresh-error';
 		oldPdsError = 'RepoNotFound';
-		await expect(reader.pullRepo(WRITER)).rejects.toThrow('PLC directory unavailable');
+		await expect(reader.syncRepo(WRITER)).rejects.toThrow('PLC directory unavailable');
 
 		// RepoDeactivated when DID refresh fails -> surfaces RepoDeactivated unavailable error
 		oldPdsError = 'RepoDeactivated';
-		const deactivatedErr = await reader.pullRepo(WRITER).catch((e: unknown) => e);
+		const deactivatedErr = await reader.syncRepo(WRITER).catch((e: unknown) => e);
 		expect(deactivatedErr).toBeInstanceOf(SpaceRepoUnavailableError);
 		if (deactivatedErr instanceof SpaceRepoUnavailableError) {
 			expect(deactivatedErr.reason).toBe('deactivated');
 		}
 	});
 
-	it('tolerates null cursors in listWriters and writers()', async () => {
+	it('tolerates null cursors in listWriters and getWriterSet()', async () => {
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
 		const didResolver: DidDocumentResolver = {
 			resolve: async (did) => ({
@@ -1345,12 +1345,12 @@ describe('SpaceReader', () => {
 		expect(page.repos).toHaveLength(1);
 		expect(page.repos[0]!.type).toBe('repo_write');
 
-		const listed = await reader.writers();
+		const listed = await reader.getWriterSet();
 		expect(listed.writers.map((w) => w.repo)).toEqual([WRITER]);
 	});
 });
 
-describe('SpaceReader.status', () => {
+describe('SpaceReader.checkStatus', () => {
 	it('bypasses cache and maps authority responses into SpaceStatus arms while throwing caller/network errors', async () => {
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
 		let authorizeCalls = 0;
@@ -1414,9 +1414,9 @@ describe('SpaceReader.status', () => {
 		expect(first.spaceRev).toBe(REV_1);
 		expect(authorizeCalls).toBe(1);
 
-		// status() bypasses cached credential and observes updated spaceRev
+		// checkStatus() bypasses cached credential and observes updated spaceRev
 		mode = { kind: 'ok', spaceRev: REV_2 };
-		const live = await reader.status();
+		const live = await reader.checkStatus();
 		expect(live.type).toBe('available');
 		if (live.type === 'available') {
 			expect(live.credential.spaceRev).toBe(REV_2);
@@ -1425,7 +1425,7 @@ describe('SpaceReader.status', () => {
 
 		// SpaceDeleted -> deleted (and evicts cached credential)
 		mode = { kind: 'xrpc', error: 'SpaceDeleted', status: 410 };
-		expect(await reader.status()).toEqual({ type: 'deleted' });
+		expect(await reader.checkStatus()).toEqual({ type: 'deleted' });
 
 		// SpaceAccessDeniedError reasons -> denied
 		for (const [wire, reason] of [
@@ -1435,7 +1435,7 @@ describe('SpaceReader.status', () => {
 			['NotAuthorized', 'not_authorized'],
 		] as const) {
 			mode = { kind: 'xrpc', error: wire, status: wire === 'SpaceNotFound' ? 404 : 403 };
-			expect(await reader.status()).toEqual({ type: 'denied', reason });
+			expect(await reader.checkStatus()).toEqual({ type: 'denied', reason });
 		}
 
 		// SpaceSuspendedError reasons -> suspended
@@ -1445,31 +1445,31 @@ describe('SpaceReader.status', () => {
 			['RepoSuspended', 'suspended'],
 		] as const) {
 			mode = { kind: 'xrpc', error: wire, status: 400 };
-			expect(await reader.status()).toEqual({ type: 'suspended', reason });
+			expect(await reader.checkStatus()).toEqual({ type: 'suspended', reason });
 		}
 
 		// token rejection still throws
 		mode = { kind: 'xrpc', error: 'InvalidDelegationToken', status: 400 };
-		await expect(reader.status()).rejects.toThrow(SpaceTokenRejectedError);
+		await expect(reader.checkStatus()).rejects.toThrow(SpaceTokenRejectedError);
 
 		// network failure still throws
 		mode = { kind: 'network' };
-		await expect(reader.status()).rejects.toThrow(FailedSpaceCredentialResolutionError);
+		await expect(reader.checkStatus()).rejects.toThrow(FailedSpaceCredentialResolutionError);
 
 		// delegation provider failure still throws
 		mode = { kind: 'ok', spaceRev: REV_2 };
 		delegationShouldFail = true;
-		await expect(reader.status()).rejects.toThrow(SpaceDelegationError);
+		await expect(reader.checkStatus()).rejects.toThrow(SpaceDelegationError);
 		delegationShouldFail = false;
 
 		// pre-aborted signal throws signal.reason
 		const ac = new AbortController();
 		ac.abort(new Error('probe aborted'));
-		await expect(reader.status({ signal: ac.signal })).rejects.toThrow('probe aborted');
+		await expect(reader.checkStatus({ signal: ac.signal })).rejects.toThrow('probe aborted');
 	});
 });
 
-describe('SpaceReader.pass', () => {
+describe('SpaceReader.sync', () => {
 	const WRITER_A: Did = 'did:example:writer-a';
 	const WRITER_B: Did = 'did:example:writer-b';
 	const WRITER_C: Did = 'did:example:writer-c';
@@ -1495,8 +1495,8 @@ describe('SpaceReader.pass', () => {
 		didMode?: 'ok' | 'no_pds' | 'invalid_pds' | 'no_kem_key' | 'invalid_kem_key';
 		hostError?: { error: string; status: number } | 'network';
 		delayMs?: number;
-		onPullStart?: () => void;
-		onPullEnd?: () => void;
+		onSyncStart?: () => void;
+		onSyncEnd?: () => void;
 	}
 
 	const setupMultiWriterEnv = async (
@@ -1521,7 +1521,7 @@ describe('SpaceReader.pass', () => {
 				archive: Uint8Array<ArrayBuffer>;
 				commit: Awaited<ReturnType<typeof writeSpaceRepoArchive>>['commit'];
 				state: Uint8Array<ArrayBuffer>;
-				pullCalls: number;
+				syncCalls: number;
 			}
 		>();
 
@@ -1544,7 +1544,7 @@ describe('SpaceReader.pass', () => {
 				archive: built.archive,
 				commit: built.commit,
 				state: built.state,
-				pullCalls: 0,
+				syncCalls: 0,
 			});
 		}
 
@@ -1711,8 +1711,8 @@ describe('SpaceReader.pass', () => {
 			});
 			await verifyCredentialPopHeaders(req.headers, verified.payload.cnf.kid);
 
-			ws.pullCalls++;
-			ws.cfg.onPullStart?.();
+			ws.syncCalls++;
+			ws.cfg.onSyncStart?.();
 
 			try {
 				if (ws.cfg.delayMs) {
@@ -1769,7 +1769,7 @@ describe('SpaceReader.pass', () => {
 
 				return new Response('not found', { status: 404 });
 			} finally {
-				ws.cfg.onPullEnd?.();
+				ws.cfg.onSyncEnd?.();
 			}
 		};
 
@@ -1779,7 +1779,7 @@ describe('SpaceReader.pass', () => {
 			delegationTokenProvider: async () => {
 				delCount++;
 				if (delCount > 1 && opts?.delegationShouldFailOnRetry) {
-					throw new Error('delegation expired mid-pass');
+					throw new Error('delegation expired mid-sync');
 				}
 				return `del-${delCount}`;
 			},
@@ -1789,7 +1789,7 @@ describe('SpaceReader.pass', () => {
 		return { reader, writerState };
 	};
 
-	it('runs a full pass without head (allRecords), yields active snapshots and removals, and returns completed result', async () => {
+	it('runs a full sync without head, yields active snapshots and removals, and returns completed result', async () => {
 		const { reader } = await setupMultiWriterEnv([
 			{
 				did: WRITER_A,
@@ -1806,35 +1806,35 @@ describe('SpaceReader.pass', () => {
 			},
 		]);
 
-		const pass = reader.pass({ concurrency: 2 });
+		const run = reader.sync({ concurrency: 2 });
 		// result() throws before iteration completes
-		expect(() => pass.result()).toThrow(/not finished/);
+		expect(() => run.result()).toThrow(/not finished/);
 
 		const outcomes: SpaceWriterOutcome[] = [];
-		for await (const outcome of pass) {
+		for await (const outcome of run) {
 			outcomes.push(outcome);
 		}
 
 		// second iteration throws
-		expect(() => pass[Symbol.asyncIterator]()).toThrow(/already been iterated/);
+		expect(() => run[Symbol.asyncIterator]()).toThrow(/already been iterated/);
 
 		expect(outcomes).toHaveLength(3);
 		const byRepo = new Map(outcomes.map((o) => [o.repo, o]));
 		expect(byRepo.get(WRITER_A)).toMatchObject({
-			type: 'pulled',
+			type: 'synced',
 			repo: WRITER_A,
 			spaceRev: REV_1,
 			result: { type: 'snapshot' },
 		});
 		expect(byRepo.get(WRITER_B)).toEqual({ type: 'removed', repo: WRITER_B, spaceRev: REV_2 });
 		expect(byRepo.get(WRITER_C)).toMatchObject({
-			type: 'pulled',
+			type: 'synced',
 			repo: WRITER_C,
 			spaceRev: REV_3,
 			result: { type: 'snapshot' },
 		});
 
-		const end = pass.result();
+		const end = run.result();
 		expect(end.type).toBe('completed');
 		if (end.type === 'completed') {
 			expect(end.complete).toBe(true);
@@ -1866,7 +1866,7 @@ describe('SpaceReader.pass', () => {
 				repoRev: REV_1,
 				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
 			},
-			// WRITER_B: head.rev === repoRev, but digest mismatches -> MUST pull and recover via snapshot
+			// WRITER_B: head.rev === repoRev, but digest mismatches -> MUST sync and recover via snapshot
 			{
 				did: WRITER_B,
 				spaceRev: REV_2,
@@ -1880,7 +1880,7 @@ describe('SpaceReader.pass', () => {
 				repoRev: REV_1,
 				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: RECORD_1 }],
 			},
-			// WRITER_D: head is behind -> pulled incrementally
+			// WRITER_D: head is behind -> synced incrementally
 			{
 				did: WRITER_D,
 				spaceRev: REV_4,
@@ -1902,38 +1902,38 @@ describe('SpaceReader.pass', () => {
 			},
 		]);
 
-		const heads = new Map<Did, PullRepoCheckpoint>([
+		const heads = new Map<Did, SpaceRepoHead>([
 			[WRITER_A, { rev: REV_1, state: initialA.state }],
 			[WRITER_B, { rev: REV_1, state: initialB.state }],
 			[WRITER_C, { rev: REV_2, state: new LtHash().state() }],
 			[WRITER_D, { rev: REV_1, state: initialA.state }],
 		]);
 
-		const pass = reader.pass({
+		const run = reader.sync({
 			head: (repo) => heads.get(repo),
 		});
 
 		const outcomes: SpaceWriterOutcome[] = [];
-		for await (const outcome of pass) {
+		for await (const outcome of run) {
 			outcomes.push(outcome);
 		}
 
-		expect(writerState.get(WRITER_A)!.pullCalls).toBe(0);
-		expect(writerState.get(WRITER_C)!.pullCalls).toBe(0);
-		expect(writerState.get(WRITER_B)!.pullCalls).toBeGreaterThan(0);
-		expect(writerState.get(WRITER_D)!.pullCalls).toBeGreaterThan(0);
+		expect(writerState.get(WRITER_A)!.syncCalls).toBe(0);
+		expect(writerState.get(WRITER_C)!.syncCalls).toBe(0);
+		expect(writerState.get(WRITER_B)!.syncCalls).toBeGreaterThan(0);
+		expect(writerState.get(WRITER_D)!.syncCalls).toBeGreaterThan(0);
 
 		const byRepo = new Map(outcomes.map((o) => [o.repo, o]));
 		expect(byRepo.has(WRITER_A)).toBe(false);
 		expect(byRepo.has(WRITER_C)).toBe(false);
-		expect(byRepo.get(WRITER_B)).toMatchObject({ type: 'pulled', result: { type: 'snapshot' } });
-		expect(byRepo.get(WRITER_D)).toMatchObject({ type: 'pulled', result: { type: 'changes' } });
+		expect(byRepo.get(WRITER_B)).toMatchObject({ type: 'synced', result: { type: 'snapshot' } });
+		expect(byRepo.get(WRITER_D)).toMatchObject({ type: 'synced', result: { type: 'changes' } });
 
-		const end = pass.result();
+		const end = run.result();
 		expect(end.type).toBe('completed');
 		if (end.type === 'completed') {
 			expect(end.complete).toBe(true);
-			// skipped writers remain in end.writers so full-pass pruning does not drop them
+			// skipped writers remain in end.writers so full-sync pruning does not drop them
 			expect(end.writers).toEqual([WRITER_A, WRITER_B, WRITER_C, WRITER_D]);
 			expect(end.checkpoint.spaceRev).toBe(REV_4);
 		}
@@ -1947,16 +1947,16 @@ describe('SpaceReader.pass', () => {
 			{ did: WRITER_B, spaceRev: REV_3, hostError: { error: 'SpaceNotFound', status: 404 } },
 			// FAILED: transient 503 -> blocks checkpoint here!
 			{ did: WRITER_C, spaceRev: REV_4, hostError: { error: 'UpstreamTimeout', status: 503 } },
-			// settled after failure: pulled successfully (still yielded, but checkpoint stops at REV_3)
+			// settled after failure: synced successfully (still yielded, but checkpoint stops at REV_3)
 			{ did: WRITER_D, spaceRev: REV_5 },
 		]);
 
-		// incremental pass with a failure preserves seenAt and stops at REV_3
+		// incremental sync with a failure preserves seenAt and stops at REV_3
 		const priorSeenAt = Date.now() - 60_000;
 		const priorCheckpoint: SpaceCheckpoint = { spaceRev: REV_1, seenAt: priorSeenAt };
-		const incPass = reader.pass({ checkpoint: priorCheckpoint, concurrency: 4 });
+		const incSync = reader.sync({ checkpoint: priorCheckpoint, concurrency: 4 });
 		const incOutcomes: SpaceWriterOutcome[] = [];
-		for await (const outcome of incPass) {
+		for await (const outcome of incSync) {
 			incOutcomes.push(outcome);
 		}
 
@@ -1983,13 +1983,13 @@ describe('SpaceReader.pass', () => {
 			spaceRev: REV_4,
 		});
 		expect(byRepo.get(WRITER_D)).toMatchObject({
-			type: 'pulled',
+			type: 'synced',
 			repo: WRITER_D,
 			spaceRev: REV_5,
 			result: { type: 'snapshot' },
 		});
 
-		const incEnd = incPass.result();
+		const incEnd = incSync.result();
 		expect(incEnd.type).toBe('completed');
 		if (incEnd.type === 'completed') {
 			expect(incEnd.complete).toBe(false);
@@ -1997,7 +1997,7 @@ describe('SpaceReader.pass', () => {
 			expect(incEnd.checkpoint).toEqual({ spaceRev: REV_3, seenAt: priorSeenAt });
 		}
 
-		// full pass where index 0 fails: omits spaceRev so next pass stays whole, refreshes seenAt
+		// full sync where index 0 fails: omits spaceRev so next sync stays whole, refreshes seenAt
 		const { reader: firstFailReader } = await setupMultiWriterEnv([
 			{ did: WRITER_A, spaceRev: REV_1, hostError: 'network' },
 			{ did: WRITER_B, spaceRev: REV_2, didMode: 'no_pds' },
@@ -2006,12 +2006,12 @@ describe('SpaceReader.pass', () => {
 			{ did: WRITER_E, spaceRev: REV_5, hostError: { error: 'RepoDeactivated', status: 400 } },
 		]);
 
-		const fullPass = firstFailReader.pass({
+		const fullSync = firstFailReader.sync({
 			// expired prior checkpoint with a higher spaceRev -> full listing must NOT keep REV_5 past failing REV_1
 			checkpoint: { spaceRev: REV_5, seenAt: Date.now() - SPACE_REMOVAL_RETENTION_MS - 1_000 },
 		});
 		const fullOutcomes: SpaceWriterOutcome[] = [];
-		for await (const outcome of fullPass) {
+		for await (const outcome of fullSync) {
 			fullOutcomes.push(outcome);
 		}
 		const fullByRepo = new Map(fullOutcomes.map((o) => [o.repo, o]));
@@ -2021,7 +2021,7 @@ describe('SpaceReader.pass', () => {
 		expect(fullByRepo.get(WRITER_D)).toMatchObject({ type: 'unavailable', reason: 'invalid_kem_key' });
 		expect(fullByRepo.get(WRITER_E)).toMatchObject({ type: 'unavailable', reason: 'deactivated' });
 
-		const fullEnd = fullPass.result();
+		const fullEnd = fullSync.result();
 		expect(fullEnd.type).toBe('completed');
 		if (fullEnd.type === 'completed') {
 			expect(fullEnd.complete).toBe(true);
@@ -2029,18 +2029,18 @@ describe('SpaceReader.pass', () => {
 			expect(fullEnd.checkpoint.spaceRev).toBeUndefined();
 		}
 
-		// full pass where index 0 settles and index 1 fails: advances spaceRev to REV_1 (not expired REV_5)
+		// full sync where index 0 settles and index 1 fails: advances spaceRev to REV_1 (not expired REV_5)
 		const { reader: midFailFullReader } = await setupMultiWriterEnv([
 			{ did: WRITER_A, spaceRev: REV_1 },
 			{ did: WRITER_B, spaceRev: REV_2, hostError: 'network' },
 		]);
-		const midFailFullPass = midFailFullReader.pass({
+		const midFailFullSync = midFailFullReader.sync({
 			checkpoint: { spaceRev: REV_5, seenAt: Date.now() - SPACE_REMOVAL_RETENTION_MS - 1_000 },
 		});
-		for await (const _o of midFailFullPass) {
+		for await (const _o of midFailFullSync) {
 			// drain
 		}
-		const midFailFullEnd = midFailFullPass.result();
+		const midFailFullEnd = midFailFullSync.result();
 		expect(midFailFullEnd.type).toBe('completed');
 		if (midFailFullEnd.type === 'completed') {
 			expect(midFailFullEnd.complete).toBe(true);
@@ -2049,7 +2049,7 @@ describe('SpaceReader.pass', () => {
 		}
 	});
 
-	it('returns space-level deleted/denied/suspended on listing errors and mid-pass authority revocation', async () => {
+	it('returns space-level deleted/denied/suspended on listing errors and mid-sync authority revocation', async () => {
 		// authority error during listWriters -> returns union arm with 0 yielded outcomes
 		for (const [wire, status, expected] of [
 			['SpaceDeleted', 410, { type: 'deleted' }],
@@ -2059,16 +2059,16 @@ describe('SpaceReader.pass', () => {
 			const { reader } = await setupMultiWriterEnv([{ did: WRITER_A, spaceRev: REV_1 }], {
 				authorityListError: { error: wire, status },
 			});
-			const pass = reader.pass();
+			const run = reader.sync();
 			const outcomes: SpaceWriterOutcome[] = [];
-			for await (const o of pass) {
+			for await (const o of run) {
 				outcomes.push(o);
 			}
 			expect(outcomes).toEqual([]);
-			expect(pass.result()).toEqual(expected);
+			expect(run.result()).toEqual(expected);
 		}
 
-		// mid-pass: credential revoked on WRITER_A -> re-authorize gets SpaceDeleted / SpaceNotFound / RepoSuspended
+		// mid-sync: credential revoked on WRITER_A -> re-authorize gets SpaceDeleted / SpaceNotFound / RepoSuspended
 		for (const [wire, status, expected] of [
 			['SpaceDeleted', 410, { type: 'deleted' }],
 			['SpaceNotFound', 404, { type: 'denied', reason: 'not_found' }],
@@ -2084,31 +2084,31 @@ describe('SpaceReader.pass', () => {
 					authorityAuthErrorAfterFirst: { error: wire, status },
 				},
 			);
-			const pass = reader.pass({ concurrency: 2 });
-			for await (const _o of pass) {
+			const run = reader.sync({ concurrency: 2 });
+			for await (const _o of run) {
 				// drain
 			}
-			expect(pass.result()).toEqual(expected);
+			expect(run.result()).toEqual(expected);
 		}
 
 		// unexpected 500 during listWriters still throws
 		const { reader: errReader } = await setupMultiWriterEnv([{ did: WRITER_A, spaceRev: REV_1 }], {
 			authorityListError: { error: 'InternalServerError', status: 500 },
 		});
-		const errPass = errReader.pass();
+		const errSync = errReader.sync();
 		await expect(async () => {
-			for await (const _o of errPass) {
+			for await (const _o of errSync) {
 				// drain
 			}
 		}).rejects.toThrow(ClientResponseError);
-		expect(() => errPass.result()).toThrow(/not finished/);
+		expect(() => errSync.result()).toThrow(/not finished/);
 	});
 
 	it('enforces bounded concurrency, propagates caller callback/delegation errors, and cancels on break or abort', async () => {
 		// invalid concurrency throws RangeError
 		const { reader: baseReader } = await setupMultiWriterEnv([]);
-		expect(() => baseReader.pass({ concurrency: 0 })).toThrow(RangeError);
-		expect(() => baseReader.pass({ concurrency: 1.5 })).toThrow(RangeError);
+		expect(() => baseReader.sync({ concurrency: 0 })).toThrow(RangeError);
+		expect(() => baseReader.sync({ concurrency: 1.5 })).toThrow(RangeError);
 
 		// peak concurrency never exceeds configured bound
 		let inFlight = 0;
@@ -2118,50 +2118,50 @@ describe('SpaceReader.pass', () => {
 				did,
 				spaceRev: [REV_1, REV_2, REV_3, REV_4, REV_5][i]!,
 				delayMs: 15,
-				onPullStart: () => {
+				onSyncStart: () => {
 					inFlight++;
 					peak = Math.max(peak, inFlight);
 				},
-				onPullEnd: () => {
+				onSyncEnd: () => {
 					inFlight--;
 				},
 			})),
 		);
-		const boundedPass = boundedReader.pass({ concurrency: 2 });
+		const boundedSync = boundedReader.sync({ concurrency: 2 });
 		let count = 0;
-		for await (const _outcome of boundedPass) {
+		for await (const _outcome of boundedSync) {
 			count++;
 		}
 		expect(count).toBe(5);
 		expect(peak).toBeLessThanOrEqual(2);
-		expect(boundedPass.result()).toMatchObject({ type: 'completed', failed: [] });
+		expect(boundedSync.result()).toMatchObject({ type: 'completed', failed: [] });
 
-		// early break aborts in-flight pulls and leaves pass.result() throwing
-		const breakPass = boundedReader.pass({ concurrency: 2 });
-		for await (const _outcome of breakPass) {
+		// early break aborts in-flight syncs and leaves sync.result() throwing
+		const breakSync = boundedReader.sync({ concurrency: 2 });
+		for await (const _outcome of breakSync) {
 			break;
 		}
-		expect(() => breakPass.result()).toThrow(/not finished/);
+		expect(() => breakSync.result()).toThrow(/not finished/);
 
 		// caller head() error throws rather than turning into 'failed'
 		const headBoom = new Error('local db offline');
-		const headErrPass = boundedReader.pass({
+		const headErrSync = boundedReader.sync({
 			head: () => {
 				throw headBoom;
 			},
 		});
 		await expect(async () => {
-			for await (const _o of headErrPass) {
+			for await (const _o of headErrSync) {
 				// drain
 			}
 		}).rejects.toThrow(headBoom);
 
 		// caller invalid head.state throws TypeError
-		const badStatePass = boundedReader.pass({
+		const badStateSync = boundedReader.sync({
 			head: () => ({ rev: REV_1, state: new Uint8Array(10) }),
 		});
 		await expect(async () => {
-			for await (const _o of badStatePass) {
+			for await (const _o of badStateSync) {
 				// drain
 			}
 		}).rejects.toThrow(TypeError);
@@ -2195,38 +2195,38 @@ describe('SpaceReader.pass', () => {
 				],
 			},
 		]);
-		const lookupErrPass = lookupReader.pass({
+		const lookupErrSync = lookupReader.sync({
 			head: () => ({ rev: REV_1, state: initialA.state }),
 			lookup: () => {
 				throw lookupBoom;
 			},
 		});
 		await expect(async () => {
-			for await (const _o of lookupErrPass) {
+			for await (const _o of lookupErrSync) {
 				// drain
 			}
 		}).rejects.toThrow(lookupBoom);
 
-		// mid-pass delegation failure throws SpaceDelegationError
+		// mid-sync delegation failure throws SpaceDelegationError
 		const { reader: delFailReader } = await setupMultiWriterEnv([{ did: WRITER_A, spaceRev: REV_1 }], {
 			revokeOnWriter: WRITER_A,
 			delegationShouldFailOnRetry: true,
 		});
-		const delFailPass = delFailReader.pass();
+		const delFailSync = delFailReader.sync();
 		await expect(async () => {
-			for await (const _o of delFailPass) {
+			for await (const _o of delFailSync) {
 				// drain
 			}
 		}).rejects.toThrow(SpaceDelegationError);
 
 		// signal abort throws signal.reason
 		const ac = new AbortController();
-		const abortPass = boundedReader.pass({ concurrency: 2, signal: ac.signal });
-		setTimeout(() => ac.abort(new Error('pass cancelled')), 5);
+		const abortSync = boundedReader.sync({ concurrency: 2, signal: ac.signal });
+		setTimeout(() => ac.abort(new Error('sync cancelled')), 5);
 		await expect(async () => {
-			for await (const _o of abortPass) {
+			for await (const _o of abortSync) {
 				// drain
 			}
-		}).rejects.toThrow('pass cancelled');
+		}).rejects.toThrow('sync cancelled');
 	});
 });

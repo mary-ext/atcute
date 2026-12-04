@@ -80,7 +80,7 @@ export interface SpaceReadCallOptions {
 	readonly signal?: AbortSignal;
 }
 
-/** result of {@link SpaceReader.status} */
+/** result of {@link SpaceReader.checkStatus} */
 export type SpaceStatus =
 	| {
 			readonly type: 'available';
@@ -98,7 +98,7 @@ export type SpaceStatus =
 			readonly reason: SpaceSuspendedReason;
 	  };
 
-/** active writer entry returned by `listWriters` / `writers` */
+/** active writer entry returned by `listWriters` / `getWriterSet` */
 export interface SpaceWriterEntry {
 	readonly repo: Did;
 	readonly repoRev: Tid;
@@ -106,7 +106,7 @@ export interface SpaceWriterEntry {
 	readonly spaceRev: Tid;
 }
 
-/** removed writer entry returned by `listWriters` / `writers` */
+/** removed writer entry returned by `listWriters` / `getWriterSet` */
 export interface SpaceWriterRemoval {
 	readonly repo: Did;
 	readonly spaceRev: Tid;
@@ -117,8 +117,8 @@ export type SpaceWriterUpdate =
 	| ({ readonly type: 'repo_write' } & SpaceWriterEntry)
 	| ({ readonly type: 'repo_removed' } & SpaceWriterRemoval);
 
-/** options for {@link SpaceReader.writers} */
-export interface SpaceWritersOptions extends SpaceReadCallOptions {
+/** options for {@link SpaceReader.getWriterSet} */
+export interface SpaceWriterSetOptions extends SpaceReadCallOptions {
 	/** locally persisted space checkpoint; omit for an initial full listing */
 	readonly checkpoint?: SpaceCheckpoint;
 	/** maximum checkpoint age in milliseconds before falling back to a full listing (defaults to 72 hours) */
@@ -127,8 +127,8 @@ export interface SpaceWritersOptions extends SpaceReadCallOptions {
 	readonly limit?: number;
 }
 
-/** result of {@link SpaceReader.writers} */
-export interface SpaceWritersResult {
+/** result of {@link SpaceReader.getWriterSet} */
+export interface SpaceWriterSetResult {
 	/** whether the whole writer set was listed; when `true`, drop any locally stored repo not named in `writers` */
 	readonly complete: boolean;
 	/** active writers observed in this listing */
@@ -139,18 +139,18 @@ export interface SpaceWritersResult {
 	readonly checkpoint: SpaceCheckpoint;
 }
 
-/** reason a writer's repository is unavailable during {@link SpaceReader.pass} */
+/** reason a writer's repository is unavailable during {@link SpaceReader.sync} */
 export type SpaceWriterUnavailableReason =
 	| Exclude<SpaceRepoUnavailableReason, 'not_found'>
 	| SpaceHostResolutionReason;
 
-/** per-writer outcome yielded by {@link SpaceReader.pass} */
+/** per-writer outcome yielded by {@link SpaceReader.sync} */
 export type SpaceWriterOutcome =
 	| {
-			readonly type: 'pulled';
+			readonly type: 'synced';
 			readonly repo: Did;
 			readonly spaceRev: Tid;
-			readonly result: PullRepoResult;
+			readonly result: SyncRepoResult;
 	  }
 	| {
 			readonly type: 'removed';
@@ -171,8 +171,8 @@ export type SpaceWriterOutcome =
 			readonly error: unknown;
 	  };
 
-/** terminal result of {@link SpaceReader.pass} */
-export type SpacePassResult =
+/** terminal result of {@link SpaceReader.sync} */
+export type SpaceSyncResult =
 	| {
 			readonly type: 'completed';
 			/** checkpoint advanced only past the contiguous prefix of settled writers before the first failure */
@@ -181,7 +181,7 @@ export type SpacePassResult =
 			readonly complete: boolean;
 			/** active writer DIDs returned by `listWriters` */
 			readonly writers: Did[];
-			/** writer DIDs that failed during this pass */
+			/** writer DIDs that failed during this sync */
 			readonly failed: Did[];
 	  }
 	| {
@@ -196,16 +196,14 @@ export type SpacePassResult =
 			readonly reason: SpaceSuspendedReason;
 	  };
 
-/** options for {@link SpaceReader.pass} */
-export interface SpacePassOptions extends SpaceReadCallOptions {
-	/** locally persisted space checkpoint; omit for an initial full pass */
+/** options for {@link SpaceReader.sync} */
+export interface SpaceSyncOptions extends SpaceReadCallOptions {
+	/** locally persisted space checkpoint; omit for an initial full sync */
 	readonly checkpoint?: SpaceCheckpoint;
 	/** maximum checkpoint age in milliseconds before falling back to a full listing (defaults to 72 hours) */
 	readonly retentionWindow?: number;
-	/** returns the locally persisted repo checkpoint for `repo`, or `null`/`undefined` for a full snapshot */
-	readonly head?: (
-		repo: Did,
-	) => PullRepoCheckpoint | null | undefined | Promise<PullRepoCheckpoint | null | undefined>;
+	/** returns the locally persisted repo head for `repo`, or `null`/`undefined` for a full snapshot */
+	readonly head?: (repo: Did) => SpaceRepoHead | null | undefined | Promise<SpaceRepoHead | null | undefined>;
 	/** optional lookup checking each first-seen op's `prev` CID against local storage */
 	readonly lookup?: (
 		repo: Did,
@@ -213,22 +211,22 @@ export interface SpacePassOptions extends SpaceReadCallOptions {
 		rkey: RecordKey,
 	) => string | CID.Cid | null | undefined | Promise<string | CID.Cid | null | undefined>;
 	/**
-	 * maximum number of writer repositories pulled in parallel
+	 * maximum number of writer repositories synced in parallel
 	 *
 	 * @default 4
 	 */
 	readonly concurrency?: number;
 }
 
-/** streaming sync pass returned by {@link SpaceReader.pass} */
-export interface SpacePass extends AsyncIterable<SpaceWriterOutcome> {
+/** streaming whole-space sync returned by {@link SpaceReader.sync} */
+export interface SpaceSync extends AsyncIterable<SpaceWriterOutcome> {
 	/**
 	 * returns the terminal result after iteration finishes.
 	 *
-	 * @returns space-level pass result
+	 * @returns space-level sync result
 	 * @throws {Error} if called before iteration completes
 	 */
-	result(): SpacePassResult;
+	result(): SpaceSyncResult;
 }
 
 /** a single record entry returned by `listRecords` */
@@ -262,24 +260,24 @@ export type SpaceCidLookup = (
 	rkey: RecordKey,
 ) => string | CID.Cid | null | undefined | Promise<string | CID.Cid | null | undefined>;
 
-/** local sync checkpoint passed to {@link SpaceReader.pullRepo} */
-export interface PullRepoCheckpoint {
+/** local repo sync state passed to {@link SpaceReader.syncRepo} and {@link SpaceReader.sync} */
+export interface SpaceRepoHead {
 	readonly rev: Tid;
 	/** persisted 2048-byte `LtHash` state */
 	readonly state: Uint8Array;
 }
 
-/** options for {@link SpaceReader.pullRepo} */
-export interface PullRepoOptions extends SpaceReadCallOptions {
-	/** locally persisted sync checkpoint; omit for an initial full snapshot */
-	readonly checkpoint?: PullRepoCheckpoint;
+/** options for {@link SpaceReader.syncRepo} */
+export interface SyncRepoOptions extends SpaceReadCallOptions {
+	/** locally persisted repo head; omit for an initial full snapshot */
+	readonly head?: SpaceRepoHead;
 	/** optional lookup checking each first-seen op's `prev` CID against local storage */
 	readonly lookup?: SpaceCidLookup;
 	/** page size passed to `listRepoOps` */
 	readonly limit?: number;
 }
 
-/** net per-record change returned by an incremental {@link SpaceReader.pullRepo} */
+/** net per-record change returned by an incremental {@link SpaceReader.syncRepo} */
 export type SpaceRepoChange =
 	| {
 			readonly type: 'put';
@@ -296,8 +294,8 @@ export type SpaceRepoChange =
 			readonly prev: string;
 	  };
 
-/** result of {@link SpaceReader.pullRepo} */
-export type PullRepoResult =
+/** result of {@link SpaceReader.syncRepo} */
+export type SyncRepoResult =
 	| {
 			readonly type: 'unchanged';
 			readonly commit: SpaceRepoCommit;
@@ -319,7 +317,7 @@ export type PullRepoResult =
 			readonly type: 'empty';
 	  };
 
-/** streaming blob response returned by {@link SpaceReader.getBlobStream} */
+/** streaming blob response returned by {@link SpaceReader.streamBlob} */
 export interface SpaceBlobStream {
 	readonly stream: ReadableStream<Uint8Array>;
 	readonly contentType?: string;
@@ -423,7 +421,9 @@ const isValidOpValueCid = (cidStr: string, value: unknown): value is Record<stri
 
 /** verified cross-PDS reader for an AT Protocol space. */
 export class SpaceReader {
+	/** space ref this reader is bound to */
 	readonly space: SpaceRef;
+	/** space authority DID parsed from {@link space} */
 	readonly spaceDid: Did;
 
 	readonly #credentialResolver: SpaceCredentialResolver;
@@ -465,7 +465,7 @@ export class SpaceReader {
 	 * @param options additional options
 	 * @returns space status reported by the authority
 	 */
-	async status(options?: SpaceReadCallOptions): Promise<SpaceStatus> {
+	async checkStatus(options?: SpaceReadCallOptions): Promise<SpaceStatus> {
 		try {
 			const credential = await this.#credentialResolver.resolve(this.space, {
 				signal: options?.signal,
@@ -538,13 +538,13 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches writers from the space host, resuming incrementally from `options.checkpoint` when within the
-	 * removal-retention window or listing the whole writer set otherwise.
+	 * fetches the space's writer set from the space host, resuming incrementally from `options.checkpoint` when
+	 * within the removal-retention window or listing the whole writer set otherwise.
 	 *
 	 * @param options optional checkpoint, retention window, page limit, and abort signal
 	 * @returns active writers, removed writers, whether the listing is complete, and the next checkpoint
 	 */
-	async writers(options?: SpaceWritersOptions): Promise<SpaceWritersResult> {
+	async getWriterSet(options?: SpaceWriterSetOptions): Promise<SpaceWriterSetResult> {
 		// capture before paging so the 72-hour retention clock is conservative across slow listings
 		const startedAt = Date.now();
 		const plan = planSpaceCatchUp(options?.checkpoint, {
@@ -617,31 +617,31 @@ export class SpaceReader {
 	 * syncs the space's writer set, yielding per-writer outcomes without aborting on individual failures.
 	 *
 	 * @param options additional options
-	 * @returns single-use sync pass
+	 * @returns single-use streaming sync
 	 * @throws {RangeError} if `options.concurrency` is not a positive integer
 	 */
-	pass(options?: SpacePassOptions): SpacePass {
+	sync(options?: SpaceSyncOptions): SpaceSync {
 		const concurrency = options?.concurrency ?? 4;
 		if (!Number.isInteger(concurrency) || concurrency < 1) {
 			throw new RangeError(`concurrency must be a positive integer`);
 		}
 
 		let started = false;
-		let terminal: SpacePassResult | undefined;
+		let terminal: SpaceSyncResult | undefined;
 
-		const runPass = async function* (self: SpaceReader): AsyncGenerator<SpaceWriterOutcome, void, void> {
+		const runSync = async function* (self: SpaceReader): AsyncGenerator<SpaceWriterOutcome, void, void> {
 			const userSignal = options?.signal;
 			userSignal?.throwIfAborted();
 
-			const passController = new AbortController();
+			const syncController = new AbortController();
 			const signal =
 				userSignal !== undefined
-					? AbortSignal.any([userSignal, passController.signal])
-					: passController.signal;
+					? AbortSignal.any([userSignal, syncController.signal])
+					: syncController.signal;
 
-			let listed: SpaceWritersResult;
+			let listed: SpaceWriterSetResult;
 			try {
-				listed = await self.writers({
+				listed = await self.getWriterSet({
 					checkpoint: options?.checkpoint,
 					retentionWindow: options?.retentionWindow,
 					signal,
@@ -681,7 +681,7 @@ export class SpaceReader {
 			let activeSlots = 0;
 			let inFlight = 0;
 			const ready: SpaceWriterOutcome[] = [];
-			let spaceStop: Exclude<SpacePassResult, { type: 'completed' }> | undefined;
+			let spaceStop: Exclude<SpaceSyncResult, { type: 'completed' }> | undefined;
 			let fatalError: { value: unknown } | undefined;
 			let wake: (() => void) | undefined;
 
@@ -692,7 +692,7 @@ export class SpaceReader {
 			};
 
 			const onUserAbort = () => {
-				passController.abort();
+				syncController.abort();
 				notify();
 			};
 			userSignal?.addEventListener('abort', onUserAbort, { once: true });
@@ -701,7 +701,7 @@ export class SpaceReader {
 				index: number,
 				item: { readonly kind: 'write' } & SpaceWriterEntry,
 			): Promise<void> => {
-				let head: PullRepoCheckpoint | undefined;
+				let head: SpaceRepoHead | undefined;
 				if (options?.head !== undefined) {
 					try {
 						const rawHead = await options.head(item.repo);
@@ -721,15 +721,15 @@ export class SpaceReader {
 						}
 					} catch (err) {
 						activeSlots--;
-						if (!passController.signal.aborted && fatalError === undefined) {
+						if (!syncController.signal.aborted && fatalError === undefined) {
 							fatalError = { value: err };
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
 				}
 
-				if (passController.signal.aborted || userSignal?.aborted) {
+				if (syncController.signal.aborted || userSignal?.aborted) {
 					activeSlots--;
 					return;
 				}
@@ -748,20 +748,20 @@ export class SpaceReader {
 						: undefined;
 
 				try {
-					const result = await self.pullRepo(item.repo, {
-						checkpoint: head,
+					const result = await self.syncRepo(item.repo, {
+						head,
 						lookup: repoLookup,
 						signal,
 					});
 
-					if (passController.signal.aborted || userSignal?.aborted) {
+					if (syncController.signal.aborted || userSignal?.aborted) {
 						activeSlots--;
 						return;
 					}
 
 					statuses[index] = 'settled';
 					ready.push({
-						type: 'pulled',
+						type: 'synced',
 						repo: item.repo,
 						spaceRev: item.spaceRev,
 						result,
@@ -769,9 +769,9 @@ export class SpaceReader {
 				} catch (err) {
 					if (lookupError !== undefined) {
 						activeSlots--;
-						if (!passController.signal.aborted && fatalError === undefined) {
+						if (!syncController.signal.aborted && fatalError === undefined) {
 							fatalError = lookupError;
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
@@ -780,12 +780,12 @@ export class SpaceReader {
 						activeSlots--;
 						if (fatalError === undefined) {
 							fatalError = { value: userSignal.reason };
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
 
-					if (passController.signal.aborted) {
+					if (syncController.signal.aborted) {
 						activeSlots--;
 						return;
 					}
@@ -794,7 +794,7 @@ export class SpaceReader {
 						activeSlots--;
 						if (spaceStop === undefined) {
 							spaceStop = { type: 'deleted' };
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
@@ -802,7 +802,7 @@ export class SpaceReader {
 						activeSlots--;
 						if (spaceStop === undefined) {
 							spaceStop = { type: 'denied', reason: err.reason };
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
@@ -810,7 +810,7 @@ export class SpaceReader {
 						activeSlots--;
 						if (spaceStop === undefined) {
 							spaceStop = { type: 'suspended', reason: err.reason };
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
@@ -819,7 +819,7 @@ export class SpaceReader {
 						activeSlots--;
 						if (fatalError === undefined) {
 							fatalError = { value: err };
-							passController.abort();
+							syncController.abort();
 						}
 						return;
 					}
@@ -859,7 +859,7 @@ export class SpaceReader {
 
 			const isStopped = (): boolean => {
 				return (
-					passController.signal.aborted ||
+					syncController.signal.aborted ||
 					userSignal?.aborted === true ||
 					spaceStop !== undefined ||
 					fatalError !== undefined
@@ -908,7 +908,7 @@ export class SpaceReader {
 					}
 
 					if (userSignal?.aborted) {
-						passController.abort();
+						syncController.abort();
 						throw userSignal.reason;
 					}
 					if (fatalError !== undefined) {
@@ -928,7 +928,7 @@ export class SpaceReader {
 				}
 			} finally {
 				userSignal?.removeEventListener('abort', onUserAbort);
-				passController.abort();
+				syncController.abort();
 			}
 
 			const firstFailed = statuses.indexOf('failed');
@@ -968,14 +968,14 @@ export class SpaceReader {
 		return {
 			[Symbol.asyncIterator]: () => {
 				if (started) {
-					throw new Error(`space pass has already been iterated`);
+					throw new Error(`space sync has already been iterated`);
 				}
 				started = true;
-				return runPass(this);
+				return runSync(this);
 			},
 			result() {
 				if (terminal === undefined) {
-					throw new Error(`space pass has not finished iterating`);
+					throw new Error(`space sync has not finished iterating`);
 				}
 				return terminal;
 			},
@@ -983,7 +983,8 @@ export class SpaceReader {
 	}
 
 	/**
-	 * lists records from a writer's space repository.
+	 * lists records from a writer's space repository. responses are not MAC-verified; use {@link getRecord},
+	 * {@link getRepo}, or {@link streamRepo} for verified record data.
 	 *
 	 * @param repo writer DID
 	 * @param options additional options
@@ -1028,13 +1029,13 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a single record from a writer's PDS.
+	 * fetches and MAC/CID-verifies a single record from a writer's PDS.
 	 *
 	 * @param repo writer DID
 	 * @param collection record collection NSID
 	 * @param rkey record key
 	 * @param options additional options
-	 * @returns the record, if found
+	 * @returns verified record, or `null` if `RecordNotFound`
 	 */
 	async getRecord<T = Record<string, unknown>>(
 		repo: Did,
@@ -1085,11 +1086,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches the latest commit in a writer's repo.
+	 * fetches and MAC-verifies the latest commit in a writer's repo.
 	 *
 	 * @param repo writer DID
 	 * @param options additional options
-	 * @returns a repository commit
+	 * @returns verified repository commit
 	 */
 	async getLatestCommit(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoCommit> {
 		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (request) => {
@@ -1115,11 +1116,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a single page of repository operations.
+	 * fetches a single page of repository operations alongside the MAC-verified latest commit.
 	 *
 	 * @param repo writer DID
 	 * @param options additional options
-	 * @returns a page of operations
+	 * @returns a page of operations and the latest commit
 	 */
 	async listRepoOps(
 		repo: Did,
@@ -1173,13 +1174,14 @@ export class SpaceReader {
 	}
 
 	/**
-	 * streams a writer's full space repository archive.
+	 * streams a writer's full space repository archive, verifying the commit MAC up front and verifying records
+	 * as they are read. callers must drain `records` or call `dispose()` to release the underlying stream.
 	 *
 	 * @param repo writer DID
 	 * @param options additional options
 	 * @returns a streaming repository reader
 	 */
-	async getRepoStream(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoReader> {
+	async streamRepo(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoReader> {
 		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (request) => {
 			const res = await request((client, headers) =>
 				client.get('com.atproto.space.getRepo', {
@@ -1208,11 +1210,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a writer's full space repository archive.
+	 * fetches and verifies a writer's full space repository archive in memory.
 	 *
 	 * @param repo writer DID
 	 * @param options additional options
-	 * @returns a repository archive
+	 * @returns verified commit, `LtHash` state, and records
 	 */
 	async getRepo(
 		repo: Did,
@@ -1222,7 +1224,7 @@ export class SpaceReader {
 		state: Uint8Array<ArrayBuffer>;
 		records: VerifiedSpaceRepoEntry[];
 	}> {
-		const reader = await this.getRepoStream(repo, options);
+		const reader = await this.streamRepo(repo, options);
 		const records: VerifiedSpaceRepoEntry[] = [];
 
 		try {
@@ -1245,13 +1247,13 @@ export class SpaceReader {
 	 * @param repo writer DID
 	 * @param options additional options
 	 * @returns sync result
-	 * @throws {TypeError} if `options.checkpoint.state` is not 2048 bytes long
+	 * @throws {TypeError} if `options.head.state` is not 2048 bytes long
 	 * @throws {SpaceRepoVerificationError} if the repo rolled back or the fallback archive fails verification
 	 */
-	async pullRepo(repo: Did, options?: PullRepoOptions): Promise<PullRepoResult> {
-		const checkpoint = options?.checkpoint;
-		if (checkpoint !== undefined) {
-			const lthash = LtHash.fromState(checkpoint.state);
+	async syncRepo(repo: Did, options?: SyncRepoOptions): Promise<SyncRepoResult> {
+		const head = options?.head;
+		if (head !== undefined) {
+			const lthash = LtHash.fromState(head.state);
 			const collapsed = new Map<
 				string,
 				{
@@ -1276,7 +1278,7 @@ export class SpaceReader {
 				try {
 					page = await this.listRepoOps(repo, {
 						signal: options?.signal,
-						since: checkpoint.rev,
+						since: head.rev,
 						cursor,
 						limit: options?.limit,
 					});
@@ -1292,9 +1294,9 @@ export class SpaceReader {
 				}
 
 				commit = page.commit;
-				if (commit.rev < checkpoint.rev) {
+				if (commit.rev < head.rev) {
 					throw new SpaceRepoVerificationError(
-						`repo commit rev rolled back from ${checkpoint.rev} to ${commit.rev}`,
+						`repo commit rev rolled back from ${head.rev} to ${commit.rev}`,
 					);
 				}
 				if (prevOpRev !== undefined && commit.rev < prevOpRev) {
@@ -1303,11 +1305,7 @@ export class SpaceReader {
 				}
 
 				for (const op of page.ops) {
-					if (
-						op.rev <= checkpoint.rev ||
-						op.rev > commit.rev ||
-						(prevOpRev !== undefined && op.rev < prevOpRev)
-					) {
+					if (op.rev <= head.rev || op.rev > commit.rev || (prevOpRev !== undefined && op.rev < prevOpRev)) {
 						diverged = true;
 						break;
 					}
@@ -1354,7 +1352,7 @@ export class SpaceReader {
 			}
 
 			if (!diverged && commit !== undefined && lthash.matchesDigest(commit.data)) {
-				if (opCount === 0 && commit.rev === checkpoint.rev) {
+				if (opCount === 0 && commit.rev === head.rev) {
 					return { type: 'unchanged', commit, state: lthash.state() };
 				}
 
@@ -1408,9 +1406,9 @@ export class SpaceReader {
 			throw err;
 		}
 
-		if (checkpoint !== undefined && full.commit.rev < checkpoint.rev) {
+		if (head !== undefined && full.commit.rev < head.rev) {
 			throw new SpaceRepoVerificationError(
-				`repo commit rev rolled back from ${checkpoint.rev} to ${full.commit.rev}`,
+				`repo commit rev rolled back from ${head.rev} to ${full.commit.rev}`,
 			);
 		}
 
@@ -1423,18 +1421,15 @@ export class SpaceReader {
 	}
 
 	/**
-	 * streams a blob from a writer's PDS.
+	 * streams a blob from a writer's PDS without buffering or verifying its CID; use {@link getBlob} for
+	 * CID-verified reads with an optional byte cap.
 	 *
 	 * @param repo writer DID
 	 * @param cid blob CID string
 	 * @param options additional options
 	 * @returns blob byte stream and metadata, or `null` if `BlobNotFound`
 	 */
-	async getBlobStream(
-		repo: Did,
-		cid: string,
-		options?: SpaceReadCallOptions,
-	): Promise<SpaceBlobStream | null> {
+	async streamBlob(repo: Did, cid: string, options?: SpaceReadCallOptions): Promise<SpaceBlobStream | null> {
 		let res: { headers: Headers; data: ReadableStream<Uint8Array> };
 		try {
 			res = await this.#withCredentialRetry(repo, 'writer', options?.signal, (client, headers) => {
@@ -1487,7 +1482,7 @@ export class SpaceReader {
 			throw new TypeError(`invalid blob cid: ${cid}`, { cause });
 		}
 
-		const res = await this.getBlobStream(repo, cid, options);
+		const res = await this.streamBlob(repo, cid, options);
 		if (res === null) {
 			return null;
 		}
@@ -1539,7 +1534,7 @@ export class SpaceReader {
 	}
 
 	/**
-	 * lists blob CIDs referenced by a writer's space repository.
+	 * lists blob CIDs referenced by a writer's space repository. responses are not MAC-verified.
 	 *
 	 * @param repo writer DID
 	 * @param options additional options
