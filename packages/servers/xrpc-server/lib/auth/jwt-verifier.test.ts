@@ -4,7 +4,7 @@ import type { AtprotoAudience } from '@atcute/lexicons/syntax';
 import { fromBase64Url, toBase64Url } from '@atcute/multibase';
 import { decodeUtf8From, encodeUtf8 } from '@atcute/uint8array';
 
-import { assert, beforeAll, describe, expect, it } from 'vitest';
+import { assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AuthRequiredError } from '../main/xrpc-error.ts';
 
@@ -351,5 +351,50 @@ describe('ServiceJwtVerifier', () => {
 		expect(result).toEqual({ audience: audienceDid, issuer: issuerDid, lxm });
 
 		await expectAuthError(verifier.verifyToken('not-a-jwt', { lxm }), 'BadJwt');
+	});
+
+	it('supports per-call acceptAudiences overrides', async () => {
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid, audienceRef],
+			resolver: makeResolver(keypair),
+		});
+
+		const bareJwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm });
+		const refJwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceRef, lxm });
+		const otherJwt = await createServiceJwt({
+			keypair,
+			issuer: issuerDid,
+			audience: 'did:web:other.example.com#svc',
+			lxm,
+		});
+
+		await expectAuthError(
+			verifier.verifyToken(bareJwt, { lxm, acceptAudiences: [audienceRef] }),
+			'InvalidAudience',
+		);
+		await expect(verifier.verifyToken(refJwt, { lxm, acceptAudiences: [audienceRef] })).resolves.toBeTruthy();
+		await expect(verifier.verifyToken(otherJwt, { lxm, acceptAudiences: null })).resolves.toBeTruthy();
+		await expectAuthError(verifier.verifyToken(refJwt, { lxm, acceptAudiences: [] }), 'InvalidAudience');
+	});
+
+	it('enforces per-call issuer before DID resolution', async () => {
+		const resolve = vi.fn(makeResolver(keypair).resolve);
+		const verifier = new ServiceJwtVerifier({
+			acceptAudiences: [audienceDid],
+			resolver: { resolve },
+		});
+
+		const jwt = await createServiceJwt({ keypair, issuer: issuerDid, audience: audienceDid, lxm });
+
+		await expectAuthError(
+			verifier.verifyToken(jwt, { lxm, issuer: 'did:web:expected.example.com' }),
+			'BadJwtIssuer',
+		);
+		expect(resolve).not.toHaveBeenCalled();
+
+		await expect(verifier.verifyToken(jwt, { lxm, issuer: issuerDid })).resolves.toMatchObject({
+			issuer: issuerDid,
+		});
+		expect(resolve).toHaveBeenCalledTimes(1);
 	});
 });

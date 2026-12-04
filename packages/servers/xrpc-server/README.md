@@ -300,6 +300,17 @@ router.addQuery(ComExampleProtectedEndpoint, {
 path. it forwards `request.signal` into DID resolution so aborted requests don't keep network calls
 alive. use `verifyToken(token, options)` to verify a raw JWT string directly without a `Request`.
 
+you can narrow `acceptAudiences` or pin an expected `issuer` per call (checked before DID
+resolution):
+
+```ts
+const auth = await jwtVerifier.verifyRequest(request, {
+	lxm: 'com.atproto.managedspace.checkAccess',
+	acceptAudiences: ['did:web:my-service.example.com#managing_app'],
+	issuer: spaceDid,
+});
+```
+
 additional options tune verification:
 
 ```ts

@@ -63,6 +63,16 @@ export interface ServiceJwtVerifierOptions {
 
 export interface VerifyJwtOptions {
 	lxm: Nsid | Nsid[];
+	/**
+	 * override the verifier's `acceptAudiences` for this call. pass `null` to skip audience validation, or an
+	 * empty array to reject every audience.
+	 */
+	acceptAudiences?: (Did | AtprotoAudience)[] | null;
+	/**
+	 * expected issuer DID. when set, tokens whose `iss` does not match are rejected before resolving the
+	 * issuer's DID document.
+	 */
+	issuer?: Did;
 	/** abort signal forwarded to DID resolution; falls back to `request.signal` in `verifyRequest`. */
 	signal?: AbortSignal;
 }
@@ -102,7 +112,7 @@ export class ServiceJwtVerifier {
 	 * @param options verification options; `lxm` restricts which lexicon methods the token is allowed to
 	 *   invoke.
 	 * @returns validated JWT claims
-	 * @throws {AuthRequiredError} on missing header, malformed token, signature mismatch, audience/lxm
+	 * @throws {AuthRequiredError} on missing header, malformed token, signature mismatch, audience/issuer/lxm
 	 *   rejection, replay, or expiry.
 	 */
 	async verifyRequest(request: Request, options: VerifyJwtOptions): Promise<VerifiedJwt> {
@@ -134,8 +144,8 @@ export class ServiceJwtVerifier {
 	 * @param options verification options; `lxm` restricts which lexicon methods the token is allowed to
 	 *   invoke.
 	 * @returns validated JWT claims
-	 * @throws {AuthRequiredError} on malformed token, signature mismatch, audience/lxm rejection, replay, or
-	 *   expiry.
+	 * @throws {AuthRequiredError} on malformed token, signature mismatch, audience/issuer/lxm rejection,
+	 *   replay, or expiry.
 	 */
 	async verifyToken(token: string, options: VerifyJwtOptions): Promise<VerifiedJwt> {
 		const result = await this.#verifyToken(token, options);
@@ -288,15 +298,28 @@ export class ServiceJwtVerifier {
 			};
 		}
 
-		if (this.acceptAudiences !== null && !this.acceptAudiences.includes(payload.aud)) {
+		const acceptAudiences =
+			options.acceptAudiences !== undefined ? options.acceptAudiences : this.acceptAudiences;
+
+		if (acceptAudiences !== null && !acceptAudiences.includes(payload.aud)) {
 			return {
 				ok: false,
 				error: {
 					error: 'InvalidAudience',
 					description:
-						this.acceptAudiences.length === 0
+						acceptAudiences.length === 0
 							? `jwt audience does not match (no audiences accepted)`
-							: `jwt audience does not match (expected one of: ${this.acceptAudiences.join(', ')})`,
+							: `jwt audience does not match (expected one of: ${acceptAudiences.join(', ')})`,
+				},
+			};
+		}
+
+		if (options.issuer !== undefined && payload.iss !== options.issuer) {
+			return {
+				ok: false,
+				error: {
+					error: 'BadJwtIssuer',
+					description: `jwt issuer does not match (expected ${options.issuer})`,
 				},
 			};
 		}
