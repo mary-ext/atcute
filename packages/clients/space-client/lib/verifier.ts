@@ -8,26 +8,35 @@ import type { HttpHeadersLike } from '@atcute/space/mac';
 
 export type { HttpHeadersLike, SpaceCredentialErrorCode, VerifiedSpaceCredential };
 
-/** machine-readable failure codes returned by {@link SpaceCredentialVerifier.verify} */
+/** failure code returned by {@link SpaceCredentialVerifier.verify} */
 export type SpaceCredentialVerifyErrorCode = SpaceCredentialErrorCode | 'DidResolutionFailed';
 
 /** result returned by {@link SpaceCredentialVerifier.verify} */
 export type SpaceCredentialVerifyResult =
-	| { readonly ok: true; readonly value: VerifiedSpaceCredential }
-	| { readonly ok: false; readonly error: SpaceCredentialVerifyErrorCode; readonly message: string };
+	| {
+			readonly ok: true;
+			/** verified credential claims and request bindings */
+			readonly value: VerifiedSpaceCredential;
+	  }
+	| {
+			readonly ok: false;
+			/** failure code */
+			readonly error: SpaceCredentialVerifyErrorCode;
+			/** error detail */
+			readonly message: string;
+	  };
 
 /** options for constructing a {@link SpaceCredentialVerifier} */
 export interface SpaceCredentialVerifierOptions {
-	/** DID document resolver used to resolve the space authority's `#atproto` signing key */
+	/** DID document resolver for fetching space authority `#atproto` signing keys */
 	readonly didResolver: DidDocumentResolver;
 	/**
-	 * default expected `Atproto-Space-Audience` DID for verified requests (for example, your service's DID).
-	 * pass `null` when the expected audience varies per request and either override `audience` on each
-	 * {@link SpaceCredentialVerifier.verify} call or check `result.value.audience` yourself.
+	 * default expected `Atproto-Space-Audience` DID (such as your service's DID). pass `null` to validate
+	 * `result.value.audience` per request instead.
 	 */
 	readonly audience: Did | null;
 	/**
-	 * timeout in milliseconds for each authority DID resolution. pass `null` to disable.
+	 * timeout in milliseconds for each authority DID resolution, or `null` to disable
 	 *
 	 * @default 5_000
 	 */
@@ -36,11 +45,11 @@ export interface SpaceCredentialVerifierOptions {
 
 /** per-request options for {@link SpaceCredentialVerifier.verify} */
 export interface VerifySpaceCredentialCallOptions {
-	/** expected space ref; if provided, the credential's `sub` must exact-match it */
+	/** expected space ref; if set, the credential's `sub` must match it */
 	readonly space?: SpaceRef;
-	/** override the verifier's default `audience` for this request (pass `null` to skip audience validation) */
+	/** override the verifier's default `audience` for this request, or `null` to skip audience validation */
 	readonly audience?: Did | null;
-	/** optional abort signal forwarded to authority DID resolution */
+	/** abort signal forwarded to authority DID resolution */
 	readonly signal?: AbortSignal;
 }
 
@@ -64,12 +73,11 @@ const extractAtprotoKey = (doc: DidDocument): FoundPublicKey | undefined => {
 };
 
 /**
- * framework-agnostic verifier for incoming HTTP requests authenticated with `Authorization:
- * Atproto-Space-Credential`, resolving each space authority's `#atproto` signing key via a
- * {@link DidDocumentResolver}.
+ * verifies incoming HTTP requests authenticated with `Authorization: Atproto-Space-Credential`, resolving
+ * each space authority's `#atproto` signing key via a {@link DidDocumentResolver}.
  *
- * returns a discriminated {@link SpaceCredentialVerifyResult} without owning HTTP routing or status codes;
- * only programmer errors (`TypeError`) and caller-initiated aborts (`signal`) throw.
+ * returns a discriminated {@link SpaceCredentialVerifyResult} for protocol failures; only invalid options and
+ * caller aborts throw.
  */
 export class SpaceCredentialVerifier {
 	readonly #didResolver: DidDocumentResolver;
@@ -79,7 +87,7 @@ export class SpaceCredentialVerifier {
 	/**
 	 * creates a new `SpaceCredentialVerifier`.
 	 *
-	 * @param options DID resolver, default expected audience DID (or `null`), and optional resolution timeout
+	 * @param options verifier options
 	 * @throws {TypeError} if `options.audience` is non-null and not a valid DID
 	 * @throws {RangeError} if `options.didResolveTimeout` is not a positive finite number or `null`
 	 */
@@ -99,12 +107,12 @@ export class SpaceCredentialVerifier {
 	}
 
 	/**
-	 * verifies an incoming space credential request's JWT, authority binding, `Atproto-Space-Audience`, and RFC
-	 * 9421 proof-of-possession signature.
+	 * verifies a request's credential JWT, authority binding, `Atproto-Space-Audience`, and RFC 9421
+	 * proof-of-possession signature.
 	 *
 	 * @param headers incoming request headers
-	 * @param options optional expected space ref, per-request audience override, and abort signal
-	 * @returns verified credential claims on success, or a typed failure result
+	 * @param options per-request verification options
+	 * @returns verified credential claims, or a typed failure
 	 * @throws {TypeError} if `options.audience` is non-null and not a valid DID, or `options.space` is not a
 	 *   valid space ref
 	 */

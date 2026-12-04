@@ -6,14 +6,15 @@ import { SpaceError } from '@atcute/space';
 /** base error class for space credential resolution failures */
 export class SpaceCredentialResolutionError extends SpaceError {
 	override name = 'SpaceCredentialResolutionError';
+	/** space ref that failed resolution */
 	readonly space: SpaceRef;
 
 	/**
 	 * creates a new space credential resolution error.
 	 *
 	 * @param space space ref that failed resolution
-	 * @param message human-readable error description
-	 * @param options optional error options such as `cause`
+	 * @param message error message
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, message: string, options?: ErrorOptions) {
 		super(message, options);
@@ -21,7 +22,7 @@ export class SpaceCredentialResolutionError extends SpaceError {
 	}
 }
 
-/** error raised when the space authority reports that the space has been deleted */
+/** error raised when the space authority reports that the space was deleted */
 export class SpaceDeletedError extends SpaceCredentialResolutionError {
 	override name = 'SpaceDeletedError';
 
@@ -29,7 +30,7 @@ export class SpaceDeletedError extends SpaceCredentialResolutionError {
 	 * creates a new space-deleted error.
 	 *
 	 * @param space deleted space ref
-	 * @param options optional error options such as `cause`
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, options?: ErrorOptions) {
 		super(space, `space has been deleted; space=${space}`, options);
@@ -46,14 +47,15 @@ export type SpaceAccessDeniedReason =
 /** error raised when the space authority refuses access to the space */
 export class SpaceAccessDeniedError extends SpaceCredentialResolutionError {
 	override name = 'SpaceAccessDeniedError';
+	/** reason the authority refused access */
 	readonly reason: SpaceAccessDeniedReason;
 
 	/**
 	 * creates a new space access-denied error.
 	 *
-	 * @param space space ref that was refused
-	 * @param reason classification of the authority refusal
-	 * @param options optional error options such as `cause`
+	 * @param space refused space ref
+	 * @param reason refusal reason
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, reason: SpaceAccessDeniedReason, options?: ErrorOptions) {
 		super(space, `space access denied (${reason}); space=${space}`, options);
@@ -61,20 +63,21 @@ export class SpaceAccessDeniedError extends SpaceCredentialResolutionError {
 	}
 }
 
-/** reason a space authority account is temporarily unavailable */
+/** account status making a space authority unavailable */
 export type SpaceSuspendedReason = 'takendown' | 'deactivated' | 'suspended';
 
 /** error raised when the space authority account is taken down, deactivated, or suspended */
 export class SpaceSuspendedError extends SpaceCredentialResolutionError {
 	override name = 'SpaceSuspendedError';
+	/** authority account status */
 	readonly reason: SpaceSuspendedReason;
 
 	/**
 	 * creates a new space-suspended error.
 	 *
 	 * @param space space ref whose authority is unavailable
-	 * @param reason account status reported by the authority host
-	 * @param options optional error options such as `cause`
+	 * @param reason authority account status
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, reason: SpaceSuspendedReason, options?: ErrorOptions) {
 		super(space, `space authority is ${reason}; space=${space}`, options);
@@ -88,14 +91,15 @@ export type SpaceRejectedTokenType = 'delegation' | 'client_attestation';
 /** error raised when the space authority rejects a delegation token or client attestation */
 export class SpaceTokenRejectedError extends SpaceCredentialResolutionError {
 	override name = 'SpaceTokenRejectedError';
+	/** kind of token rejected by the authority */
 	readonly tokenType: SpaceRejectedTokenType;
 
 	/**
 	 * creates a new token-rejected error.
 	 *
 	 * @param space space ref being authorized
-	 * @param tokenType token kind rejected by the authority
-	 * @param options optional error options such as `cause`
+	 * @param tokenType rejected token kind
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, tokenType: SpaceRejectedTokenType, options?: ErrorOptions) {
 		super(space, `space authority rejected ${tokenType} token; space=${space}`, options);
@@ -103,7 +107,7 @@ export class SpaceTokenRejectedError extends SpaceCredentialResolutionError {
 	}
 }
 
-/** error raised when obtaining a delegation token from the caller's delegation provider fails */
+/** error raised when obtaining a delegation token fails */
 export class SpaceDelegationError extends SpaceCredentialResolutionError {
 	override name = 'SpaceDelegationError';
 
@@ -111,7 +115,7 @@ export class SpaceDelegationError extends SpaceCredentialResolutionError {
 	 * creates a new space delegation error.
 	 *
 	 * @param space space ref for which delegation failed
-	 * @param options optional error options such as `cause`
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, options?: ErrorOptions) {
 		super(space, `failed to obtain delegation token; space=${space}`, options);
@@ -126,7 +130,7 @@ export class FailedSpaceCredentialResolutionError extends SpaceCredentialResolut
 	 * creates a new failed space credential resolution error.
 	 *
 	 * @param space space ref that failed resolution
-	 * @param options optional error options such as `cause`
+	 * @param options error options
 	 */
 	constructor(space: SpaceRef, options?: ErrorOptions) {
 		super(space, `failed to resolve space credential; space=${space}`, options);
@@ -137,20 +141,21 @@ export class FailedSpaceCredentialResolutionError extends SpaceCredentialResolut
 
 // #region reader and host errors
 
-/** reason a DID document could not be resolved to a usable space host or `#atproto_kem` key */
+/** reason a DID document could not be resolved to a space host or `#atproto_kem` key */
 export type SpaceHostResolutionReason = 'no_pds' | 'invalid_pds' | 'no_kem_key' | 'invalid_kem_key';
 
 /** error raised when a DID document lacks a usable `#atproto_pds` endpoint or `#atproto_kem` key */
 export class SpaceHostResolutionError extends SpaceError {
 	override name = 'SpaceHostResolutionError';
+	/** missing or invalid DID document material */
 	readonly reason: SpaceHostResolutionReason;
 
 	/**
 	 * creates a new space host resolution error.
 	 *
-	 * @param message human-readable error description
-	 * @param reason classification of the missing or invalid DID document material
-	 * @param options optional error options such as `cause`
+	 * @param message error message
+	 * @param reason missing or invalid DID document material
+	 * @param options error options
 	 */
 	constructor(message: string, reason: SpaceHostResolutionReason, options?: ErrorOptions) {
 		super(message, options);
@@ -166,21 +171,20 @@ export type SpaceRepoUnavailableReason =
 	| 'deactivated'
 	| 'suspended';
 
-/**
- * error raised when a writer's repository is missing, refused, taken down, deactivated, or suspended on its
- * host
- */
+/** error raised when a writer's repository is unavailable on its host */
 export class SpaceRepoUnavailableError extends SpaceError {
 	override name = 'SpaceRepoUnavailableError';
+	/** writer DID */
 	readonly repo: Did;
+	/** unavailability reason reported by the writer's host */
 	readonly reason: SpaceRepoUnavailableReason;
 
 	/**
 	 * creates a new space repo-unavailable error.
 	 *
 	 * @param repo writer DID
-	 * @param reason unavailability reason reported by the writer's host
-	 * @param options optional error options such as `cause`
+	 * @param reason unavailability reason
+	 * @param options error options
 	 */
 	constructor(repo: Did, reason: SpaceRepoUnavailableReason, options?: ErrorOptions) {
 		const detail = reason === 'space_not_found' ? `space not found on repo host` : `space repo is ${reason}`;
@@ -193,6 +197,7 @@ export class SpaceRepoUnavailableError extends SpaceError {
 /** error raised when a fetched space blob exceeds the configured byte limit */
 export class SpaceBlobTooLargeError extends SpaceError {
 	override name = 'SpaceBlobTooLargeError';
+	/** maximum allowed size in bytes */
 	readonly limit: number;
 
 	/**
@@ -209,6 +214,7 @@ export class SpaceBlobTooLargeError extends SpaceError {
 /** error raised when fetched space blob bytes do not match their expected CID */
 export class SpaceBlobCidMismatchError extends SpaceError {
 	override name = 'SpaceBlobCidMismatchError';
+	/** expected CID string */
 	readonly cid: string;
 
 	/**

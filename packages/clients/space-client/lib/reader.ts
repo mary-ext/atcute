@@ -65,18 +65,19 @@ import { assertValidPdsUrl } from './internal/pds.ts';
 
 /** options for constructing a {@link SpaceReader} */
 export interface SpaceReaderOptions {
-	/** space URI to read from */
+	/** space ref to read from */
 	readonly space: SpaceRef;
-	/** credential resolver used to authorize requests against the space host and writer PDSes */
+	/** credential resolver for authenticating host requests */
 	readonly credentialResolver: SpaceCredentialResolver;
-	/** DID document resolver used to resolve PDS endpoints and `#atproto_kem` keys */
+	/** DID document resolver for PDS endpoints and `#atproto_kem` keys */
 	readonly didResolver: DidDocumentResolver;
-	/** custom `fetch` implementation used for all outbound host requests */
+	/** custom `fetch` implementation for outbound host requests */
 	readonly fetch?: typeof globalThis.fetch;
 }
 
-/** common call options for `SpaceReader` methods */
+/** common call options for {@link SpaceReader} methods */
 export interface SpaceReadCallOptions {
+	/** abort signal for cancelling the request */
 	readonly signal?: AbortSignal;
 }
 
@@ -84,6 +85,7 @@ export interface SpaceReadCallOptions {
 export type SpaceStatus =
 	| {
 			readonly type: 'available';
+			/** fresh space credential returned by the authority */
 			readonly credential: SpaceCredential;
 	  }
 	| {
@@ -91,28 +93,36 @@ export type SpaceStatus =
 	  }
 	| {
 			readonly type: 'denied';
+			/** refusal reason reported by the authority */
 			readonly reason: SpaceAccessDeniedReason;
 	  }
 	| {
 			readonly type: 'suspended';
+			/** authority account status */
 			readonly reason: SpaceSuspendedReason;
 	  };
 
-/** active writer entry returned by `listWriters` / `getWriterSet` */
+/** active writer entry returned by `listWriters` and `getWriterSet` */
 export interface SpaceWriterEntry {
+	/** writer DID */
 	readonly repo: Did;
+	/** writer's latest repo revision */
 	readonly repoRev: Tid;
+	/** 32-byte SHA-256 digest of the repo's `LtHash` state */
 	readonly data: Uint8Array;
+	/** space revision at which this update was sequenced */
 	readonly spaceRev: Tid;
 }
 
-/** removed writer entry returned by `listWriters` / `getWriterSet` */
+/** removed writer entry returned by `listWriters` and `getWriterSet` */
 export interface SpaceWriterRemoval {
+	/** removed writer DID */
 	readonly repo: Did;
+	/** space revision at which this removal was sequenced */
 	readonly spaceRev: Tid;
 }
 
-/** discriminated writer update from a single `listWriters` page */
+/** writer update returned by {@link SpaceReader.listWriters} */
 export type SpaceWriterUpdate =
 	| ({ readonly type: 'repo_write' } & SpaceWriterEntry)
 	| ({ readonly type: 'repo_removed' } & SpaceWriterRemoval);
@@ -129,13 +139,13 @@ export interface SpaceWriterSetOptions extends SpaceReadCallOptions {
 
 /** result of {@link SpaceReader.getWriterSet} */
 export interface SpaceWriterSetResult {
-	/** whether the whole writer set was listed; when `true`, drop any locally stored repo not named in `writers` */
+	/** whether the whole writer set was listed; when `true`, drop local repos not in `writers` */
 	readonly complete: boolean;
 	/** active writers observed in this listing */
 	readonly writers: SpaceWriterEntry[];
 	/** writers explicitly reported as removed in this listing */
 	readonly removed: SpaceWriterRemoval[];
-	/** updated space checkpoint to persist after durably syncing `writers` and dropping removals */
+	/** updated checkpoint to persist after durably applying `writers` and `removed` */
 	readonly checkpoint: SpaceCheckpoint;
 }
 
@@ -148,26 +158,38 @@ export type SpaceWriterUnavailableReason =
 export type SpaceWriterOutcome =
 	| {
 			readonly type: 'synced';
+			/** writer DID */
 			readonly repo: Did;
+			/** space revision of this writer entry */
 			readonly spaceRev: Tid;
+			/** repository sync result */
 			readonly result: SyncRepoResult;
 	  }
 	| {
 			readonly type: 'removed';
+			/** removed writer DID */
 			readonly repo: Did;
+			/** space revision of this removal */
 			readonly spaceRev: Tid;
 	  }
 	| {
 			readonly type: 'unavailable';
+			/** writer DID */
 			readonly repo: Did;
+			/** space revision of this writer entry */
 			readonly spaceRev: Tid;
+			/** unavailability reason */
 			readonly reason: SpaceWriterUnavailableReason;
+			/** underlying error */
 			readonly error: unknown;
 	  }
 	| {
 			readonly type: 'failed';
+			/** writer DID */
 			readonly repo: Did;
+			/** space revision of this writer entry */
 			readonly spaceRev: Tid;
+			/** underlying error */
 			readonly error: unknown;
 	  };
 
@@ -177,7 +199,7 @@ export type SpaceSyncResult =
 			readonly type: 'completed';
 			/** checkpoint advanced only past the contiguous prefix of settled writers before the first failure */
 			readonly checkpoint: SpaceCheckpoint;
-			/** whether the whole writer set was listed; when `true`, drop any local repo not in `writers` */
+			/** whether the whole writer set was listed; when `true`, drop local repos not in `writers` */
 			readonly complete: boolean;
 			/** active writer DIDs returned by `listWriters` */
 			readonly writers: Did[];
@@ -189,10 +211,12 @@ export type SpaceSyncResult =
 	  }
 	| {
 			readonly type: 'denied';
+			/** refusal reason reported by the authority */
 			readonly reason: SpaceAccessDeniedReason;
 	  }
 	| {
 			readonly type: 'suspended';
+			/** authority account status */
 			readonly reason: SpaceSuspendedReason;
 	  };
 
@@ -211,14 +235,14 @@ export interface SpaceSyncOptions extends SpaceReadCallOptions {
 		rkey: RecordKey,
 	) => string | CID.Cid | null | undefined | Promise<string | CID.Cid | null | undefined>;
 	/**
-	 * maximum number of writer repositories synced in parallel
+	 * maximum number of writer repositories synced concurrently
 	 *
 	 * @default 4
 	 */
 	readonly concurrency?: number;
 }
 
-/** streaming whole-space sync returned by {@link SpaceReader.sync} */
+/** single-use streaming sync returned by {@link SpaceReader.sync} */
 export interface SpaceSync extends AsyncIterable<SpaceWriterOutcome> {
 	/**
 	 * returns the terminal result after iteration finishes.
@@ -229,47 +253,61 @@ export interface SpaceSync extends AsyncIterable<SpaceWriterOutcome> {
 	result(): SpaceSyncResult;
 }
 
-/** a single record entry returned by `listRecords` */
+/** record entry returned by {@link SpaceReader.listRecords} */
 export interface SpaceRecordListEntry<T = Record<string, unknown>> {
+	/** record collection NSID */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
+	/** record CID string */
 	readonly cid: string;
+	/** record value, omitted when `excludeValues` is set */
 	readonly value?: T;
 }
 
-/** a single operation entry returned by `listRepoOps` */
+/** operation entry returned by {@link SpaceReader.listRepoOps} */
 export interface SpaceRepoOpEntry {
+	/** commit revision at which this operation was applied */
 	readonly rev: Tid;
+	/** record collection NSID */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
+	/** record CID after the operation, or `null` for deletes */
 	readonly cid: string | null;
+	/** record CID before the operation, or `null` for creates */
 	readonly prev: string | null;
+	/** record value, omitted for deletes, when `excludeValues` is set, or if superseded */
 	readonly value?: unknown;
 }
 
-/** verified record returned by `getRecord` */
+/** verified record returned by {@link SpaceReader.getRecord} */
 export interface VerifiedSpaceRecord<T = Record<string, unknown>> {
+	/** space record URI */
 	readonly uri: SpaceRecordUri;
+	/** verified record CID string */
 	readonly cid: string;
+	/** decoded record value */
 	readonly value: T;
 }
 
-/** looks up the locally stored CID for a record path */
+/** returns the locally stored CID for a record path, or `null`/`undefined` if absent */
 export type SpaceCidLookup = (
 	collection: Nsid,
 	rkey: RecordKey,
 ) => string | CID.Cid | null | undefined | Promise<string | CID.Cid | null | undefined>;
 
-/** local repo sync state passed to {@link SpaceReader.syncRepo} and {@link SpaceReader.sync} */
+/** locally persisted repo sync state passed to {@link SpaceReader.syncRepo} and {@link SpaceReader.sync} */
 export interface SpaceRepoHead {
+	/** last synced commit revision */
 	readonly rev: Tid;
-	/** persisted 2048-byte `LtHash` state */
+	/** 2048-byte `LtHash` state at `rev` */
 	readonly state: Uint8Array;
 }
 
 /** options for {@link SpaceReader.syncRepo} */
 export interface SyncRepoOptions extends SpaceReadCallOptions {
-	/** locally persisted repo head; omit for an initial full snapshot */
+	/** locally persisted repo head; omit for a full snapshot */
 	readonly head?: SpaceRepoHead;
 	/** optional lookup checking each first-seen op's `prev` CID against local storage */
 	readonly lookup?: SpaceCidLookup;
@@ -281,16 +319,24 @@ export interface SyncRepoOptions extends SpaceReadCallOptions {
 export type SpaceRepoChange =
 	| {
 			readonly type: 'put';
+			/** record collection NSID */
 			readonly collection: Nsid;
+			/** record key */
 			readonly rkey: RecordKey;
+			/** verified record CID string */
 			readonly cid: string;
+			/** previous record CID, or `null` for creates */
 			readonly prev: string | null;
+			/** decoded record value */
 			readonly value: Record<string, unknown>;
 	  }
 	| {
 			readonly type: 'delete';
+			/** record collection NSID */
 			readonly collection: Nsid;
+			/** record key */
 			readonly rkey: RecordKey;
+			/** previous record CID */
 			readonly prev: string;
 	  };
 
@@ -298,19 +344,27 @@ export type SpaceRepoChange =
 export type SyncRepoResult =
 	| {
 			readonly type: 'unchanged';
+			/** verified repository commit */
 			readonly commit: SpaceRepoCommit;
+			/** 2048-byte `LtHash` state */
 			readonly state: Uint8Array<ArrayBuffer>;
 	  }
 	| {
 			readonly type: 'changes';
+			/** verified repository commit */
 			readonly commit: SpaceRepoCommit;
+			/** updated 2048-byte `LtHash` state */
 			readonly state: Uint8Array<ArrayBuffer>;
+			/** net record mutations since `head` */
 			readonly changes: SpaceRepoChange[];
 	  }
 	| {
 			readonly type: 'snapshot';
+			/** verified repository commit */
 			readonly commit: SpaceRepoCommit;
+			/** 2048-byte `LtHash` state */
 			readonly state: Uint8Array<ArrayBuffer>;
+			/** all verified records in the repository */
 			readonly records: VerifiedSpaceRepoEntry[];
 	  }
 	| {
@@ -319,14 +373,17 @@ export type SyncRepoResult =
 
 /** streaming blob response returned by {@link SpaceReader.streamBlob} */
 export interface SpaceBlobStream {
+	/** unverified blob byte stream */
 	readonly stream: ReadableStream<Uint8Array>;
+	/** MIME type from the `Content-Type` header, if present */
 	readonly contentType?: string;
+	/** byte length from the `Content-Length` header, if present */
 	readonly contentLength?: number;
 }
 
 /** options for {@link SpaceReader.getBlob} */
 export interface GetSpaceBlobOptions extends SpaceReadCallOptions {
-	/** abort and throw {@link SpaceBlobTooLargeError} if the blob exceeds this byte size */
+	/** maximum allowed blob size in bytes; throws `SpaceBlobTooLargeError` if exceeded */
 	readonly maxBytes?: number;
 }
 
@@ -419,7 +476,7 @@ const isValidOpValueCid = (cidStr: string, value: unknown): value is Record<stri
 
 // #endregion
 
-/** verified cross-PDS reader for an AT Protocol space. */
+/** verified cross-PDS reader for an AT Protocol space */
 export class SpaceReader {
 	/** space ref this reader is bound to */
 	readonly space: SpaceRef;
@@ -433,7 +490,7 @@ export class SpaceReader {
 	/**
 	 * creates a new space reader.
 	 *
-	 * @param options space ref, credential resolver, DID document resolver, and optional custom `fetch`
+	 * @param options reader options
 	 * @throws {TypeError} if `options.space` is not a valid space ref
 	 */
 	constructor(options: SpaceReaderOptions) {
@@ -450,19 +507,20 @@ export class SpaceReader {
 	}
 
 	/**
-	 * obtains the space credential for this space.
+	 * resolves an active space credential for this space.
 	 *
-	 * @param options additional options
+	 * @param options credential resolution options
 	 * @returns active space credential
+	 * @throws {SpaceCredentialResolutionError} if authorization fails
 	 */
 	authorize(options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential> {
 		return this.#credentialResolver.resolve(this.space, options);
 	}
 
 	/**
-	 * probes the space's status with the authority, bypassing any cached credential.
+	 * probes the space's availability with the authority, bypassing any cached credential.
 	 *
-	 * @param options additional options
+	 * @param options call options
 	 * @returns space status reported by the authority
 	 */
 	async checkStatus(options?: SpaceReadCallOptions): Promise<SpaceStatus> {
@@ -487,13 +545,18 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches a single page of writers from the space host.
+	 * fetches a single page of writer updates from the space host.
 	 *
-	 * @param options additional options
-	 * @returns a page of writer updates
+	 * @param options pagination and call options
+	 * @returns writer updates and optional pagination cursor
 	 */
 	async listWriters(
-		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
+		options?: SpaceReadCallOptions & {
+			/** space revision cursor to list updates after */
+			cursor?: string;
+			/** maximum number of entries to return */
+			limit?: number;
+		},
 	): Promise<{ repos: SpaceWriterUpdate[]; cursor?: string }> {
 		const res = await this.#withCredentialRetry(
 			this.spaceDid,
@@ -538,11 +601,10 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches the space's writer set from the space host, resuming incrementally from `options.checkpoint` when
-	 * within the removal-retention window or listing the whole writer set otherwise.
+	 * fetches the space's writer set.
 	 *
-	 * @param options optional checkpoint, retention window, page limit, and abort signal
-	 * @returns active writers, removed writers, whether the listing is complete, and the next checkpoint
+	 * @param options listing options
+	 * @returns active writers, removed writers, completeness flag, and next checkpoint
 	 */
 	async getWriterSet(options?: SpaceWriterSetOptions): Promise<SpaceWriterSetResult> {
 		// capture before paging so the 72-hour retention clock is conservative across slow listings
@@ -614,9 +676,9 @@ export class SpaceReader {
 	}
 
 	/**
-	 * syncs the space's writer set, yielding per-writer outcomes without aborting on individual failures.
+	 * syncs the space's writer set.
 	 *
-	 * @param options additional options
+	 * @param options sync options
 	 * @returns single-use streaming sync
 	 * @throws {RangeError} if `options.concurrency` is not a positive integer
 	 */
@@ -983,19 +1045,23 @@ export class SpaceReader {
 	}
 
 	/**
-	 * lists records from a writer's space repository. responses are not MAC-verified; use {@link getRecord},
-	 * {@link getRepo}, or {@link streamRepo} for verified record data.
+	 * fetches a single page of records from a writer's repository. responses are not MAC-verified; use
+	 * {@link getRecord}, {@link getRepo}, or {@link streamRepo} for verified reads.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
-	 * @returns a page of records
+	 * @param options filter, pagination, and call options
+	 * @returns record entries and optional pagination cursor
 	 */
 	async listRecords<T = Record<string, unknown>>(
 		repo: Did,
 		options?: SpaceReadCallOptions & {
+			/** filter records to this collection NSID */
 			collection?: Nsid;
+			/** pagination cursor */
 			cursor?: string;
+			/** maximum number of records to return */
 			limit?: number;
+			/** omit record values from the response */
 			excludeValues?: boolean;
 		},
 	): Promise<{ records: SpaceRecordListEntry<T>[]; cursor?: string }> {
@@ -1029,12 +1095,12 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches and MAC/CID-verifies a single record from a writer's PDS.
+	 * fetches and MAC/CID-verifies a single record from a writer's repository.
 	 *
 	 * @param repo writer DID
 	 * @param collection record collection NSID
 	 * @param rkey record key
-	 * @param options additional options
+	 * @param options call options
 	 * @returns verified record, or `null` if `RecordNotFound`
 	 */
 	async getRecord<T = Record<string, unknown>>(
@@ -1086,10 +1152,10 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches and MAC-verifies the latest commit in a writer's repo.
+	 * fetches and MAC-verifies the latest commit in a writer's repository.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
+	 * @param options call options
 	 * @returns verified repository commit
 	 */
 	async getLatestCommit(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoCommit> {
@@ -1119,15 +1185,19 @@ export class SpaceReader {
 	 * fetches a single page of repository operations alongside the MAC-verified latest commit.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
-	 * @returns a page of operations and the latest commit
+	 * @param options range, pagination, and call options
+	 * @returns verified latest commit, operations, and optional pagination cursor
 	 */
 	async listRepoOps(
 		repo: Did,
 		options?: SpaceReadCallOptions & {
+			/** return operations after this commit revision */
 			since?: Tid;
+			/** pagination cursor */
 			cursor?: string;
+			/** maximum number of operations to return */
 			limit?: number;
+			/** omit record values from the response */
 			excludeValues?: boolean;
 		},
 	): Promise<{ commit: SpaceRepoCommit; ops: SpaceRepoOpEntry[]; cursor?: string }> {
@@ -1174,12 +1244,13 @@ export class SpaceReader {
 	}
 
 	/**
-	 * streams a writer's full space repository archive, verifying the commit MAC up front and verifying records
-	 * as they are read. callers must drain `records` or call `dispose()` to release the underlying stream.
+	 * streams a writer's full repository archive.
+	 *
+	 * callers must drain `records` or call `dispose()` to release the stream.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
-	 * @returns a streaming repository reader
+	 * @param options call options
+	 * @returns streaming repository reader
 	 */
 	async streamRepo(repo: Did, options?: SpaceReadCallOptions): Promise<SpaceRepoReader> {
 		return this.#withMacRetry(repo, COMMIT_MAC_PROFILE, options?.signal, async (request) => {
@@ -1210,11 +1281,11 @@ export class SpaceReader {
 	}
 
 	/**
-	 * fetches and verifies a writer's full space repository archive in memory.
+	 * fetches and verifies a writer's full repository archive in memory.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
-	 * @returns verified commit, `LtHash` state, and records
+	 * @param options call options
+	 * @returns verified commit, 2048-byte `LtHash` state, and records
 	 */
 	async getRepo(
 		repo: Did,
@@ -1242,10 +1313,10 @@ export class SpaceReader {
 	}
 
 	/**
-	 * syncs a writer's space repository.
+	 * syncs a writer's repository incrementally.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
+	 * @param options sync options
 	 * @returns sync result
 	 * @throws {TypeError} if `options.head.state` is not 2048 bytes long
 	 * @throws {SpaceRepoVerificationError} if the repo rolled back or the fallback archive fails verification
@@ -1421,12 +1492,13 @@ export class SpaceReader {
 	}
 
 	/**
-	 * streams a blob from a writer's PDS without buffering or verifying its CID; use {@link getBlob} for
-	 * CID-verified reads with an optional byte cap.
+	 * streams a blob from a writer's PDS.
+	 *
+	 * CID verification is not performed here, use {@link getBlob} instead.
 	 *
 	 * @param repo writer DID
 	 * @param cid blob CID string
-	 * @param options additional options
+	 * @param options call options
 	 * @returns blob byte stream and metadata, or `null` if `BlobNotFound`
 	 */
 	async streamBlob(repo: Did, cid: string, options?: SpaceReadCallOptions): Promise<SpaceBlobStream | null> {
@@ -1464,9 +1536,9 @@ export class SpaceReader {
 	 *
 	 * @param repo writer DID
 	 * @param cid blob CID string
-	 * @param options additional options
-	 * @returns blob bytes and optional content type, or `null` if `BlobNotFound`
-	 * @throws {TypeError} if `cid` is not a valid CIDv1 SHA-256 raw/DAG-CBOR CID
+	 * @param options byte limit and call options
+	 * @returns verified blob bytes and optional content type, or `null` if `BlobNotFound`
+	 * @throws {TypeError} if `cid` is not a valid CID
 	 * @throws {SpaceBlobTooLargeError} if the blob exceeds `maxBytes`
 	 * @throws {SpaceBlobCidMismatchError} if the fetched bytes do not match `cid`
 	 */
@@ -1534,15 +1606,20 @@ export class SpaceReader {
 	}
 
 	/**
-	 * lists blob CIDs referenced by a writer's space repository. responses are not MAC-verified.
+	 * lists blob CIDs referenced by a writer's repository.
 	 *
 	 * @param repo writer DID
-	 * @param options additional options
+	 * @param options pagination and call options
 	 * @returns blob CID strings and optional pagination cursor
 	 */
 	async listBlobs(
 		repo: Did,
-		options?: SpaceReadCallOptions & { cursor?: string; limit?: number },
+		options?: SpaceReadCallOptions & {
+			/** pagination cursor */
+			cursor?: string;
+			/** maximum number of CIDs to return */
+			limit?: number;
+		},
 	): Promise<{ cids: string[]; cursor?: string }> {
 		const res = await this.#withCredentialRetry(repo, 'writer', options?.signal, (client, headers) => {
 			return client.get('com.atproto.space.listBlobs', {

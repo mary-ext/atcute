@@ -9,12 +9,24 @@ export type SpaceNotifyVerifyFailureReason = 'invalid_input' | 'unknown_space' |
 
 /** result returned by {@link SpaceNotifyVerifier} methods */
 export type SpaceNotifyVerifyResult<T> =
-	| { readonly ok: true; readonly value: T }
-	| { readonly ok: false; readonly reason: SpaceNotifyVerifyFailureReason; readonly message: string };
+	| {
+			readonly ok: true;
+			/** verified payload */
+			readonly value: T;
+	  }
+	| {
+			readonly ok: false;
+			/** failure classification */
+			readonly reason: SpaceNotifyVerifyFailureReason;
+			/** error detail */
+			readonly message: string;
+	  };
 
 /** verified `com.atproto.space.confirmRegistration` payload */
 export interface ConfirmedSpaceRegistration {
+	/** space ref being confirmed */
 	readonly space: SpaceRef;
+	/** challenge string to echo back in the response */
 	readonly challenge: string;
 }
 
@@ -22,46 +34,52 @@ export interface ConfirmedSpaceRegistration {
 export type SpaceNotifyEvent =
 	| {
 			readonly type: 'repo_write';
+			/** space ref */
 			readonly space: SpaceRef;
+			/** writer DID */
 			readonly repo: Did;
+			/** writer's latest repo revision */
 			readonly repoRev: Tid;
+			/** 32-byte SHA-256 digest of the repo's `LtHash` state */
 			readonly data: Uint8Array;
+			/** space revision at which this update was sequenced */
 			readonly spaceRev: Tid;
+			/** immediately preceding space revision, omitted on the space's first update */
 			readonly prevSpaceRev?: Tid;
 	  }
 	| {
 			readonly type: 'repo_removed';
+			/** space ref */
 			readonly space: SpaceRef;
+			/** removed writer DID */
 			readonly repo: Did;
+			/** space revision at which this removal was sequenced */
 			readonly spaceRev: Tid;
+			/** immediately preceding space revision, omitted on the space's first update */
 			readonly prevSpaceRev?: Tid;
 	  }
 	| {
 			readonly type: 'registration_expired';
+			/** space ref */
 			readonly space: SpaceRef;
+			/** space revision when expiry was sent */
 			readonly spaceRev: Tid;
 	  }
 	| {
 			readonly type: 'space_deleted';
+			/** deleted space ref; confirm via `authorizeSpaceSync` before dropping local data */
 			readonly space: SpaceRef;
 	  };
 
 /** options for constructing a {@link SpaceNotifyVerifier} */
 export interface SpaceNotifyVerifierOptions {
-	/**
-	 * looks up the opaque notification token previously registered for `space` via `authorizeSpaceSync`. return
-	 * `null` or `undefined` if no registration exists for `space`.
-	 */
+	/** returns the notification token registered for `space`, or `null`/`undefined` if unregistered */
 	readonly getToken: (space: SpaceRef) => string | null | undefined | Promise<string | null | undefined>;
 }
 
 /**
- * protocol-level verifier for inbound `com.atproto.space.confirmRegistration` and
- * `com.atproto.space.notifySpaceUpdate` webhook payloads sent by space hosts.
- *
- * validates payloads against their lexicon schemas, compares the body `token` in constant time, and decodes
- * notification updates into a discriminated {@link SpaceNotifyEvent} union without owning HTTP routing or
- * status codes.
+ * verifies inbound `com.atproto.space.confirmRegistration` and `com.atproto.space.notifySpaceUpdate` webhook
+ * bodies against their lexicon schemas and compares tokens in constant time.
  */
 export class SpaceNotifyVerifier {
 	readonly #getToken: SpaceNotifyVerifierOptions['getToken'];
@@ -69,17 +87,17 @@ export class SpaceNotifyVerifier {
 	/**
 	 * creates a new `SpaceNotifyVerifier`.
 	 *
-	 * @param options verifier configuration including the token lookup callback
+	 * @param options verifier options
 	 */
 	constructor(options: SpaceNotifyVerifierOptions) {
 		this.#getToken = options.getToken;
 	}
 
 	/**
-	 * validates and authenticates an inbound `com.atproto.space.confirmRegistration` request body.
+	 * validates and authenticates an inbound `com.atproto.space.confirmRegistration` body.
 	 *
 	 * @param input parsed JSON request body
-	 * @returns verified `{ space, challenge }` on success, or a typed failure result
+	 * @returns verified registration challenge, or a typed failure
 	 */
 	async confirmRegistration(input: unknown): Promise<SpaceNotifyVerifyResult<ConfirmedSpaceRegistration>> {
 		const parsed = v.safeParse(ComAtprotoSpaceConfirmRegistration.mainSchema.input.schema, input);
@@ -100,10 +118,10 @@ export class SpaceNotifyVerifier {
 	}
 
 	/**
-	 * validates, authenticates, and decodes an inbound `com.atproto.space.notifySpaceUpdate` request body.
+	 * validates, authenticates, and decodes an inbound `com.atproto.space.notifySpaceUpdate` body.
 	 *
 	 * @param input parsed JSON request body
-	 * @returns decoded {@link SpaceNotifyEvent} on success, or a typed failure result
+	 * @returns decoded {@link SpaceNotifyEvent}, or a typed failure
 	 */
 	async verifyUpdate(input: unknown): Promise<SpaceNotifyVerifyResult<SpaceNotifyEvent>> {
 		const parsed = v.safeParse(ComAtprotoSpaceNotifySpaceUpdate.mainSchema.input.schema, input);
