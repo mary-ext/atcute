@@ -127,4 +127,27 @@ describe('getVerificationMaterial', () => {
 
 		expect(getAtprotoKemVerificationMaterial(PRONOUNS_LABELER_DID_DOC)).toBeUndefined();
 	});
+
+	it('rejects mismatched controllers', () => {
+		const wrongControllerDoc = v.parse(didDocument, {
+			id: 'did:web:example.com',
+			verificationMethod: [
+				{
+					id: 'did:web:example.com#atproto',
+					type: 'Multikey',
+					controller: 'did:web:other.example.com',
+					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
+				},
+				{
+					id: 'did:web:example.com#atproto_kem',
+					type: 'Multikey',
+					controller: 'did:web:other.example.com',
+					publicKeyMultibase: 'zDnaerx9CtbPJ1q36T5Ln5wYt3MQYeGRG5ehnPAmxcf5mDZpv',
+				},
+			],
+		});
+
+		expect(getAtprotoVerificationMaterial(wrongControllerDoc)).toBeUndefined();
+		expect(getAtprotoKemVerificationMaterial(wrongControllerDoc)).toBeUndefined();
+	});
 });

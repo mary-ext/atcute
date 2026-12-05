@@ -43,13 +43,13 @@ export const getVerificationMaterial = (
 	const expectedId = `${doc.id}${id}`;
 
 	for (let idx = 0, len = verificationMethods.length; idx < len; idx++) {
-		const { id: methodId, type, publicKeyMultibase } = verificationMethods[idx]!;
+		const { id: methodId, type, controller, publicKeyMultibase } = verificationMethods[idx]!;
 
 		if (methodId !== id && methodId !== expectedId) {
 			continue;
 		}
 
-		if (publicKeyMultibase === undefined) {
+		if (controller !== doc.id || publicKeyMultibase === undefined) {
 			continue;
 		}
 
