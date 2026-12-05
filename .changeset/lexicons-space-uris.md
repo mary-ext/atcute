@@ -28,7 +28,7 @@ add AT Protocol spaces support (`at:space/` URIs, `space-ref` format, and `space
 
 - add `PublicResourceUri`, `isPublicResourceUri`, and `parsePublicResourceUri` for public `at://`
   URIs.
-- add `SpaceRef`, `SpaceRecordUri`, `SpaceResourceUri`, and their `is*` / `parse*` / `format*`
-  helpers for `at:space/` URIs.
+- add `SpaceRef`, `SpaceRecordUri`, `SpaceResourceUri`, and their `is*` / `parse*` helpers (plus
+  `formatSpaceRef` and `formatSpaceRecordUri`) for `at:space/` URIs.
 - add `spaceRefString()` validation schema for the `space-ref` string format, `space()` metadata
   helper, and the ambient `Spaces` interface.

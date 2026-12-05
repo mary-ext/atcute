@@ -2,5 +2,5 @@
 '@atcute/identity': major
 ---
 
-`getAtprotoVerificationMaterial()` and `getAtprotoLabelerVerificationMaterial()` now only accepts
-their supported verification method types.
+`getAtprotoVerificationMaterial()` and `getAtprotoLabelerVerificationMaterial()` now only accept
+their supported verification method types
