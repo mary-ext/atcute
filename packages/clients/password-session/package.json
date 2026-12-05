@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/password-session",
-	"version": "1.0.2",
+	"version": "2.0.0",
 	"description": "password-based session management for AT Protocol",
 	"license": "0BSD",
 	"repository": {
@@ -36,7 +36,7 @@
 		"vitest": "^5.1.0"
 	},
 	"peerDependencies": {
-		"@atcute/identity": "^2.0.0",
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/identity": "^3.0.0",
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

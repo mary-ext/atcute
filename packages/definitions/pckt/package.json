@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/pckt",
-	"version": "1.0.12",
+	"version": "2.0.0",
 	"description": "pckt (blog.pckt.*) schema definitions",
 	"keywords": [
 		"atcute",
@@ -39,7 +39,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

@@ -1,5 +1,15 @@
 # @atcute/star
 
+## 0.2.1
+
+### Patch Changes
+
+- d3f036e: reject non-minimal varints in `fromUint8Array()` and `fromStream()`
+- 1f5a80f: refill before allocating in `fromStream()` to avoid allocating on EOF and reuse
+  single-chunk reads across chunk boundaries
+- Updated dependencies [844f259]
+  - @atcute/varint@2.0.3
+
 ## 0.2.0
 
 ### Minor Changes

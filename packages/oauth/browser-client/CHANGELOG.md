@@ -1,5 +1,22 @@
 # @atcute/oauth-browser-client
 
+## 6.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Patch Changes
+
+- Updated dependencies [ef37fc5]
+- Updated dependencies [2d7506f]
+- Updated dependencies [d78a6a4]
+- Updated dependencies [d78a6a4]
+  - @atcute/lexicons@3.0.0
+  - @atcute/oauth-types@1.1.0
+  - @atcute/identity-resolver@3.0.0
+  - @atcute/client@6.0.0
+
 ## 5.1.0
 
 ### Minor Changes

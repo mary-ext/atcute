@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/bluemoji",
-	"version": "4.0.2",
+	"version": "5.0.0",
 	"description": "Bluemoji (blue.moji.*) schema definitions",
 	"license": "0BSD",
 	"repository": {
@@ -34,7 +34,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

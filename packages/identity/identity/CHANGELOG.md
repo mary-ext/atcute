@@ -1,5 +1,40 @@
 # @atcute/identity
 
+## 3.0.0
+
+### Major Changes
+
+- f074b4f: `getVerificationMaterial()` now requires `controller` to match the DID specified in the
+  document
+- f09f8ef: `getVerificationMaterial()` now takes in a predicate object.
+
+  ```ts
+  // before
+  getVerificationMaterial(doc, '#atproto');
+
+  // after
+  getVerificationMaterial(doc, {
+  	id: '#atproto',
+  	types: ['Multikey', 'EcdsaSecp256r1VerificationKey2019', 'EcdsaSecp256k1VerificationKey2019'],
+  });
+  ```
+
+  you can now pass in the types that are expected of the key.
+
+- 7c0f27f: `getAtprotoVerificationMaterial()` and `getAtprotoLabelerVerificationMaterial()` now only
+  accept their supported verification method types
+
+### Minor Changes
+
+- 0de94c4: add `getAtprotoKemVerificationMaterial()` for extracting `#atproto_kem` verification
+  material from DID documents
+
+### Patch Changes
+
+- 531e622: reject empty fragments in `isAtprotoAudience()` (e.g. `did:web:example.com#`)
+- Updated dependencies [ef37fc5]
+  - @atcute/lexicons@3.0.0
+
 ## 2.0.2
 
 ### Patch Changes

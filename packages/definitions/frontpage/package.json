@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/frontpage",
-	"version": "3.0.2",
+	"version": "4.0.0",
 	"description": "Frontpage (fyi.unravel.frontpage.*) schema definitions",
 	"keywords": [
 		"atcute",
@@ -39,7 +39,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/labeler",
-	"version": "1.0.2",
+	"version": "2.0.0",
 	"description": "label signing and subscription engine for AT Protocol",
 	"license": "0BSD",
 	"repository": {
@@ -37,6 +37,6 @@
 		"vitest": "^5.1.0"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

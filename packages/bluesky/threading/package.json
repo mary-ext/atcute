@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/bluesky-threading",
-	"version": "6.0.2",
+	"version": "7.0.0",
 	"description": "create Bluesky threads containing multiple posts with one write",
 	"license": "0BSD",
 	"repository": {
@@ -33,6 +33,6 @@
 		"@atcute/tid": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

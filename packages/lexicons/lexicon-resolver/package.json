@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/lexicon-resolver",
-	"version": "1.0.2",
+	"version": "2.0.0",
 	"description": "atproto lexicon authority resolution",
 	"keywords": [
 		"atproto",
@@ -44,9 +44,9 @@
 		"vitest": "^5.1.0"
 	},
 	"peerDependencies": {
-		"@atcute/identity": "^2.0.0",
-		"@atcute/identity-resolver": "^2.0.0",
-		"@atcute/lexicon-doc": "^3.0.0",
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/identity": "^3.0.0",
+		"@atcute/identity-resolver": "^3.0.0",
+		"@atcute/lexicon-doc": "^4.0.0",
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

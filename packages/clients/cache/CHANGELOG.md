@@ -1,5 +1,16 @@
 # @atcute/cache
 
+## 2.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Patch Changes
+
+- Updated dependencies [ef37fc5]
+  - @atcute/lexicons@3.0.0
+
 ## 1.0.2
 
 ### Patch Changes

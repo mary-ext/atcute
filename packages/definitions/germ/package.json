@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/germ",
-	"version": "1.0.2",
+	"version": "2.0.0",
 	"description": "Germ Network (com.germnetwork.*) schema definitions",
 	"keywords": [
 		"atcute",
@@ -38,7 +38,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

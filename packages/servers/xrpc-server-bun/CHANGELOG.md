@@ -1,5 +1,24 @@
 # @atcute/xrpc-server-bun
 
+## 3.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/xrpc-server` peer dependency to v3
+
+### Patch Changes
+
+- Updated dependencies [d78a6a4]
+- Updated dependencies [d6bbe36]
+- Updated dependencies [e879160]
+- Updated dependencies [39543d0]
+- Updated dependencies [17cf064]
+- Updated dependencies [230f528]
+- Updated dependencies [1c8ace1]
+- Updated dependencies [b589af6]
+- Updated dependencies [31fe214]
+  - @atcute/xrpc-server@3.0.0
+
 ## 2.0.1
 
 ### Patch Changes

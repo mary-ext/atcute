@@ -1,5 +1,22 @@
 # @atcute/bluesky-threading
 
+## 7.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Patch Changes
+
+- Updated dependencies [ff92232]
+- Updated dependencies [0ff617d]
+- Updated dependencies [ef37fc5]
+- Updated dependencies [d78a6a4]
+  - @atcute/atproto@5.0.0
+  - @atcute/bluesky@5.0.0
+  - @atcute/lexicons@3.0.0
+  - @atcute/client@6.0.0
+
 ## 6.0.2
 
 ### Patch Changes

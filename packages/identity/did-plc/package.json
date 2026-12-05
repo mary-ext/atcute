@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/did-plc",
-	"version": "1.0.2",
+	"version": "2.0.0",
 	"description": "validations, type definitions and schemas for did:plc operations",
 	"keywords": [
 		"atproto",
@@ -48,7 +48,7 @@
 	"peerDependencies": {
 		"@atcute/cbor": "^2.0.0",
 		"@atcute/cid": "^2.0.0",
-		"@atcute/identity": "^2.0.0",
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/identity": "^3.0.0",
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

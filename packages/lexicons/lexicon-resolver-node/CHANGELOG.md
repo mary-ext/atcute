@@ -1,5 +1,26 @@
 # @atcute/lexicon-resolver-node
 
+## 2.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/identity` peer dependency to v3
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Patch Changes
+
+- Updated dependencies [531e622]
+- Updated dependencies [0de94c4]
+- Updated dependencies [f074b4f]
+- Updated dependencies [f09f8ef]
+- Updated dependencies [7c0f27f]
+- Updated dependencies [ef37fc5]
+- Updated dependencies [d78a6a4]
+- Updated dependencies [d78a6a4]
+  - @atcute/identity@3.0.0
+  - @atcute/lexicons@3.0.0
+  - @atcute/lexicon-resolver@2.0.0
+
 ## 1.0.1
 
 ### Patch Changes

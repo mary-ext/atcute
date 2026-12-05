@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/bluesky",
-	"version": "4.0.27",
+	"version": "5.0.0",
 	"description": "Bluesky (app.bsky.* and chat.bsky.*) schema definitions",
 	"keywords": [
 		"atcute",
@@ -46,7 +46,7 @@
 		"vitest": "^5.1.0"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

@@ -1,5 +1,29 @@
 # @atcute/lex-cli
 
+## 3.4.0
+
+### Minor Changes
+
+- 3cee1f9: add codegen support for AT Protocol spaces (`space-ref` string format and `type: 'space'`
+  main definitions)
+
+### Patch Changes
+
+- Updated dependencies [531e622]
+- Updated dependencies [0de94c4]
+- Updated dependencies [f074b4f]
+- Updated dependencies [f09f8ef]
+- Updated dependencies [7c0f27f]
+- Updated dependencies [76de0ca]
+- Updated dependencies [ef37fc5]
+- Updated dependencies [d78a6a4]
+- Updated dependencies [d78a6a4]
+  - @atcute/identity@3.0.0
+  - @atcute/lexicon-doc@4.0.0
+  - @atcute/lexicons@3.0.0
+  - @atcute/identity-resolver@3.0.0
+  - @atcute/lexicon-resolver@2.0.0
+
 ## 3.3.0
 
 ### Minor Changes

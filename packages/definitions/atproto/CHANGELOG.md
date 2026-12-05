@@ -1,5 +1,17 @@
 # @atcute/atproto
 
+## 5.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Patch Changes
+
+- ff92232: pull latest atproto lexicons
+- Updated dependencies [ef37fc5]
+  - @atcute/lexicons@3.0.0
+
 ## 4.0.5
 
 ### Patch Changes

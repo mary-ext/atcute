@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/ozone",
-	"version": "4.0.15",
+	"version": "5.0.0",
 	"description": "Ozone (tools.ozone.*) scheam definitions",
 	"keywords": [
 		"atcute",
@@ -41,7 +41,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

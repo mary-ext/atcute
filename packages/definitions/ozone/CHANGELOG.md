@@ -1,5 +1,22 @@
 # @atcute/ozone
 
+## 5.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Patch Changes
+
+- 640c15d: pull latest Ozone lexicons
+- Updated dependencies [ff92232]
+- Updated dependencies [0ff617d]
+- Updated dependencies [ef37fc5]
+- Updated dependencies [d78a6a4]
+  - @atcute/atproto@5.0.0
+  - @atcute/bluesky@5.0.0
+  - @atcute/lexicons@3.0.0
+
 ## 4.0.15
 
 ### Patch Changes

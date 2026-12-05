@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/whitewind",
-	"version": "4.0.2",
+	"version": "5.0.0",
 	"description": "WhiteWind (com.whtwnd.*) schema definitions",
 	"keywords": [
 		"atcute",
@@ -38,7 +38,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

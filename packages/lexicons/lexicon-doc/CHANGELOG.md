@@ -1,5 +1,28 @@
 # @atcute/lexicon-doc
 
+## 4.0.0
+
+### Major Changes
+
+- d78a6a4: bump `@atcute/lexicons` peer dependency to v3
+
+### Minor Changes
+
+- 76de0ca: add support for AT Protocol spaces (`space-ref` string format, `type: 'space'` main
+  definitions, `resource: 'space'` permission set entries, and `space()` / `spacePermission()`
+  builders)
+
+### Patch Changes
+
+- Updated dependencies [531e622]
+- Updated dependencies [0de94c4]
+- Updated dependencies [f074b4f]
+- Updated dependencies [f09f8ef]
+- Updated dependencies [7c0f27f]
+- Updated dependencies [ef37fc5]
+  - @atcute/identity@3.0.0
+  - @atcute/lexicons@3.0.0
+
 ## 3.1.0
 
 ### Minor Changes

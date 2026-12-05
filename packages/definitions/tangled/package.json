@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/tangled",
-	"version": "3.0.0",
+	"version": "4.0.0",
 	"description": "Tangled (org.tangled.*, sh.tangled.*) schema definitions",
 	"keywords": [
 		"atcute",
@@ -39,7 +39,7 @@
 		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {

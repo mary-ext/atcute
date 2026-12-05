@@ -1,5 +1,12 @@
 # @atcute/varint
 
+## 2.0.3
+
+### Patch Changes
+
+- 844f259: reject non-minimal varints in `decode()` and distinguish truncation, length limits, and
+  safe-integer overflow errors
+
 ## 2.0.2
 
 ### Patch Changes

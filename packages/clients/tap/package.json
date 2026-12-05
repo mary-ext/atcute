@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/tap",
-	"version": "1.0.3",
+	"version": "2.0.0",
 	"description": "an atproto Tap client",
 	"license": "0BSD",
 	"repository": {
@@ -40,7 +40,7 @@
 		"ws": "^8.23.0"
 	},
 	"peerDependencies": {
-		"@atcute/identity": "^2.0.0",
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/identity": "^3.0.0",
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

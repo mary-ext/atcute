@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/space",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "lightweight AT Protocol spaces primitives",
 	"keywords": [
 		"atproto",
@@ -57,7 +57,7 @@
 	"peerDependencies": {
 		"@atcute/cbor": "^2.0.0",
 		"@atcute/cid": "^2.0.0",
-		"@atcute/crypto": "^2.4.0",
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/crypto": "^3.0.0",
+		"@atcute/lexicons": "^3.0.0"
 	}
 }

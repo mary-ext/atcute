@@ -1,5 +1,22 @@
 # @atcute/oauth-types
 
+## 1.1.0
+
+### Minor Changes
+
+- 2d7506f: add `scope.space()` builder for AT Protocol space permission scopes
+
+### Patch Changes
+
+- Updated dependencies [531e622]
+- Updated dependencies [0de94c4]
+- Updated dependencies [f074b4f]
+- Updated dependencies [f09f8ef]
+- Updated dependencies [7c0f27f]
+- Updated dependencies [ef37fc5]
+  - @atcute/identity@3.0.0
+  - @atcute/lexicons@3.0.0
+
 ## 1.0.1
 
 ### Patch Changes

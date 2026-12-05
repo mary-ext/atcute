@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/jetstream",
-	"version": "2.2.1",
+	"version": "3.0.0",
 	"description": "lightweight and cute Jetstream subscriber for AT Protocol",
 	"license": "0BSD",
 	"repository": {
@@ -43,7 +43,7 @@
 		"ws": "^8.23.0"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^2.0.0"
+		"@atcute/lexicons": "^3.0.0"
 	},
 	"atcute:lexicons": {
 		"mappings": {
