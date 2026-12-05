@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SpaceRepoVerificationError } from './errors.ts';
 import {
+	MAX_RECORD_SIZE,
 	SPACE_REPO_STAR_TYPE,
 	collectSpaceRepo,
 	readSpaceRepo,
@@ -148,5 +149,57 @@ describe('space repo STAR archives', () => {
 				],
 			}),
 		).rejects.toThrow(/duplicate record path/);
+	});
+
+	it('rejects records exceeding profile key or value limits on write', async () => {
+		const { commit } = await writeSpaceRepoArchive({
+			space: SPACE,
+			repo: REPO,
+			rev: REV,
+			records: [],
+		});
+
+		const oversizedRkey = 'a'.repeat(4 * 1024);
+		const oversizedBytes = new Uint8Array(MAX_RECORD_SIZE + 1);
+
+		await expect(async () => {
+			for await (const _ of writeSpaceRepoStream(commit, [
+				{ collection: 'app.bsky.feed.post', rkey: oversizedRkey, bytes: CBOR.encode({ ok: true }) },
+			])) {
+				// consume
+			}
+		}).rejects.toThrow(SpaceRepoVerificationError);
+
+		await expect(async () => {
+			for await (const _ of writeSpaceRepoStream(commit, [
+				{ collection: 'app.bsky.feed.post', rkey: 'a', bytes: oversizedBytes },
+			])) {
+				// consume
+			}
+		}).rejects.toThrow(SpaceRepoVerificationError);
+
+		await expect(
+			writeSpaceRepoArchive({
+				space: SPACE,
+				repo: REPO,
+				rev: REV,
+				records: [{ collection: 'app.bsky.feed.post', rkey: oversizedRkey, value: { ok: true } }],
+			}),
+		).rejects.toThrow(SpaceRepoVerificationError);
+
+		await expect(
+			writeSpaceRepoArchive({
+				space: SPACE,
+				repo: REPO,
+				rev: REV,
+				records: [
+					{
+						collection: 'app.bsky.feed.post',
+						rkey: 'a',
+						value: { blob: CBOR.toBytes(new Uint8Array(MAX_RECORD_SIZE)) },
+					},
+				],
+			}),
+		).rejects.toThrow(SpaceRepoVerificationError);
 	});
 });

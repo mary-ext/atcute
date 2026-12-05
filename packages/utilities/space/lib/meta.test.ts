@@ -134,4 +134,24 @@ describe('space meta STAR archives', () => {
 			SpaceMetaArchiveError,
 		);
 	});
+
+	it('rejects entries exceeding profile key or value limits on write', async () => {
+		await expect(
+			writeSpaceMeta({
+				space: SPACE,
+				policy: POLICY,
+				policyState: [{ key: `com.example.member/${'a'.repeat(4 * 1024)}`, value: MEMBER }],
+				writers: [],
+			}),
+		).rejects.toThrow(SpaceMetaArchiveError);
+
+		await expect(
+			writeSpaceMeta({
+				space: SPACE,
+				policy: { ...POLICY, data: CBOR.toBytes(new Uint8Array(1024 * 1024)) },
+				policyState: [],
+				writers: [],
+			}),
+		).rejects.toThrow(SpaceMetaArchiveError);
+	});
 });

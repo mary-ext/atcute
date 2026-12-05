@@ -14,11 +14,14 @@ export const SPACE_META_STAR_TYPE = 'atproto-space-meta';
 /** current space metadata archive version */
 export const SPACE_META_VERSION = 1;
 
+const MAX_KEY_SIZE = 4 * 1024;
+const MAX_VALUE_SIZE = 1024 * 1024;
+
 /** STAR reader limits for space metadata archives */
 export const SPACE_META_STAR_LIMITS: STAR.StarReaderOptions = {
 	maxMetaLength: 64 * 1024,
-	maxKeyLength: 4 * 1024,
-	maxValueLength: 1024 * 1024,
+	maxKeyLength: MAX_KEY_SIZE,
+	maxValueLength: MAX_VALUE_SIZE,
 };
 
 /** an opaque policy-state entry in a space metadata archive */
@@ -227,11 +230,26 @@ export const readSpaceMeta = async (source: SpaceArchiveSource): Promise<SpaceMe
 	}
 };
 
+const encodeMetaPair = (key: string, value: unknown): STAR.StarPair => {
+	const keyBytes = encodeUtf8(key);
+	if (keyBytes.byteLength > MAX_KEY_SIZE) {
+		throw new SpaceMetaArchiveError(`entry key exceeds ${MAX_KEY_SIZE} bytes: ${key}`);
+	}
+
+	const valueBytes = CBOR.encode(value);
+	if (valueBytes.byteLength > MAX_VALUE_SIZE) {
+		throw new SpaceMetaArchiveError(`entry value exceeds ${MAX_VALUE_SIZE} bytes at ${key}`);
+	}
+
+	return { key: keyBytes, value: valueBytes };
+};
+
 /**
  * serializes a space metadata archive into a complete STAR `Uint8Array`, sorting each section by key.
  *
  * @param archive space metadata archive to serialize
  * @returns complete STAR archive bytes
+ * @throws {SpaceMetaArchiveError} if any entry key or encoded value exceeds profile size limits
  */
 export const writeSpaceMeta = async (archive: SpaceMetaArchive): Promise<Uint8Array<ArrayBuffer>> => {
 	const meta: STAR.StarMeta = {
@@ -240,21 +258,16 @@ export const writeSpaceMeta = async (archive: SpaceMetaArchive): Promise<Uint8Ar
 		space: archive.space,
 	};
 
-	const policyPair: STAR.StarPair = {
-		key: encodeUtf8(POLICY_KEY),
-		value: CBOR.encode(archive.policy),
-	};
+	const policyPair = encodeMetaPair(POLICY_KEY, archive.policy);
 
-	const policyStatePairs: STAR.StarPair[] = archive.policyState.map(({ key, value }) => ({
-		key: encodeUtf8(key),
-		value: CBOR.encode(value),
-	}));
+	const policyStatePairs: STAR.StarPair[] = archive.policyState.map(({ key, value }) =>
+		encodeMetaPair(key, value),
+	);
 	policyStatePairs.sort((a, b) => compare(a.key, b.key));
 
-	const writerPairs: STAR.StarPair[] = archive.writers.map(({ did, repoRev, data, spaceRev }) => ({
-		key: encodeUtf8(`${WRITER_KEY_PREFIX}${did}`),
-		value: CBOR.encode({ repoRev, data: CBOR.toBytes(data), spaceRev }),
-	}));
+	const writerPairs: STAR.StarPair[] = archive.writers.map(({ did, repoRev, data, spaceRev }) =>
+		encodeMetaPair(`${WRITER_KEY_PREFIX}${did}`, { repoRev, data: CBOR.toBytes(data), spaceRev }),
+	);
 	writerPairs.sort((a, b) => compare(a.key, b.key));
 
 	const chunks: Uint8Array[] = [];

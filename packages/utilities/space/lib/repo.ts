@@ -25,13 +25,15 @@ export const SPACE_COMMIT_VERSION = 1;
 /** STAR `$type` for space repository archives */
 export const SPACE_REPO_STAR_TYPE = 'atproto-space-repo';
 
+const MAX_KEY_SIZE = 4 * 1024;
+
 /** maximum DAG-CBOR encoded record size in bytes (1 MiB) */
 export const MAX_RECORD_SIZE = 1024 * 1024;
 
 /** STAR reader limits for space repository archives */
 export const SPACE_REPO_STAR_LIMITS: STAR.StarReaderOptions = {
 	maxMetaLength: 64 * 1024,
-	maxKeyLength: 4 * 1024,
+	maxKeyLength: MAX_KEY_SIZE,
 	maxValueLength: MAX_RECORD_SIZE,
 };
 
@@ -337,13 +339,22 @@ export const serializeSpaceRecord = (
 	return { collection, rkey, bytes, cid };
 };
 
+const assertEntrySize = (path: string, key: Uint8Array, value: Uint8Array): void => {
+	if (key.byteLength > MAX_KEY_SIZE) {
+		throw new SpaceRepoVerificationError(`record path exceeds ${MAX_KEY_SIZE} bytes: ${path}`);
+	}
+	if (value.byteLength > MAX_RECORD_SIZE) {
+		throw new SpaceRepoVerificationError(`record value exceeds ${MAX_RECORD_SIZE} bytes at ${path}`);
+	}
+};
+
 /**
  * streams a space repository as a STAR archive. records must be yielded in strict UTF-8 path order.
  *
  * @param commit repository commit metadata
  * @param records pre-encoded records in strict UTF-8 `{collection}/{rkey}` order
  * @returns async generator yielding STAR archive chunks
- * @throws {SpaceRepoVerificationError} if records are duplicated or out of order
+ * @throws {SpaceRepoVerificationError} if records are duplicated, out of order, or exceed profile size limits
  */
 export async function* writeSpaceRepoStream(
 	commit: SpaceRepoCommit,
@@ -365,6 +376,8 @@ export async function* writeSpaceRepoStream(
 			const path = formatRecordPath(collection, rkey);
 			const key = encodeUtf8(path);
 
+			assertEntrySize(path, key, bytes);
+
 			if (prevKey !== undefined && compare(key, prevKey) <= 0) {
 				throw new SpaceRepoVerificationError(`records out of order at ${path}`);
 			}
@@ -382,7 +395,8 @@ export async function* writeSpaceRepoStream(
  *
  * @param options space, repo, rev, and records to include
  * @returns computed commit, 2048-byte `LtHash` state, and complete STAR archive bytes
- * @throws {SpaceRepoVerificationError} if two records share the same `{collection}/{rkey}` path
+ * @throws {SpaceRepoVerificationError} if two records share the same `{collection}/{rkey}` path or exceed
+ *   profile size limits
  */
 export const writeSpaceRepoArchive = async (options: {
 	space: SpaceRef;
@@ -401,6 +415,9 @@ export const writeSpaceRepoArchive = async (options: {
 		const path = formatRecordPath(collection, rkey);
 		const key = encodeUtf8(path);
 		const bytes = CBOR.encode(value);
+
+		assertEntrySize(path, key, bytes);
+
 		const cid = CID.createSync(CID.CODEC_DCBOR, bytes);
 
 		lthash.addRecord(collection, rkey, cid);
