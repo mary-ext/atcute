@@ -129,7 +129,41 @@ describe('getVerificationMaterial', () => {
 		expect(getAtprotoKemVerificationMaterial(PRONOUNS_LABELER_DID_DOC)).toBeUndefined();
 	});
 
-	it('rejects mismatched controllers', () => {
+	it('rejects unsupported types and mismatched controllers', () => {
+		const wrongSigningTypeDoc = v.parse(didDocument, {
+			id: 'did:web:example.com',
+			verificationMethod: [
+				{
+					id: 'did:web:example.com#atproto',
+					type: 'JsonWebKey2020',
+					controller: 'did:web:example.com',
+					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
+				},
+			],
+		});
+
+		expect(getAtprotoVerificationMaterial(wrongSigningTypeDoc)).toBeUndefined();
+		expect(
+			getVerificationMaterial(wrongSigningTypeDoc, { id: '#atproto', types: ['JsonWebKey2020'] }),
+		).toEqual({
+			type: 'JsonWebKey2020',
+			publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
+		});
+
+		const wrongKemTypeDoc = v.parse(didDocument, {
+			id: 'did:web:example.com',
+			verificationMethod: [
+				{
+					id: 'did:web:example.com#atproto_kem',
+					type: 'EcdsaSecp256k1VerificationKey2019',
+					controller: 'did:web:example.com',
+					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
+				},
+			],
+		});
+
+		expect(getAtprotoKemVerificationMaterial(wrongKemTypeDoc)).toBeUndefined();
+
 		const wrongControllerDoc = v.parse(didDocument, {
 			id: 'did:web:example.com',
 			verificationMethod: [
@@ -150,25 +184,5 @@ describe('getVerificationMaterial', () => {
 
 		expect(getAtprotoVerificationMaterial(wrongControllerDoc)).toBeUndefined();
 		expect(getAtprotoKemVerificationMaterial(wrongControllerDoc)).toBeUndefined();
-	});
-
-	it('filters by verification method types when specified', () => {
-		const customTypeDoc = v.parse(didDocument, {
-			id: 'did:web:example.com',
-			verificationMethod: [
-				{
-					id: 'did:web:example.com#atproto',
-					type: 'JsonWebKey2020',
-					controller: 'did:web:example.com',
-					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
-				},
-			],
-		});
-
-		expect(getVerificationMaterial(customTypeDoc, { id: '#atproto', types: ['Multikey'] })).toBeUndefined();
-		expect(getVerificationMaterial(customTypeDoc, { id: '#atproto', types: ['JsonWebKey2020'] })).toEqual({
-			type: 'JsonWebKey2020',
-			publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
-		});
 	});
 });

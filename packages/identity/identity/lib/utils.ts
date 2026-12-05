@@ -31,6 +31,14 @@ export const isAtprotoServiceEndpoint = (input: string): boolean => {
 	);
 };
 
+const SIGNING_VERIFICATION_METHOD_TYPES: readonly string[] = [
+	'Multikey',
+	'EcdsaSecp256r1VerificationKey2019',
+	'EcdsaSecp256k1VerificationKey2019',
+];
+
+const KEM_VERIFICATION_METHOD_TYPES: readonly string[] = ['Multikey', 'EcdsaSecp256r1VerificationKey2019'];
+
 /**
  * extracts a valid verification method's key material from a DID document.
  *
@@ -76,7 +84,10 @@ export const getVerificationMaterial = (
  * @returns verification material for `#atproto`, or `undefined` if not present or invalid
  */
 export const getAtprotoVerificationMaterial = (doc: t.DidDocument): VerificationMaterial | undefined => {
-	return getVerificationMaterial(doc, { id: '#atproto' });
+	return getVerificationMaterial(doc, {
+		id: '#atproto',
+		types: SIGNING_VERIFICATION_METHOD_TYPES,
+	});
 };
 
 /**
@@ -88,7 +99,10 @@ export const getAtprotoVerificationMaterial = (doc: t.DidDocument): Verification
 export const getAtprotoLabelerVerificationMaterial = (
 	doc: t.DidDocument,
 ): VerificationMaterial | undefined => {
-	return getVerificationMaterial(doc, { id: '#atproto_label' });
+	return getVerificationMaterial(doc, {
+		id: '#atproto_label',
+		types: SIGNING_VERIFICATION_METHOD_TYPES,
+	});
 };
 
 /**
@@ -98,7 +112,10 @@ export const getAtprotoLabelerVerificationMaterial = (
  * @returns verification material for `#atproto_kem`, or `undefined` if not present or invalid
  */
 export const getAtprotoKemVerificationMaterial = (doc: t.DidDocument): VerificationMaterial | undefined => {
-	return getVerificationMaterial(doc, { id: '#atproto_kem' });
+	return getVerificationMaterial(doc, {
+		id: '#atproto_kem',
+		types: KEM_VERIFICATION_METHOD_TYPES,
+	});
 };
 
 export const getAtprotoHandle = (doc: t.DidDocument): Handle | null | undefined => {
