@@ -204,7 +204,7 @@ export class ServiceJwtVerifier {
 			};
 		}
 
-		const controller = getVerificationMaterial(didDocument, kid);
+		const controller = getVerificationMaterial(didDocument, { id: kid });
 		if (!controller) {
 			return {
 				ok: false,

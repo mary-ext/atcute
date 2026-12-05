@@ -8,6 +8,7 @@ import {
 	getAtprotoVerificationMaterial,
 	getLabelerEndpoint,
 	getPdsEndpoint,
+	getVerificationMaterial,
 } from './utils.ts';
 
 const PRONOUNS_LABELER_DID_DOC = v.parse(didDocument, {
@@ -149,5 +150,25 @@ describe('getVerificationMaterial', () => {
 
 		expect(getAtprotoVerificationMaterial(wrongControllerDoc)).toBeUndefined();
 		expect(getAtprotoKemVerificationMaterial(wrongControllerDoc)).toBeUndefined();
+	});
+
+	it('filters by verification method types when specified', () => {
+		const customTypeDoc = v.parse(didDocument, {
+			id: 'did:web:example.com',
+			verificationMethod: [
+				{
+					id: 'did:web:example.com#atproto',
+					type: 'JsonWebKey2020',
+					controller: 'did:web:example.com',
+					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
+				},
+			],
+		});
+
+		expect(getVerificationMaterial(customTypeDoc, { id: '#atproto', types: ['Multikey'] })).toBeUndefined();
+		expect(getVerificationMaterial(customTypeDoc, { id: '#atproto', types: ['JsonWebKey2020'] })).toEqual({
+			type: 'JsonWebKey2020',
+			publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
+		});
 	});
 });

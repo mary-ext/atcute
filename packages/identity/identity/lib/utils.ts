@@ -31,21 +31,29 @@ export const isAtprotoServiceEndpoint = (input: string): boolean => {
 	);
 };
 
+/**
+ * extracts a valid verification method's key material from a DID document.
+ *
+ * @param doc DID document to search
+ * @param predicate fragment identifier and optional allowed verification method types
+ * @returns matching verification material, or `undefined` if not present or invalid
+ */
 export const getVerificationMaterial = (
 	doc: t.DidDocument,
-	id: `#${string}`,
+	predicate: { id: `#${string}`; types?: readonly string[] },
 ): VerificationMaterial | undefined => {
 	const verificationMethods = doc.verificationMethod;
 	if (!verificationMethods) {
 		return;
 	}
 
-	const expectedId = `${doc.id}${id}`;
+	const expectedId = `${doc.id}${predicate.id}`;
+	const allowedTypes = predicate.types;
 
 	for (let idx = 0, len = verificationMethods.length; idx < len; idx++) {
 		const { id: methodId, type, controller, publicKeyMultibase } = verificationMethods[idx]!;
 
-		if (methodId !== id && methodId !== expectedId) {
+		if (methodId !== predicate.id && methodId !== expectedId) {
 			continue;
 		}
 
@@ -53,28 +61,44 @@ export const getVerificationMaterial = (
 			continue;
 		}
 
+		if (allowedTypes !== undefined && !allowedTypes.includes(type)) {
+			continue;
+		}
+
 		return { type, publicKeyMultibase };
 	}
 };
 
+/**
+ * extracts the `#atproto` signing key verification material from a DID document.
+ *
+ * @param doc DID document to search
+ * @returns verification material for `#atproto`, or `undefined` if not present or invalid
+ */
 export const getAtprotoVerificationMaterial = (doc: t.DidDocument): VerificationMaterial | undefined => {
-	return getVerificationMaterial(doc, '#atproto');
+	return getVerificationMaterial(doc, { id: '#atproto' });
 };
 
+/**
+ * extracts the `#atproto_label` labeler signing key verification material from a DID document.
+ *
+ * @param doc DID document to search
+ * @returns verification material for `#atproto_label`, or `undefined` if not present or invalid
+ */
 export const getAtprotoLabelerVerificationMaterial = (
 	doc: t.DidDocument,
 ): VerificationMaterial | undefined => {
-	return getVerificationMaterial(doc, '#atproto_label');
+	return getVerificationMaterial(doc, { id: '#atproto_label' });
 };
 
 /**
  * extracts the `#atproto_kem` key agreement verification material from a DID document.
  *
  * @param doc DID document to search
- * @returns verification material for `#atproto_kem`, or `undefined` if not present
+ * @returns verification material for `#atproto_kem`, or `undefined` if not present or invalid
  */
 export const getAtprotoKemVerificationMaterial = (doc: t.DidDocument): VerificationMaterial | undefined => {
-	return getVerificationMaterial(doc, '#atproto_kem');
+	return getVerificationMaterial(doc, { id: '#atproto_kem' });
 };
 
 export const getAtprotoHandle = (doc: t.DidDocument): Handle | null | undefined => {
