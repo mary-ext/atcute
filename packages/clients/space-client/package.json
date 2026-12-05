@@ -54,8 +54,8 @@
 		"vitest": "^5.1.0"
 	},
 	"peerDependencies": {
-		"@atcute/client": "^4.0.0",
-		"@atcute/identity-resolver": "^1.0.0",
+		"@atcute/client": "^5.0.0",
+		"@atcute/identity-resolver": "^2.0.0",
 		"@atcute/lexicons": "^2.0.0"
 	}
 }
