@@ -4,6 +4,7 @@ import { toBase16 } from '@atcute/multibase';
 import { concat } from '@atcute/uint8array';
 
 import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyOptions } from '../types.ts';
+import { uncompressP256Point } from '../utils-p256.ts';
 import {
 	P256_CURVE_ORDER,
 	assertUnreachable,
@@ -11,8 +12,8 @@ import {
 	compressPoint,
 	deriveEcPublicKeyFromPrivateKey,
 	extractEcPrivateScalar,
-	isCompressedPoint,
 	isSignatureNormalized,
+	isUncompressedPoint,
 	normalizeSignature,
 	toMultikey,
 } from '../utils.ts';
@@ -27,21 +28,65 @@ const ECDSA_ALG: EcdsaParams & EcKeyImportParams = {
 	hash: 'SHA-256',
 } as const;
 
+// importing raw compressed EC points is supported on Chromium, Firefox 146+, Node, Bun, and Deno,
+// while WebKit still rejects it (and SPKI compressed import isn't safe to rely on either: Firefox
+// only added it in 146, WebKitGTK's GCrypt backend rejects it, and Safari < 18.2 / macOS 13
+// silently drops the parity byte). `undefined` means we haven't probed yet — the first compressed
+// import tries `raw` directly and caches the result.
+let IS_COMPRESSED_POINT_SUPPORTED: boolean | undefined;
+
+const importPublicKey = async (
+	publicKeyBytes: Uint8Array,
+	extractable: boolean,
+	usages: KeyUsage[],
+): Promise<CryptoKey> => {
+	if (IS_COMPRESSED_POINT_SUPPORTED === true || isUncompressedPoint(publicKeyBytes)) {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+		return crypto.subtle.importKey('raw', publicKeyBytes as BufferSource, ECDSA_ALG, extractable, usages);
+	}
+
+	if (IS_COMPRESSED_POINT_SUPPORTED === false) {
+		return crypto.subtle.importKey(
+			'raw',
+			uncompressP256Point(publicKeyBytes),
+			ECDSA_ALG,
+			extractable,
+			usages,
+		);
+	}
+
+	try {
+		const key = await crypto.subtle.importKey(
+			'raw',
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion
+			publicKeyBytes as BufferSource,
+			ECDSA_ALG,
+			extractable,
+			usages,
+		);
+
+		IS_COMPRESSED_POINT_SUPPORTED = true;
+		return key;
+	} catch {
+		const key = await crypto.subtle.importKey(
+			'raw',
+			uncompressP256Point(publicKeyBytes),
+			ECDSA_ALG,
+			extractable,
+			usages,
+		);
+
+		IS_COMPRESSED_POINT_SUPPORTED = false;
+		return key;
+	}
+};
+
 const ASN1_ALGORITHM_IDENTIFIER = Uint8Array.from([
 	...[/* SEQ */ 0x30, /* len */ 0x13], // AlgorithmIdentifier
 	/**/ ...[/* OID */ 0x06, /* len */ 0x07], // {iso(1) member-body(2) us(840) ansi-x962(10045) keyType(2) ecPublicKey(1)} -- https://datatracker.ietf.org/doc/html/rfc5753#section-7.1.2
 	/******/ ...[/* 1.2.840.10045.2.1 (ecPublicKey) */ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01],
 	/**/ ...[/* OID */ 0x06, /* len */ 0x08], // {iso(1) member-body(2) us(840) ansi-x962(10045) curves(3) prime(1) prime256v1(7)} -- https://datatracker.ietf.org/doc/html/rfc5480#section-2.1.1.1
 	/******/ ...[/* 1.2.840.10045.3.1.7 (prime256v1) */ 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07],
-]);
-
-// SPKI wrapper for a 33-byte compressed P-256 public key.
-// WebKit does not support compressed points in `raw` import, but Safari 18+
-// (alongside Chromium, Firefox 132+, Node, Bun, and Deno) supports them in `spki`.
-const SPKI_COMPRESSED_PUBLIC_KEY_PREFIX = Uint8Array.from([
-	...[/* SEQ */ 0x30, /* len */ 0x39], // SubjectPublicKeyInfo
-	/**/ ...ASN1_ALGORITHM_IDENTIFIER, // AlgorithmIdentifier
-	/**/ ...[/* BIT_STR */ 0x03, /* len */ 0x22, /* unused */ 0x00 /* ... */], // subjectPublicKey
 ]);
 
 // This is a hack, to convert a raw private key to a PKCS#8 wrapped key.
@@ -61,20 +106,6 @@ const PKCS8_PRIVATE_KEY_PREFIX = Uint8Array.from([
 	/**********/ ...[/* INT */ 0x02, /* len */ 0x01, /* 1 */ 0x01],
 	/**********/ ...[/* OCT_STR */ 0x04, /* len: 32 */ 0x20 /* ... */],
 ]);
-
-const importPublicKey = (
-	publicKeyBytes: Uint8Array,
-	extractable: boolean,
-	usages: KeyUsage[],
-): Promise<CryptoKey> => {
-	if (isCompressedPoint(publicKeyBytes) && publicKeyBytes.length === 33) {
-		const spki = concat([SPKI_COMPRESSED_PUBLIC_KEY_PREFIX, publicKeyBytes]);
-		return crypto.subtle.importKey('spki', spki, ECDSA_ALG, extractable, usages);
-	}
-
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-	return crypto.subtle.importKey('raw', publicKeyBytes as BufferSource, ECDSA_ALG, extractable, usages);
-};
 
 export class P256PublicKey implements PublicKey {
 	readonly type = 'p256';
