@@ -712,6 +712,27 @@ describe('findExternalReferences', () => {
 		expect(refs.has('com.example.valid#main')).toBe(true);
 	});
 
+	it('skips refs with invalid fragments', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.test',
+			defs: {
+				main: {
+					type: 'object',
+					properties: {
+						empty: { type: 'ref', ref: 'com.example.valid#' },
+						numeric: { type: 'ref', ref: 'com.example.valid#123' },
+						doubleHash: { type: 'ref', ref: 'com.example.valid#foo#bar' },
+						hyphen: { type: 'ref', ref: 'com.example.valid#foo-bar' },
+						good: { type: 'ref', ref: 'com.example.valid#foo_bar' },
+					},
+				},
+			},
+		};
+
+		expect(findExternalReferences(doc)).toEqual(new Set(['com.example.valid#foo_bar']));
+	});
+
 	it('skips union refs with invalid NSIDs', () => {
 		const doc: LexiconDoc = {
 			lexicon: 1,
@@ -751,5 +772,47 @@ describe('findExternalReferences', () => {
 
 		const refs = findExternalReferences(doc, 'nonExistent');
 		expect(refs.size).toBe(0);
+	});
+
+	it('treats bare self-NSID references as internal main references', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.test',
+			defs: {
+				main: {
+					type: 'object',
+					properties: {
+						user: { type: 'ref', ref: 'com.example.user#main' },
+					},
+				},
+				other: {
+					type: 'object',
+					properties: {
+						self: { type: 'ref', ref: 'com.example.test' },
+					},
+				},
+			},
+		};
+
+		expect(findExternalReferences(doc)).toEqual(new Set(['com.example.user#main']));
+		expect(findExternalReferences(doc, 'other')).toEqual(new Set(['com.example.user#main']));
+	});
+
+	it('ignores Object.prototype property names as defIds', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.test',
+			defs: {
+				main: {
+					type: 'object',
+					properties: {
+						proto: { type: 'ref', ref: '#toString' },
+					},
+				},
+			},
+		};
+
+		expect(findExternalReferences(doc, 'main').size).toBe(0);
+		expect(findExternalReferences(doc, 'toString').size).toBe(0);
 	});
 });

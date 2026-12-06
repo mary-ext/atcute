@@ -78,21 +78,65 @@ export const parseLexiconRef = (ref: string, context?: Nsid): ParsedLexiconRef =
 
 type SchemaValue = LexUserType | LexRefVariant;
 
+/**
+ * collects external references from a lexicon document, following internal references when scoped to a
+ * specific definition
+ *
+ * @param doc lexicon document to inspect
+ * @param defId optional definition ID to start from; inspects all definitions when omitted
+ * @returns set of external lexicon references and NSIDs
+ */
 export const findExternalReferences = (doc: LexiconDoc, defId?: string): Set<string> => {
 	const refs = new Set<string>();
-	const visited = new Set<string>();
+	const visited = defId !== undefined ? new Set<string>() : undefined;
 	let stack: { value: SchemaValue; next: typeof stack } | undefined;
 
 	if (defId !== undefined) {
-		const def = doc.defs[defId];
-		if (def !== undefined) {
-			stack = { value: def, next: stack };
-		}
-	} else {
-		for (const defId in doc.defs) {
+		if (Object.hasOwn(doc.defs, defId)) {
+			visited!.add(defId);
 			stack = { value: doc.defs[defId]!, next: stack };
 		}
+	} else {
+		for (const id in doc.defs) {
+			stack = { value: doc.defs[id]!, next: stack };
+		}
 	}
+
+	const visitRef = (ref: string): void => {
+		const hashIndex = ref.indexOf('#');
+
+		let internalId: string | undefined;
+		if (hashIndex === 0) {
+			internalId = ref.slice(1);
+		} else if (hashIndex === -1) {
+			if (ref === doc.id) {
+				internalId = 'main';
+			}
+		} else if (hashIndex === doc.id.length && ref.startsWith(doc.id)) {
+			internalId = ref.slice(hashIndex + 1);
+		}
+
+		if (internalId !== undefined) {
+			if (visited !== undefined && !visited.has(internalId) && Object.hasOwn(doc.defs, internalId)) {
+				visited.add(internalId);
+				stack = { value: doc.defs[internalId]!, next: stack };
+			}
+
+			return;
+		}
+
+		if (hashIndex === -1) {
+			if (isNsid(ref)) {
+				refs.add(ref);
+			}
+		} else {
+			const nsid = ref.slice(0, hashIndex);
+			const defId = ref.slice(hashIndex + 1);
+			if (isNsid(nsid) && KEY_RE.test(defId)) {
+				refs.add(ref);
+			}
+		}
+	};
 
 	while (stack !== undefined) {
 		const def = stack.value;
@@ -100,48 +144,12 @@ export const findExternalReferences = (doc: LexiconDoc, defId?: string): Set<str
 
 		switch (def.type) {
 			case 'ref': {
-				const id = getInternalDefId(def.ref, doc.id);
-				if (id === undefined) {
-					if (isValidExternalRef(def.ref)) {
-						refs.add(def.ref);
-					}
-					break;
-				}
-
-				if (visited.has(id)) {
-					break;
-				}
-
-				visited.add(id);
-
-				const child = doc.defs[id];
-				if (child !== undefined) {
-					stack = { value: child, next: stack };
-				}
-
+				visitRef(def.ref);
 				break;
 			}
 			case 'union': {
 				for (let idx = 0, len = def.refs.length; idx < len; idx++) {
-					const ref = def.refs[idx]!;
-					const id = getInternalDefId(ref, doc.id);
-					if (id === undefined) {
-						if (isValidExternalRef(ref)) {
-							refs.add(ref);
-						}
-						continue;
-					}
-
-					if (visited.has(id)) {
-						continue;
-					}
-
-					visited.add(id);
-
-					const child = doc.defs[id];
-					if (child !== undefined) {
-						stack = { value: child, next: stack };
-					}
+					visitRef(def.refs[idx]!);
 				}
 
 				break;
@@ -252,26 +260,4 @@ const addNsidRefs = (refs: Set<string>, docId: string, values: unknown): void =>
 			refs.add(entry);
 		}
 	}
-};
-
-const isValidExternalRef = (ref: string): boolean => {
-	const hashIndex = ref.indexOf('#');
-	return isNsid(hashIndex === -1 ? ref : ref.slice(0, hashIndex));
-};
-
-const getInternalDefId = (ref: string, docId: string): string | undefined => {
-	const hashIndex = ref.indexOf('#');
-	if (hashIndex === 0) {
-		return ref.slice(1);
-	}
-
-	if (hashIndex !== docId.length) {
-		return undefined;
-	}
-
-	if (!ref.startsWith(docId)) {
-		return undefined;
-	}
-
-	return ref.slice(hashIndex + 1);
 };
