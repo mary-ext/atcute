@@ -181,10 +181,67 @@ export const findExternalReferences = (doc: LexiconDoc, defId?: string): Set<str
 
 				break;
 			}
+			case 'permission-set': {
+				const permissions = def.permissions;
+				for (let idx = 0, len = permissions.length; idx < len; idx++) {
+					const permission = permissions[idx]!;
+					switch (permission.resource) {
+						case 'repo': {
+							addNsidRefs(refs, doc.id, permission.collection);
+							break;
+						}
+						case 'rpc': {
+							addNsidRefs(refs, doc.id, permission.lxm);
+							break;
+						}
+						case 'space': {
+							const spaceType = permission.spaceType;
+							if (typeof spaceType === 'string' && spaceType !== doc.id && isNsid(spaceType)) {
+								refs.add(spaceType);
+							}
+
+							addNsidRefs(refs, doc.id, permission.collection);
+							break;
+						}
+					}
+				}
+
+				break;
+			}
+			case 'space': {
+				addNsidRefs(refs, doc.id, def.collections);
+				break;
+			}
+			case 'boolean':
+			case 'integer':
+			case 'string':
+			case 'bytes':
+			case 'cid-link':
+			case 'blob':
+			case 'token':
+			case 'unknown': {
+				break;
+			}
+			default: {
+				def satisfies never;
+			}
 		}
 	}
 
 	return refs;
+};
+
+const addNsidRefs = (refs: Set<string>, docId: string, values: unknown): void => {
+	if (!Array.isArray(values)) {
+		return;
+	}
+
+	for (let idx = 0, len = values.length; idx < len; idx++) {
+		const entry = values[idx];
+		if (typeof entry === 'string' && entry !== docId && isNsid(entry)) {
+			refs.add(entry);
+		}
+	}
 };
 
 const isValidExternalRef = (ref: string): boolean => {

@@ -457,6 +457,132 @@ describe('findExternalReferences', () => {
 		expect(refs.has('com.example.author#main')).toBe(true);
 	});
 
+	it('finds references in permission sets', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.permissions',
+			defs: {
+				main: {
+					type: 'permission-set',
+					permissions: [
+						{
+							type: 'permission',
+							resource: 'repo',
+							collection: ['com.example.post', 'com.example.like'],
+							action: ['create', 'delete'],
+						},
+						{
+							type: 'permission',
+							resource: 'rpc',
+							lxm: ['com.example.getFeed', 'com.example.createPost'],
+							aud: '*',
+						},
+						{
+							type: 'permission',
+							resource: 'space',
+							spaceType: 'com.example.forum',
+							collection: ['com.example.thread', 'com.example.reply'],
+							action: ['read', 'create'],
+						},
+					],
+				},
+			},
+		};
+
+		const refs = findExternalReferences(doc);
+		expect(refs).toEqual(
+			new Set([
+				'com.example.post',
+				'com.example.like',
+				'com.example.getFeed',
+				'com.example.createPost',
+				'com.example.forum',
+				'com.example.thread',
+				'com.example.reply',
+			]),
+		);
+	});
+
+	it('skips wildcards, invalid NSIDs, and self-references in permission sets', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.permissions',
+			defs: {
+				main: {
+					type: 'permission-set',
+					permissions: [
+						{
+							type: 'permission',
+							resource: 'repo',
+							collection: ['*', 'invalid', 'com.example.permissions', 'com.example.post'],
+						},
+						{
+							type: 'permission',
+							resource: 'rpc',
+							lxm: ['*', 'not-an-nsid', 'com.example.getFeed'],
+							aud: '*',
+						},
+						{
+							type: 'permission',
+							resource: 'space',
+							spaceType: '*',
+							collection: ['*', 'com.example.note'],
+						},
+						{
+							type: 'permission',
+							resource: 'space',
+							spaceType: 'com.example.group',
+						},
+						{
+							type: 'permission',
+							resource: 'unknown',
+							collection: ['com.example.ignored'],
+						},
+					],
+				},
+			},
+		};
+
+		const refs = findExternalReferences(doc);
+		expect(refs).toEqual(
+			new Set(['com.example.post', 'com.example.getFeed', 'com.example.note', 'com.example.group']),
+		);
+	});
+
+	it('finds references in spaces', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.forum',
+			defs: {
+				main: {
+					type: 'space',
+					key: 'any',
+					collections: ['com.example.thread', 'com.example.reply'],
+				},
+			},
+		};
+
+		const refs = findExternalReferences(doc);
+		expect(refs).toEqual(new Set(['com.example.thread', 'com.example.reply']));
+	});
+
+	it('skips self-references in spaces', () => {
+		const doc: LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.forum',
+			defs: {
+				main: {
+					type: 'space',
+					key: 'any',
+					collections: ['com.example.forum', 'com.example.thread'],
+				},
+			},
+		};
+
+		const refs = findExternalReferences(doc);
+		expect(refs).toEqual(new Set(['com.example.thread']));
+	});
+
 	it('finds references when specifying a specific defId', () => {
 		const doc: LexiconDoc = {
 			lexicon: 1,
