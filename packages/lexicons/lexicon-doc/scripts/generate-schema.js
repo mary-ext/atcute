@@ -38,6 +38,7 @@ const schema = toJsonSchema(t.lexiconDoc, {
 		LexXrpcProcedure: t.lexXrpcProcedure,
 		LexXrpcSubscription: t.lexXrpcSubscription,
 		LexPermissionSet: t.lexPermissionSet,
+		LexSpace: t.lexSpace,
 		LexPrimary: t.lexPrimary,
 		LexUserType: t.lexUserType,
 		LexiconDoc: t.lexiconDoc,
