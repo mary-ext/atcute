@@ -1,5 +1,6 @@
 import { type Nsid, isNsid } from '@atcute/lexicons/syntax';
 
+import { KEY_RE } from '../internal/validation.ts';
 import type { LexRefVariant, LexUserType, LexiconDoc } from '../types.ts';
 
 /**
@@ -46,7 +47,12 @@ export const parseLexiconRef = (ref: string, context?: Nsid): ParsedLexiconRef =
 			throw new SyntaxError(`relative ref requires context nsid: ${ref}`);
 		}
 
-		return { nsid: context, defId: ref.slice(1) };
+		const defId = ref.slice(1);
+		if (!KEY_RE.test(defId)) {
+			throw new SyntaxError(`invalid def id in ref: ${defId}`);
+		}
+
+		return { nsid: context, defId };
 	}
 
 	if (hashIndex === -1) {
@@ -63,7 +69,11 @@ export const parseLexiconRef = (ref: string, context?: Nsid): ParsedLexiconRef =
 		throw new SyntaxError(`invalid nsid in ref: ${nsid}`);
 	}
 
-	return { nsid: nsid, defId };
+	if (!KEY_RE.test(defId)) {
+		throw new SyntaxError(`invalid def id in ref: ${defId}`);
+	}
+
+	return { nsid, defId };
 };
 
 type SchemaValue = LexUserType | LexRefVariant;

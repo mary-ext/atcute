@@ -69,6 +69,18 @@ describe('parseLexiconRef', () => {
 		const result = parseLexiconRef('app.bsky.feed.post#main');
 		expect(result).toEqual({ nsid: 'app.bsky.feed.post', defId: 'main' });
 	});
+
+	it('throws on invalid fragment in absolute ref', () => {
+		expect(() => parseLexiconRef('com.example.lexicon#')).toThrow('invalid def id in ref');
+		expect(() => parseLexiconRef('com.example.lexicon#123')).toThrow('invalid def id in ref');
+		expect(() => parseLexiconRef('com.example.lexicon#foo#bar')).toThrow('invalid def id in ref');
+	});
+
+	it('throws on invalid fragment in relative ref', () => {
+		expect(() => parseLexiconRef('#', 'com.example.lexicon')).toThrow('invalid def id in ref');
+		expect(() => parseLexiconRef('#123', 'com.example.lexicon')).toThrow('invalid def id in ref');
+		expect(() => parseLexiconRef('#foo-bar', 'com.example.lexicon')).toThrow('invalid def id in ref');
+	});
 });
 
 describe('findExternalReferences', () => {
