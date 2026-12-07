@@ -1,6 +1,7 @@
 # @atcute/cache
 
-> [!WARNING] experimental package - API may change
+> [!WARNING]  
+> experimental package - API may change
 
 normalized cache store for AT Protocol.
 
