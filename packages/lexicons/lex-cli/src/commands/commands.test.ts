@@ -238,6 +238,30 @@ export default document({
 			'utf8',
 		);
 		expect(generatedTs).toContain('mainSchema');
+
+		// editing the TS builder in-process must bust Node's ESM cache on subsequent runs
+		await fs.writeFile(
+			path.join(root, 'lexicons-src/greeting.ts'),
+			`import { document, object, required, string } from ${JSON.stringify(builderUrl)};
+
+export default document({
+	id: 'com.example.greeting',
+	defs: {
+		main: object({
+			properties: {
+				message: required(string({ maxLength: 2400 })),
+			},
+		}),
+	},
+});
+`,
+		);
+		const reExport = await runExport({ cwd: root });
+		expect(reExport.ok).toBe(true);
+		const updatedJson = JSON.parse(
+			await fs.readFile(path.join(root, 'lexicons/com/example/greeting.json'), 'utf8'),
+		);
+		expect(updatedJson.defs.main.properties.message.maxLength).toBe(2400);
 	});
 });
 

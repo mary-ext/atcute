@@ -140,7 +140,10 @@ const loadModuleBuilder = async (
 ): Promise<{ builder?: LexDocumentBuilder; diagnostics: Diagnostic[] }> => {
 	let mod: { default?: unknown };
 	try {
+		const stat = await fs.stat(absolutePath);
 		const fileUrl = url.pathToFileURL(absolutePath);
+		// bust Node's ESM module cache when a builder module changes on disk within the same process
+		fileUrl.searchParams.set('t', `${stat.mtimeMs}-${stat.size}`);
 		mod = await import(fileUrl.href);
 	} catch (err) {
 		return {
