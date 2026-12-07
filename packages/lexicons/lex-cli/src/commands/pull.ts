@@ -310,7 +310,9 @@ const runPullFrozen = async (
 				severity: 'error',
 				code: 'lockfile_unmanaged_file',
 				message: `unmanaged file "${path.join(depsConfig.outdir, relPath)}" is not tracked in ${LOCKFILE_FILENAME}`,
-				hint: `remove the file or run "lex-cli pull"`,
+				hint: depsConfig.clean
+					? `remove the file or run "lex-cli pull"`
+					: `remove the file, or set "dependencies.clean: true" and run "lex-cli pull"`,
 				location: { file: path.join(depsConfig.outdir, relPath) },
 			});
 		}
@@ -435,6 +437,10 @@ const runPullFrozen = async (
 		let externalMappings: ImportMapping[] = [];
 		if (config.generate !== undefined) {
 			const resolved = await resolveExternalMappings(config.generate, config.root);
+			diagnostics.push(...resolved.diagnostics);
+			if (hasErrors(resolved.diagnostics)) {
+				return { ok: false, exitCode: EXIT_ERROR, diagnostics, result };
+			}
 			externalMappings = resolved.mappings;
 		}
 
@@ -766,6 +772,22 @@ export const runPull = async (options: PullOptions = {}): Promise<CommandOutcome
 					}
 				}
 
+				// preserve previously locked non-matching entries during selective --update even if removed upstream
+				if (updatePatterns !== undefined) {
+					for (const { nsid, entry } of prevMatched) {
+						if (nextEntries.has(nsid) || matchesUpdateFilter(nsid)) {
+							continue;
+						}
+						const disk = diskCache.get(nsid);
+						if (disk !== undefined && disk.cid === entry.cid) {
+							const { requiredBy: _, ...rootEntry } = entry;
+							if (recordEntry(nsid, rootEntry, source.remote)) {
+								activeDocs.set(nsid, disk.doc);
+							}
+						}
+					}
+				}
+
 				// if a previously locked file failed validation in upstream, preserve existing disk copy
 				if (hasErrors(pulled.diagnostics)) {
 					for (const { nsid, entry } of prevMatched) {
@@ -979,6 +1001,22 @@ export const runPull = async (options: PullOptions = {}): Promise<CommandOutcome
 							}
 						}
 					}
+
+					// preserve previously locked non-matching entries during selective --update even if removed upstream
+					if (updatePatterns !== undefined) {
+						for (const { nsid, entry } of prevMatched) {
+							if (nextEntries.has(nsid) || matchesUpdateFilter(nsid)) {
+								continue;
+							}
+							const disk = await readDiskDoc(outdir, nsid);
+							if (disk !== undefined && disk.cid === entry.cid) {
+								const { requiredBy: _, ...rootEntry } = entry;
+								if (recordEntry(nsid, rootEntry, `atproto (authority: ${discovered.authorityDid})`)) {
+									activeDocs.set(nsid, disk.doc);
+								}
+							}
+						}
+					}
 				}
 				break;
 			}
@@ -1007,6 +1045,10 @@ export const runPull = async (options: PullOptions = {}): Promise<CommandOutcome
 		let externalMappings: ImportMapping[] = [];
 		if (config.generate !== undefined) {
 			const resolved = await resolveExternalMappings(config.generate, config.root);
+			diagnostics.push(...resolved.diagnostics);
+			if (hasErrors(resolved.diagnostics)) {
+				return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+			}
 			externalMappings = resolved.mappings;
 		}
 

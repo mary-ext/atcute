@@ -699,6 +699,178 @@ describe('runPull with opt-in dependencies.followRefs: true', () => {
 		expect(frozen.ok).toBe(true);
 		expect(frozen.exitCode).toBe(EXIT_OK);
 	});
+
+	it('surfaces import_resolve_error when generate.imports fails under followRefs in sync and --frozen', async () => {
+		const root = await createTempDir();
+		await writeJson(
+			path.join(root, 'lexicons-src/app.json'),
+			makeDoc('com.app.record', {
+				ref: { type: 'ref', ref: 'com.atproto.repo.strongRef' },
+			}),
+		);
+		await fs.writeFile(
+			path.join(root, 'lex.config.js'),
+			`export default {
+				lexicons: ['lexicons-src/**/*.json'],
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					followRefs: true,
+				},
+				generate: {
+					outdir: 'src/lexicons/',
+					imports: ['@atcute/does-not-exist-pkg'],
+				},
+			};\n`,
+		);
+
+		const calls: Nsid[] = [];
+		mockAtprotoResolvers = createMockAtprotoResolvers(new Map(), { calls });
+
+		const pulled = await runPull({ cwd: root });
+		expect(pulled.ok).toBe(false);
+		expect(pulled.exitCode).toBe(EXIT_ERROR);
+		expect(pulled.diagnostics.some((d) => d.code === 'import_resolve_error')).toBe(true);
+		expect(calls).toEqual([]);
+		await expect(fs.access(path.join(root, LOCKFILE_FILENAME))).rejects.toThrow();
+
+		await writeJson(path.join(root, LOCKFILE_FILENAME), { version: 1, dependencies: {} });
+		const frozen = await runPull({ cwd: root, frozen: true });
+		expect(frozen.ok).toBe(false);
+		expect(frozen.exitCode).toBe(EXIT_ERROR);
+		expect(frozen.diagnostics.some((d) => d.code === 'import_resolve_error')).toBe(true);
+	});
+});
+
+describe('selective --update preservation and unmanaged file hints', () => {
+	it('preserves non-matching git entries during selective --update even when removed upstream', async () => {
+		const remote = await createLocalGitRepo({
+			'lexicons/com/example/a.json': makeDoc('com.example.a', { text: { type: 'string', maxLength: 10 } }),
+			'lexicons/com/example/b.json': makeDoc('com.example.b', { text: { type: 'string', maxLength: 20 } }),
+		});
+
+		const root = await createTempDir();
+		await fs.writeFile(
+			path.join(root, 'lex.config.js'),
+			`export default {
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					clean: true,
+					sources: [
+						{
+							type: 'git',
+							remote: ${JSON.stringify(remote.dir)},
+							pattern: ['lexicons/**/*.json'],
+						},
+					],
+				},
+			};\n`,
+		);
+
+		const initial = await runPull({ cwd: root });
+		expect(initial.ok).toBe(true);
+		expect(initial.result?.added).toEqual(['com.example.a', 'com.example.b']);
+
+		// upstream updates `a` and deletes `b`
+		await fs.rm(path.join(remote.dir, 'lexicons/com/example/b.json'));
+		await commitToLocalGitRepo(
+			remote.dir,
+			{
+				'lexicons/com/example/a.json': makeDoc('com.example.a', { text: { type: 'string', maxLength: 50 } }),
+			},
+			'update a and remove b',
+		);
+
+		const selective = await runPull({ cwd: root, update: true, patterns: ['com.example.a'] });
+		expect(selective.ok).toBe(true);
+		expect(selective.result?.updated).toEqual(['com.example.a']);
+		expect(selective.result?.unchanged).toEqual(['com.example.b']);
+		expect(selective.result?.removed).toEqual([]);
+
+		// b remains intact on disk and in lockfile
+		const lock = await readLockfile(root);
+		expect(Object.keys(lock.lockfile?.dependencies ?? {})).toEqual(['com.example.a', 'com.example.b']);
+		await expect(fs.access(path.join(root, 'lexicons-vendor/com/example/b.json'))).resolves.toBeUndefined();
+	});
+
+	it('preserves non-matching authority entries during selective --update even when unpublished upstream', async () => {
+		const root = await createTempDir();
+		await fs.writeFile(
+			path.join(root, 'lex.config.js'),
+			`export default {
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					clean: true,
+					sources: [
+						{
+							type: 'atproto',
+							mode: 'authority',
+							authority: ${JSON.stringify(SAMPLE_DID)},
+						},
+					],
+				},
+			};\n`,
+		);
+
+		const records = new Map<Nsid, { doc: LexiconDoc; recordCid: string }>([
+			[
+				'com.example.a',
+				{ doc: makeDoc('com.example.a', { text: { type: 'string', maxLength: 10 } }), recordCid: 'bafya1' },
+			],
+			[
+				'com.example.b',
+				{ doc: makeDoc('com.example.b', { text: { type: 'string', maxLength: 20 } }), recordCid: 'bafyb1' },
+			],
+		]);
+
+		mockAtprotoResolvers = createMockAtprotoResolvers(records);
+		const initial = await runPull({ cwd: root });
+		expect(initial.ok).toBe(true);
+		expect(initial.result?.added).toEqual(['com.example.a', 'com.example.b']);
+
+		// upstream updates `a` and removes `b`
+		records.set('com.example.a', {
+			doc: makeDoc('com.example.a', { text: { type: 'string', maxLength: 50 } }),
+			recordCid: 'bafya2',
+		});
+		records.delete('com.example.b');
+
+		const selective = await runPull({ cwd: root, update: true, patterns: ['com.example.a'] });
+		expect(selective.ok).toBe(true);
+		expect(selective.result?.updated).toEqual(['com.example.a']);
+		expect(selective.result?.unchanged).toEqual(['com.example.b']);
+		expect(selective.result?.removed).toEqual([]);
+
+		const lock = await readLockfile(root);
+		expect(Object.keys(lock.lockfile?.dependencies ?? {})).toEqual(['com.example.a', 'com.example.b']);
+	});
+
+	it('tailors lockfile_unmanaged_file hint based on dependencies.clean', async () => {
+		const root = await createTempDir();
+		await fs.writeFile(
+			path.join(root, 'lex.config.js'),
+			`export default {
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.a'] }],
+				},
+			};\n`,
+		);
+
+		const records = new Map<Nsid, { doc: LexiconDoc; recordCid: string }>([
+			['com.example.a', { doc: makeDoc('com.example.a'), recordCid: 'bafya1' }],
+		]);
+		mockAtprotoResolvers = createMockAtprotoResolvers(records);
+
+		const pulled = await runPull({ cwd: root });
+		expect(pulled.ok).toBe(true);
+
+		await writeJson(path.join(root, 'lexicons-vendor/com/example/stray.json'), makeDoc('com.example.stray'));
+
+		const frozenNoClean = await runPull({ cwd: root, frozen: true });
+		expect(frozenNoClean.exitCode).toBe(EXIT_DRIFT);
+		const diag = frozenNoClean.diagnostics.find((d) => d.code === 'lockfile_unmanaged_file');
+		expect(diag?.hint).toContain('dependencies.clean: true');
+	});
 });
 
 describe('runPull argument validation and CLI --frozen exit code', () => {
