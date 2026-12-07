@@ -53,6 +53,17 @@ const _mainSchema = /*#__PURE__*/ v.object({
 });
 const _viewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#view')),
+	/** Hydrated modality-specific data for the external embed, when available. */
+	get data() {
+		return /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.variant([
+				viewArticleSchema,
+				viewArticlePublicationSchema,
+				viewGallerySchema,
+				viewLivestreamSchema,
+			]),
+		);
+	},
 	get external() {
 		return viewExternalSchema;
 	},
@@ -74,8 +85,10 @@ const _viewArticleSchema = /*#__PURE__*/ v.object({
 	/** @minimum 0 */
 	likeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/**
-	 * Available profile previews. Selected deterministically by DID; not a ranking.
+	 * Available profile previews. Selected deterministically by DID; not a ranking. Deprecated: use
+	 * viewer.knownLikers instead.
 	 *
+	 * @deprecated
 	 * @maxLength 3
 	 */
 	get likers() {
@@ -85,6 +98,14 @@ const _viewArticleSchema = /*#__PURE__*/ v.object({
 			]),
 		);
 	},
+	/**
+	 * Best-effort provider domain for cosmetic attribution, such as pckt.blog. Not verified provenance.
+	 *
+	 * @maxLength 128
+	 */
+	providerId: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 128)]),
+	),
 	get publisher() {
 		return /*#__PURE__*/ v.optional(viewArticlePublicationSchema);
 	},
@@ -95,6 +116,9 @@ const _viewArticleSchema = /*#__PURE__*/ v.object({
 	title: /*#__PURE__*/ v.string(),
 	updatedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	uri: /*#__PURE__*/ v.genericUriString(),
+	get viewer() {
+		return /*#__PURE__*/ v.optional(viewArticleViewerStateSchema);
+	},
 });
 const _viewArticlePublicationSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#viewArticlePublication')),
@@ -111,6 +135,14 @@ const _viewArticlePublicationSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	logo: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
+	/**
+	 * Best-effort provider domain for cosmetic attribution, such as pckt.blog. Not verified provenance.
+	 *
+	 * @maxLength 128
+	 */
+	providerId: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 128)]),
+	),
 	/**
 	 * Available profile previews. Selected deterministically by DID; not a ranking.
 	 *
@@ -131,6 +163,9 @@ const _viewArticlePublicationSchema = /*#__PURE__*/ v.object({
 	title: /*#__PURE__*/ v.string(),
 	updatedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	uri: /*#__PURE__*/ v.genericUriString(),
+	get viewer() {
+		return /*#__PURE__*/ v.optional(viewArticlePublicationViewerStateSchema);
+	},
 });
 const _viewArticlePublicationThemeSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
@@ -144,6 +179,58 @@ const _viewArticlePublicationThemeSchema = /*#__PURE__*/ v.object({
 	background: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 	/** Hex color string, if available. Example: '#ffffff'. */
 	foreground: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
+});
+const _viewArticlePublicationViewerStateSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.literal('app.bsky.embed.external#viewArticlePublicationViewerState'),
+	),
+	/**
+	 * Total number of accounts the requesting account follows that subscribed to the subject, including those
+	 * in knownSubscribers.
+	 *
+	 * @minimum 0
+	 */
+	knownSubscriberCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	/**
+	 * Up to 3 accounts the requesting account follows that subscribed to the subject, newest first. Never
+	 * includes the requesting account.
+	 *
+	 * @maxLength 3
+	 */
+	get knownSubscribers() {
+		return /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(AppBskyActorDefs.profileViewBasicSchema), [
+				/*#__PURE__*/ v.arrayLength(0, 3),
+			]),
+		);
+	},
+	/** The requesting account's site.standard.graph.subscription record for this publication, if subscribed. */
+	subscription: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+});
+const _viewArticleViewerStateSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#viewArticleViewerState')),
+	/**
+	 * Total number of accounts the requesting account follows that recommended the subject, including those in
+	 * knownLikers.
+	 *
+	 * @minimum 0
+	 */
+	knownLikerCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	/**
+	 * Up to 3 accounts the requesting account follows that recommended the subject, newest first. Never
+	 * includes the requesting account.
+	 *
+	 * @maxLength 3
+	 */
+	get knownLikers() {
+		return /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(AppBskyActorDefs.profileViewBasicSchema), [
+				/*#__PURE__*/ v.arrayLength(0, 3),
+			]),
+		);
+	},
+	/** The requesting account's site.standard.graph.recommend record for this article, if recommended. */
+	like: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
 });
 const _viewExternalSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#viewExternal')),
@@ -225,8 +312,10 @@ const _viewGallerySchema = /*#__PURE__*/ v.object({
 	/** @minimum 0 */
 	likeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/**
-	 * Available profile previews. Selected deterministically by DID; not a ranking.
+	 * Available profile previews. Selected deterministically by DID; not a ranking. Deprecated: use
+	 * viewer.knownLikers instead.
 	 *
+	 * @deprecated
 	 * @maxLength 3
 	 */
 	get likers() {
@@ -236,9 +325,26 @@ const _viewGallerySchema = /*#__PURE__*/ v.object({
 			]),
 		);
 	},
+	/**
+	 * Total number of gallery item backlinks, independent of the items included in this view.
+	 *
+	 * @minimum 0
+	 */
+	photoCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	/**
+	 * Best-effort provider domain for cosmetic attribution, such as grain.social. Not verified provenance.
+	 *
+	 * @maxLength 128
+	 */
+	providerId: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 128)]),
+	),
 	title: /*#__PURE__*/ v.string(),
 	updatedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	uri: /*#__PURE__*/ v.genericUriString(),
+	get viewer() {
+		return /*#__PURE__*/ v.optional(viewGalleryViewerStateSchema);
+	},
 });
 const _viewGalleryImageSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#viewGalleryImage')),
@@ -258,6 +364,31 @@ const _viewGalleryImageSchema = /*#__PURE__*/ v.object({
 	 */
 	thumbnail: /*#__PURE__*/ v.genericUriString(),
 });
+const _viewGalleryViewerStateSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#viewGalleryViewerState')),
+	/**
+	 * Total number of accounts the requesting account follows that favorited the subject, including those in
+	 * knownLikers.
+	 *
+	 * @minimum 0
+	 */
+	knownLikerCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	/**
+	 * Up to 3 accounts the requesting account follows that favorited the subject, newest first. Never includes
+	 * the requesting account.
+	 *
+	 * @maxLength 3
+	 */
+	get knownLikers() {
+		return /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(AppBskyActorDefs.profileViewBasicSchema), [
+				/*#__PURE__*/ v.arrayLength(0, 3),
+			]),
+		);
+	},
+	/** The requesting account's social.grain.favorite record for this gallery, if favorited. */
+	like: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+});
 const _viewLivestreamSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.embed.external#viewLivestream')),
 	/** True if the livestream is currently active at the time this view is served, false if it has ended. */
@@ -275,6 +406,20 @@ const _viewLivestreamSchema = /*#__PURE__*/ v.object({
 	get labels() {
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
+	/**
+	 * When the livestream last reported that it was live. A livestream without endedAt is considered active
+	 * until two minutes after its last heartbeat; clients can apply the same window to tell whether a cached
+	 * view is still live.
+	 */
+	lastSeenAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
+	/**
+	 * Best-effort provider domain for cosmetic attribution, such as stream.place. Not verified provenance.
+	 *
+	 * @maxLength 128
+	 */
+	providerId: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 128)]),
+	),
 	startedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	title: /*#__PURE__*/ v.string(),
 	updatedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
@@ -288,11 +433,14 @@ type view$schematype = typeof _viewSchema;
 type viewArticle$schematype = typeof _viewArticleSchema;
 type viewArticlePublication$schematype = typeof _viewArticlePublicationSchema;
 type viewArticlePublicationTheme$schematype = typeof _viewArticlePublicationThemeSchema;
+type viewArticlePublicationViewerState$schematype = typeof _viewArticlePublicationViewerStateSchema;
+type viewArticleViewerState$schematype = typeof _viewArticleViewerStateSchema;
 type viewExternal$schematype = typeof _viewExternalSchema;
 type viewExternalSource$schematype = typeof _viewExternalSourceSchema;
 type viewExternalSourceTheme$schematype = typeof _viewExternalSourceThemeSchema;
 type viewGallery$schematype = typeof _viewGallerySchema;
 type viewGalleryImage$schematype = typeof _viewGalleryImageSchema;
+type viewGalleryViewerState$schematype = typeof _viewGalleryViewerStateSchema;
 type viewLivestream$schematype = typeof _viewLivestreamSchema;
 
 export interface colorRGBSchema extends colorRGB$schematype {}
@@ -302,11 +450,14 @@ export interface viewSchema extends view$schematype {}
 export interface viewArticleSchema extends viewArticle$schematype {}
 export interface viewArticlePublicationSchema extends viewArticlePublication$schematype {}
 export interface viewArticlePublicationThemeSchema extends viewArticlePublicationTheme$schematype {}
+export interface viewArticlePublicationViewerStateSchema extends viewArticlePublicationViewerState$schematype {}
+export interface viewArticleViewerStateSchema extends viewArticleViewerState$schematype {}
 export interface viewExternalSchema extends viewExternal$schematype {}
 export interface viewExternalSourceSchema extends viewExternalSource$schematype {}
 export interface viewExternalSourceThemeSchema extends viewExternalSourceTheme$schematype {}
 export interface viewGallerySchema extends viewGallery$schematype {}
 export interface viewGalleryImageSchema extends viewGalleryImage$schematype {}
+export interface viewGalleryViewerStateSchema extends viewGalleryViewerState$schematype {}
 export interface viewLivestreamSchema extends viewLivestream$schematype {}
 
 export const colorRGBSchema = _colorRGBSchema as colorRGBSchema;
@@ -317,11 +468,15 @@ export const viewArticleSchema = _viewArticleSchema as viewArticleSchema;
 export const viewArticlePublicationSchema = _viewArticlePublicationSchema as viewArticlePublicationSchema;
 export const viewArticlePublicationThemeSchema =
 	_viewArticlePublicationThemeSchema as viewArticlePublicationThemeSchema;
+export const viewArticlePublicationViewerStateSchema =
+	_viewArticlePublicationViewerStateSchema as viewArticlePublicationViewerStateSchema;
+export const viewArticleViewerStateSchema = _viewArticleViewerStateSchema as viewArticleViewerStateSchema;
 export const viewExternalSchema = _viewExternalSchema as viewExternalSchema;
 export const viewExternalSourceSchema = _viewExternalSourceSchema as viewExternalSourceSchema;
 export const viewExternalSourceThemeSchema = _viewExternalSourceThemeSchema as viewExternalSourceThemeSchema;
 export const viewGallerySchema = _viewGallerySchema as viewGallerySchema;
 export const viewGalleryImageSchema = _viewGalleryImageSchema as viewGalleryImageSchema;
+export const viewGalleryViewerStateSchema = _viewGalleryViewerStateSchema as viewGalleryViewerStateSchema;
 export const viewLivestreamSchema = _viewLivestreamSchema as viewLivestreamSchema;
 
 export interface ColorRGB extends v.InferInput<typeof colorRGBSchema> {}
@@ -331,9 +486,14 @@ export interface View extends v.InferInput<typeof viewSchema> {}
 export interface ViewArticle extends v.InferInput<typeof viewArticleSchema> {}
 export interface ViewArticlePublication extends v.InferInput<typeof viewArticlePublicationSchema> {}
 export interface ViewArticlePublicationTheme extends v.InferInput<typeof viewArticlePublicationThemeSchema> {}
+export interface ViewArticlePublicationViewerState extends v.InferInput<
+	typeof viewArticlePublicationViewerStateSchema
+> {}
+export interface ViewArticleViewerState extends v.InferInput<typeof viewArticleViewerStateSchema> {}
 export interface ViewExternal extends v.InferInput<typeof viewExternalSchema> {}
 export interface ViewExternalSource extends v.InferInput<typeof viewExternalSourceSchema> {}
 export interface ViewExternalSourceTheme extends v.InferInput<typeof viewExternalSourceThemeSchema> {}
 export interface ViewGallery extends v.InferInput<typeof viewGallerySchema> {}
 export interface ViewGalleryImage extends v.InferInput<typeof viewGalleryImageSchema> {}
+export interface ViewGalleryViewerState extends v.InferInput<typeof viewGalleryViewerStateSchema> {}
 export interface ViewLivestream extends v.InferInput<typeof viewLivestreamSchema> {}

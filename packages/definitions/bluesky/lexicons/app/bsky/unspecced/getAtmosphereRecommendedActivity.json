@@ -1,0 +1,64 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereRecommendedActivity",
+	"defs": {
+		"item": {
+			"type": "object",
+			"required": ["view"],
+			"properties": {
+				"view": {
+					"refs": ["app.bsky.embed.external#viewArticle", "app.bsky.embed.external#viewGallery"],
+					"type": "union"
+				},
+				"feedContext": {
+					"type": "string",
+					"maxLength": 2000
+				}
+			}
+		},
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["items", "recIdStr"],
+					"properties": {
+						"items": {
+							"type": "array",
+							"items": {
+								"ref": "#item",
+								"type": "ref"
+							},
+							"maxLength": 100
+						},
+						"recIdStr": {
+							"type": "string",
+							"description": "Snowflake for this recommendation, use when submitting recommendation events."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"langs": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "language"
+						},
+						"description": "Preferred languages for article recommendations. Overrides the Accept-Language header when nonempty."
+					},
+					"limit": {
+						"type": "integer",
+						"default": 25,
+						"maximum": 100,
+						"minimum": 1
+					}
+				}
+			},
+			"description": "Get recommended Standard.site articles and Grain galleries for Atmosphere Activity in recommendation order. Authentication is optional. Unavailable items are omitted, so the response may contain fewer than the requested limit."
+		}
+	},
+	"lexicon": 1
+}

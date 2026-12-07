@@ -59,6 +59,11 @@ const _viewRecordSchema = /*#__PURE__*/ v.object({
 		return AppBskyActorDefs.profileViewBasicSchema;
 	},
 	cid: /*#__PURE__*/ v.cidString(),
+	/**
+	 * Present if the record has been edited. Timestamp when the current version of the record was indexed.
+	 * indexedAt is unchanged by edits.
+	 */
+	editedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	get embeds() {
 		return /*#__PURE__*/ v.optional(
 			/*#__PURE__*/ v.array(

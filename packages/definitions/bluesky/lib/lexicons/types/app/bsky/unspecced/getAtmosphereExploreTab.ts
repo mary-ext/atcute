@@ -1,8 +1,11 @@
+import * as ComAtprotoRepoStrongRef from '@atcute/atproto/types/repo/strongRef';
 import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
+import * as AppBskyActorDefs from '../actor/defs.ts';
 import * as AppBskyEmbedExternal from '../embed/external.ts';
+import * as AppBskyFeedDefs from '../feed/defs.ts';
 
 const _announcementBannerSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
@@ -41,7 +44,11 @@ const _appCardSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.literal('app.bsky.unspecced.getAtmosphereExploreTab#appCard'),
 	),
-	/** @maxLength 4096 */
+	/**
+	 * The profile banner when available, otherwise the editorial background image.
+	 *
+	 * @maxLength 4096
+	 */
 	backgroundImage: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.genericUriString(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
 	),
@@ -57,15 +64,36 @@ const _appCardSchema = /*#__PURE__*/ v.object({
 	id: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
 	),
-	/** @maxLength 4096 */
+	/**
+	 * The profile avatar when available, otherwise the editorial logo.
+	 *
+	 * @maxLength 4096
+	 */
 	logo: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.genericUriString(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
 	),
-	/** @maxLength 4096 */
+	/**
+	 * Deprecated. Retained for compatibility.
+	 *
+	 * @deprecated
+	 * @maxLength 4096
+	 */
 	overlayColor: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
 	),
-	/** @maxLength 4096 */
+	/**
+	 * The app's optional Bluesky account profile. Omitted when no profile is configured or the profile is
+	 * unavailable.
+	 */
+	get profile() {
+		return /*#__PURE__*/ v.optional(AppBskyActorDefs.profileViewDetailedSchema);
+	},
+	/**
+	 * Deprecated. Retained for compatibility.
+	 *
+	 * @deprecated
+	 * @maxLength 4096
+	 */
 	textColor: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
 	),
@@ -82,9 +110,28 @@ const _articleItemSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.literal('app.bsky.unspecced.getAtmosphereExploreTab#articleItem'),
 	),
+	/**
+	 * The Bluesky post associated with the article, as declared by its author. The referenced post may not be
+	 * available.
+	 */
+	get bskyPostRef() {
+		return /*#__PURE__*/ v.optional(ComAtprotoRepoStrongRef.mainSchema);
+	},
+	/**
+	 * Deprecated. Retained for compatibility; always false.
+	 *
+	 * @deprecated
+	 */
 	featured: /*#__PURE__*/ v.boolean(),
 	get view() {
 		return AppBskyEmbedExternal.viewArticleSchema;
+	},
+	/**
+	 * The hydrated Bluesky post associated with the article, as declared by its author. Omitted when the post
+	 * is unavailable to the viewer.
+	 */
+	get viewBskyPost() {
+		return /*#__PURE__*/ v.optional(AppBskyFeedDefs.postViewSchema);
 	},
 });
 const _articleListSchema = /*#__PURE__*/ v.object({
@@ -104,6 +151,11 @@ const _galleryItemSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.literal('app.bsky.unspecced.getAtmosphereExploreTab#galleryItem'),
 	),
+	/**
+	 * Deprecated. Retained for compatibility; always false.
+	 *
+	 * @deprecated
+	 */
 	featured: /*#__PURE__*/ v.boolean(),
 	get view() {
 		return AppBskyEmbedExternal.viewGallerySchema;
@@ -126,9 +178,28 @@ const _livestreamItemSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.literal('app.bsky.unspecced.getAtmosphereExploreTab#livestreamItem'),
 	),
+	/**
+	 * The Bluesky post that announced the livestream, as declared by its author. The referenced post may not be
+	 * available.
+	 */
+	get bskyPostRef() {
+		return /*#__PURE__*/ v.optional(ComAtprotoRepoStrongRef.mainSchema);
+	},
+	/**
+	 * Deprecated. Retained for compatibility; always false.
+	 *
+	 * @deprecated
+	 */
 	featured: /*#__PURE__*/ v.boolean(),
 	get view() {
 		return AppBskyEmbedExternal.viewLivestreamSchema;
+	},
+	/**
+	 * The hydrated Bluesky post that announced the livestream, as declared by its author. Omitted when the post
+	 * is unavailable to the viewer.
+	 */
+	get viewBskyPost() {
+		return /*#__PURE__*/ v.optional(AppBskyFeedDefs.postViewSchema);
 	},
 });
 const _livestreamListSchema = /*#__PURE__*/ v.object({
@@ -146,15 +217,11 @@ const _livestreamListSchema = /*#__PURE__*/ v.object({
 });
 const _mainSchema = /*#__PURE__*/ v.query('app.bsky.unspecced.getAtmosphereExploreTab', {
 	params: /*#__PURE__*/ v.object({
-		/** The ISO 3166-1 alpha-2 country code used to select curated content. */
-		countryCode: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 		/**
-		 * Preferred languages for article recommendations when algorithmic recommendations are enabled. Ignored
-		 * otherwise.
+		 * Preferred languages for article and photo gallery recommendations when their algorithmic
+		 * recommendations are enabled. Ignored otherwise.
 		 */
 		langs: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(/*#__PURE__*/ v.languageCodeString())),
-		/** The ISO 3166-2 region code used to select curated content. */
-		regionCode: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 	}),
 	output: {
 		type: 'lex',
@@ -187,6 +254,11 @@ const _publicationItemSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
 		/*#__PURE__*/ v.literal('app.bsky.unspecced.getAtmosphereExploreTab#publicationItem'),
 	),
+	/**
+	 * Deprecated. Retained for compatibility; always false.
+	 *
+	 * @deprecated
+	 */
 	featured: /*#__PURE__*/ v.boolean(),
 	get view() {
 		return AppBskyEmbedExternal.viewArticlePublicationSchema;

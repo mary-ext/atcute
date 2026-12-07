@@ -1,0 +1,62 @@
+import type {} from '@atcute/lexicons';
+import type {} from '@atcute/lexicons/ambient';
+import * as v from '@atcute/lexicons/validations';
+
+const _itemSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.literal('app.bsky.unspecced.getAtmosphereActivityRecommendations#item'),
+	),
+	/** @maxLength 2000 */
+	feedContext: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 2000)]),
+	),
+	uri: /*#__PURE__*/ v.resourceUriString(),
+});
+const _mainSchema = /*#__PURE__*/ v.query('app.bsky.unspecced.getAtmosphereActivityRecommendations', {
+	params: /*#__PURE__*/ v.object({
+		/**
+		 * @default 25
+		 * @minimum 1
+		 * @maximum 100
+		 */
+		limit: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(1, 100)]),
+			25,
+		),
+		/** DID of the account making the request. Omitted for unauthenticated requests. */
+		viewer: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
+	}),
+	output: {
+		type: 'lex',
+		schema: /*#__PURE__*/ v.object({
+			/** @maxLength 100 */
+			get items() {
+				return /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(itemSchema), [
+					/*#__PURE__*/ v.arrayLength(0, 100),
+				]);
+			},
+			/** Snowflake for this recommendation, use when submitting recommendation events. */
+			recIdStr: /*#__PURE__*/ v.string(),
+		}),
+	},
+});
+
+type item$schematype = typeof _itemSchema;
+type main$schematype = typeof _mainSchema;
+
+export interface itemSchema extends item$schematype {}
+export interface mainSchema extends main$schematype {}
+
+export const itemSchema = _itemSchema as itemSchema;
+export const mainSchema = _mainSchema as mainSchema;
+
+export interface Item extends v.InferInput<typeof itemSchema> {}
+
+export interface $params extends v.InferInput<mainSchema['params']> {}
+export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
+
+declare module '@atcute/lexicons/ambient' {
+	interface XRPCQueries {
+		'app.bsky.unspecced.getAtmosphereActivityRecommendations': mainSchema;
+	}
+}

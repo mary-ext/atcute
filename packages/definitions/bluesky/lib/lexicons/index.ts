@@ -53,6 +53,7 @@ export * as AppBskyFeedGetFeedSkeleton from './types/app/bsky/feed/getFeedSkelet
 export * as AppBskyFeedGetLikes from './types/app/bsky/feed/getLikes.ts';
 export * as AppBskyFeedGetListFeed from './types/app/bsky/feed/getListFeed.ts';
 export * as AppBskyFeedGetPostThread from './types/app/bsky/feed/getPostThread.ts';
+export * as AppBskyFeedGetPostVersions from './types/app/bsky/feed/getPostVersions.ts';
 export * as AppBskyFeedGetPosts from './types/app/bsky/feed/getPosts.ts';
 export * as AppBskyFeedGetQuotes from './types/app/bsky/feed/getQuotes.ts';
 export * as AppBskyFeedGetRepostedBy from './types/app/bsky/feed/getRepostedBy.ts';
@@ -118,8 +119,16 @@ export * as AppBskyNotificationUpdateSeen from './types/app/bsky/notification/up
 export * as AppBskyRichtextFacet from './types/app/bsky/richtext/facet.ts';
 export * as AppBskyUnspeccedDefs from './types/app/bsky/unspecced/defs.ts';
 export * as AppBskyUnspeccedGetAgeAssuranceState from './types/app/bsky/unspecced/getAgeAssuranceState.ts';
+export * as AppBskyUnspeccedGetAtmosphereActivityRecommendations from './types/app/bsky/unspecced/getAtmosphereActivityRecommendations.ts';
+export * as AppBskyUnspeccedGetAtmosphereApps from './types/app/bsky/unspecced/getAtmosphereApps.ts';
 export * as AppBskyUnspeccedGetAtmosphereExploreArticleRecommendations from './types/app/bsky/unspecced/getAtmosphereExploreArticleRecommendations.ts';
+export * as AppBskyUnspeccedGetAtmosphereExploreGalleryRecommendations from './types/app/bsky/unspecced/getAtmosphereExploreGalleryRecommendations.ts';
 export * as AppBskyUnspeccedGetAtmosphereExploreTab from './types/app/bsky/unspecced/getAtmosphereExploreTab.ts';
+export * as AppBskyUnspeccedGetAtmosphereRecommendedActivity from './types/app/bsky/unspecced/getAtmosphereRecommendedActivity.ts';
+export * as AppBskyUnspeccedGetAtmosphereRecordView from './types/app/bsky/unspecced/getAtmosphereRecordView.ts';
+export * as AppBskyUnspeccedGetAtmosphereRecordViews from './types/app/bsky/unspecced/getAtmosphereRecordViews.ts';
+export * as AppBskyUnspeccedGetAtmosphereTimeline from './types/app/bsky/unspecced/getAtmosphereTimeline.ts';
+export * as AppBskyUnspeccedGetAtmosphereTimelineV2 from './types/app/bsky/unspecced/getAtmosphereTimelineV2.ts';
 export * as AppBskyUnspeccedGetConfig from './types/app/bsky/unspecced/getConfig.ts';
 export * as AppBskyUnspeccedGetOnboardingSuggestedStarterPacks from './types/app/bsky/unspecced/getOnboardingSuggestedStarterPacks.ts';
 export * as AppBskyUnspeccedGetOnboardingSuggestedStarterPacksSkeleton from './types/app/bsky/unspecced/getOnboardingSuggestedStarterPacksSkeleton.ts';

@@ -1,0 +1,59 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereRecordView",
+	"defs": {
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"properties": {
+						"view": {
+							"refs": [
+								"app.bsky.embed.external#viewArticle",
+								"app.bsky.embed.external#viewArticlePublication",
+								"app.bsky.embed.external#viewGallery",
+								"app.bsky.embed.external#viewLivestream"
+							],
+							"type": "union",
+							"description": "Hydrated view of the record. Present only when the records supply enough information to populate the required fields."
+						},
+						"associatedRefs": {
+							"type": "array",
+							"items": {
+								"ref": "com.atproto.repo.strongRef",
+								"type": "ref"
+							},
+							"description": "StrongRefs (URI+CID) of the record itself, followed by the dependency records selected for its collection (a document's publication; a gallery's items and photos). Index-aligned with `associatedRecords`."
+						},
+						"associatedRecords": {
+							"type": "array",
+							"items": {
+								"type": "unknown",
+								"description": "The raw record data, index-aligned with `associatedRefs`."
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["uri"],
+				"properties": {
+					"cid": {
+						"type": "string",
+						"format": "cid",
+						"description": "Optional CID pinning the exact record version at `uri`."
+					},
+					"uri": {
+						"type": "string",
+						"format": "at-uri",
+						"description": "Complete DID-based AT-URI of the record, including collection and record key."
+					}
+				}
+			},
+			"description": "Get a hydrated view of one Atmosphere record. Requires authentication. Without `cid` the latest version of the record is returned; with `cid` exactly that version is returned, never another. Dependencies of the record are always latest. Returns an empty object when the record is missing or not visible. When the record is visible but cannot produce a view, only the associations are returned."
+		}
+	},
+	"lexicon": 1
+}

@@ -49,19 +49,11 @@
 							"type": "string",
 							"format": "language"
 						},
-						"description": "Preferred languages for article recommendations when algorithmic recommendations are enabled. Ignored otherwise."
-					},
-					"regionCode": {
-						"type": "string",
-						"description": "The ISO 3166-2 region code used to select curated content."
-					},
-					"countryCode": {
-						"type": "string",
-						"description": "The ISO 3166-1 alpha-2 country code used to select curated content."
+						"description": "Preferred languages for article and photo gallery recommendations when their algorithmic recommendations are enabled. Ignored otherwise."
 					}
 				}
 			},
-			"description": "Get Atmosphere Explore content. Articles are recommended when algorithmic recommendations are enabled for the request, and curated otherwise; other sections are curated. Authentication is optional; authenticated requests include viewer-specific profile state."
+			"description": "Get Atmosphere Explore content. Articles and photo galleries are recommended when their algorithmic recommendations are enabled for the request, and curated otherwise; other sections are curated. Curated content is selected using the x-atproto-bsky-geo-country, x-atproto-bsky-geo-region, and x-atproto-bsky-topics request headers. Authentication is optional; authenticated requests include viewer-specific profile state."
 		},
 		"appCard": {
 			"type": "object",
@@ -78,11 +70,17 @@
 				"logo": {
 					"type": "string",
 					"format": "uri",
-					"maxLength": 4096
+					"maxLength": 4096,
+					"description": "The profile avatar when available, otherwise the editorial logo."
 				},
 				"title": {
 					"type": "string",
 					"maxLength": 4096
+				},
+				"profile": {
+					"ref": "app.bsky.actor.defs#profileViewDetailed",
+					"type": "ref",
+					"description": "The app's optional Bluesky account profile. Omitted when no profile is configured or the profile is unavailable."
 				},
 				"category": {
 					"type": "string",
@@ -90,7 +88,8 @@
 				},
 				"textColor": {
 					"type": "string",
-					"maxLength": 4096
+					"maxLength": 4096,
+					"description": "Deprecated. Retained for compatibility."
 				},
 				"description": {
 					"type": "string",
@@ -98,12 +97,14 @@
 				},
 				"overlayColor": {
 					"type": "string",
-					"maxLength": 4096
+					"maxLength": 4096,
+					"description": "Deprecated. Retained for compatibility."
 				},
 				"backgroundImage": {
 					"type": "string",
 					"format": "uri",
-					"maxLength": 4096
+					"maxLength": 4096,
+					"description": "The profile banner when available, otherwise the editorial background image."
 				}
 			}
 		},
@@ -116,7 +117,18 @@
 					"type": "ref"
 				},
 				"featured": {
-					"type": "boolean"
+					"type": "boolean",
+					"description": "Deprecated. Retained for compatibility; always false."
+				},
+				"bskyPostRef": {
+					"ref": "com.atproto.repo.strongRef",
+					"type": "ref",
+					"description": "The Bluesky post associated with the article, as declared by its author. The referenced post may not be available."
+				},
+				"viewBskyPost": {
+					"ref": "app.bsky.feed.defs#postView",
+					"type": "ref",
+					"description": "The hydrated Bluesky post associated with the article, as declared by its author. Omitted when the post is unavailable to the viewer."
 				}
 			}
 		},
@@ -146,7 +158,8 @@
 					"type": "ref"
 				},
 				"featured": {
-					"type": "boolean"
+					"type": "boolean",
+					"description": "Deprecated. Retained for compatibility; always false."
 				}
 			}
 		},
@@ -176,7 +189,18 @@
 					"type": "ref"
 				},
 				"featured": {
-					"type": "boolean"
+					"type": "boolean",
+					"description": "Deprecated. Retained for compatibility; always false."
+				},
+				"bskyPostRef": {
+					"ref": "com.atproto.repo.strongRef",
+					"type": "ref",
+					"description": "The Bluesky post that announced the livestream, as declared by its author. The referenced post may not be available."
+				},
+				"viewBskyPost": {
+					"ref": "app.bsky.feed.defs#postView",
+					"type": "ref",
+					"description": "The hydrated Bluesky post that announced the livestream, as declared by its author. Omitted when the post is unavailable to the viewer."
 				}
 			}
 		},
@@ -206,7 +230,8 @@
 					"type": "ref"
 				},
 				"featured": {
-					"type": "boolean"
+					"type": "boolean",
+					"description": "Deprecated. Retained for compatibility; always false."
 				}
 			}
 		},

@@ -1,0 +1,57 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereExploreGalleryRecommendations",
+	"defs": {
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["galleries", "recIdStr"],
+					"properties": {
+						"recIdStr": {
+							"type": "string",
+							"description": "Snowflake for this recommendation, use when submitting recommendation events."
+						},
+						"galleries": {
+							"type": "array",
+							"items": {
+								"ref": "#gallery",
+								"type": "ref"
+							},
+							"maxLength": 100
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"default": 25,
+						"maximum": 100,
+						"minimum": 1
+					},
+					"viewer": {
+						"type": "string",
+						"format": "did",
+						"description": "DID of the account making the request (not included for public/unauthenticated queries)."
+					}
+				}
+			},
+			"description": "Get a skeleton of recommended Atmosphere Explore Grain galleries. Intended to be called and hydrated by app.bsky.unspecced.getAtmosphereExploreTab."
+		},
+		"gallery": {
+			"type": "object",
+			"required": ["uri"],
+			"properties": {
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

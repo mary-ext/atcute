@@ -1,0 +1,93 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereRecordViews",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["records"],
+					"properties": {
+						"records": {
+							"type": "array",
+							"items": {
+								"ref": "#recordRef",
+								"type": "ref"
+							},
+							"maxLength": 25,
+							"minLength": 1,
+							"description": "Records to fetch. Results preserve this order, including duplicates."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["views"],
+					"properties": {
+						"views": {
+							"type": "array",
+							"items": {
+								"ref": "#recordView",
+								"type": "ref"
+							},
+							"maxLength": 25,
+							"description": "Index-aligned with the input records. Missing or invisible roots produce empty objects. Visible roots without a supported view still return raw associations. Each result includes only its own dependencies."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Get hydrated views and raw associations for multiple Atmosphere records. Requires authentication. Roots may be latest or pinned to exact CIDs; dependencies are always latest."
+		},
+		"recordRef": {
+			"type": "object",
+			"required": ["uri"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid",
+					"description": "Optional CID pinning the exact record version. Omit to fetch the latest version. Unavailable pins never fall back to latest."
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri",
+					"description": "Complete DID-based AT-URI of the record, including collection and record key."
+				}
+			}
+		},
+		"recordView": {
+			"type": "object",
+			"properties": {
+				"view": {
+					"refs": [
+						"app.bsky.embed.external#viewArticle",
+						"app.bsky.embed.external#viewArticlePublication",
+						"app.bsky.embed.external#viewGallery",
+						"app.bsky.embed.external#viewLivestream"
+					],
+					"type": "union",
+					"description": "Hydrated view, present only when the records supply enough information to populate the required fields."
+				},
+				"associatedRefs": {
+					"type": "array",
+					"items": {
+						"ref": "com.atproto.repo.strongRef",
+						"type": "ref"
+					},
+					"description": "The selected root followed by its visible latest dependencies: a document's publication or a gallery's items and photos. Index-aligned with associatedRecords."
+				},
+				"associatedRecords": {
+					"type": "array",
+					"items": {
+						"type": "unknown"
+					},
+					"description": "Raw record data, index-aligned with associatedRefs."
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

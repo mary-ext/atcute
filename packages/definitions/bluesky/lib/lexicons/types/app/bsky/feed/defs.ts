@@ -200,6 +200,11 @@ const _postViewSchema = /*#__PURE__*/ v.object({
 	cid: /*#__PURE__*/ v.cidString(),
 	/** Debug information for internal development */
 	debug: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
+	/**
+	 * Present if the post has been edited. Timestamp when the version of the post in this view was indexed.
+	 * indexedAt is unchanged by edits.
+	 */
+	editedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	get embed() {
 		return /*#__PURE__*/ v.optional(
 			/*#__PURE__*/ v.variant([

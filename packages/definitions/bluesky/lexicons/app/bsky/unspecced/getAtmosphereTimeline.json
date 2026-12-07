@@ -1,0 +1,262 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereTimeline",
+	"defs": {
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["feed"],
+					"properties": {
+						"feed": {
+							"type": "array",
+							"items": {
+								"refs": ["#activityActorGroup", "#activityItem", "#activitySubjectGroup"],
+								"type": "union"
+							}
+						},
+						"cursor": {
+							"type": "string"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"cursor": {
+						"type": "string"
+					}
+				}
+			},
+			"description": "Get the authenticated viewer's Atmosphere activity timeline. Groups contain visible activities from the returned page."
+		},
+		"viewerState": {
+			"type": "object",
+			"required": ["subscribed"],
+			"properties": {
+				"subscribed": {
+					"type": "boolean"
+				}
+			}
+		},
+		"activityItem": {
+			"type": "object",
+			"required": ["collection", "record", "viewerState"],
+			"properties": {
+				"view": {
+					"refs": [
+						"app.bsky.embed.external#viewArticle",
+						"app.bsky.embed.external#viewArticlePublication",
+						"app.bsky.embed.external#viewGallery",
+						"app.bsky.embed.external#viewLivestream",
+						"app.bsky.feed.defs#postView"
+					],
+					"type": "union"
+				},
+				"record": {
+					"ref": "#activityRecord",
+					"type": "ref"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				},
+				"bskyPostRef": {
+					"ref": "com.atproto.repo.strongRef",
+					"type": "ref",
+					"description": "The Bluesky post associated with the rendered article or livestream, as declared by its author. The referenced post may not be available."
+				},
+				"viewerState": {
+					"ref": "#viewerState",
+					"type": "ref"
+				},
+				"viewBskyPost": {
+					"ref": "app.bsky.feed.defs#postView",
+					"type": "ref",
+					"description": "The hydrated Bluesky post associated with the rendered article or livestream, as declared by its author. Omitted when the post is unavailable to the viewer."
+				},
+				"relatedActivity": {
+					"type": "array",
+					"items": {
+						"ref": "#activityRelatedGroup",
+						"type": "ref"
+					},
+					"description": "Collection-specific activity references targeting this item's record. Article creations with related activity remain standalone; only the parent item's view is hydrated."
+				}
+			}
+		},
+		"activityRecord": {
+			"type": "object",
+			"required": ["cid", "indexedAt", "uri"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"indexedAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		},
+		"activitySubject": {
+			"type": "object",
+			"required": ["uri", "view", "viewerState"],
+			"properties": {
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"view": {
+					"refs": [
+						"app.bsky.embed.external#viewArticle",
+						"app.bsky.embed.external#viewArticlePublication",
+						"app.bsky.embed.external#viewGallery"
+					],
+					"type": "union"
+				},
+				"bskyPostRef": {
+					"ref": "com.atproto.repo.strongRef",
+					"type": "ref",
+					"description": "The author's declared Bluesky post for the target. The post may be unavailable."
+				},
+				"viewerState": {
+					"ref": "#viewerState",
+					"type": "ref"
+				},
+				"viewBskyPost": {
+					"ref": "app.bsky.feed.defs#postView",
+					"type": "ref",
+					"description": "The hydrated Bluesky post declared by the target's author. Omitted when the post is unavailable to the viewer."
+				}
+			},
+			"description": "The shared target of grouped activities, not an activity itself."
+		},
+		"activityGroupItem": {
+			"type": "object",
+			"required": ["collection", "record"],
+			"properties": {
+				"record": {
+					"ref": "#activityRecord",
+					"type": "ref"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "An unhydrated group item. Its actor DID is the authority of its record URI."
+		},
+		"activityActorGroup": {
+			"type": "object",
+			"required": ["actor", "collection", "id", "indexedAt", "item", "uris"],
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"item": {
+					"ref": "#activityItem",
+					"type": "ref"
+				},
+				"uris": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "at-uri"
+					},
+					"minLength": 2,
+					"description": "All visible group item URIs, including the hydrated item, in newest-first timeline order."
+				},
+				"actor": {
+					"type": "string",
+					"format": "did"
+				},
+				"indexedAt": {
+					"type": "string",
+					"format": "datetime"
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "Activities by one actor in one collection, positioned at the newest group item. Only the newest item is hydrated. Article creations with related activity remain standalone."
+		},
+		"activityRelatedGroup": {
+			"type": "object",
+			"required": ["activities", "actors", "collection"],
+			"properties": {
+				"actors": {
+					"type": "array",
+					"items": {
+						"ref": "app.bsky.actor.defs#profileViewBasic",
+						"type": "ref"
+					},
+					"minLength": 1,
+					"description": "Unique actors in first-appearance order among the bucket's activities."
+				},
+				"activities": {
+					"type": "array",
+					"items": {
+						"ref": "#activityGroupItem",
+						"type": "ref"
+					},
+					"minLength": 1,
+					"description": "Visible activity references in newest-first timeline order. Every activity has the bucket's collection."
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "Visible activities in one collection targeting the parent item's record, without a time window. Contains references and profiles only, not a shared subject or hydrated action views. Buckets follow newest-first first appearance."
+		},
+		"activitySubjectGroup": {
+			"type": "object",
+			"required": ["activities", "actors", "collection", "id", "indexedAt", "subject"],
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"actors": {
+					"type": "array",
+					"items": {
+						"ref": "app.bsky.actor.defs#profileViewBasic",
+						"type": "ref"
+					},
+					"minLength": 2,
+					"description": "Unique actors in first-appearance order among group items. At least two distinct actors are required."
+				},
+				"subject": {
+					"ref": "#activitySubject",
+					"type": "ref"
+				},
+				"indexedAt": {
+					"type": "string",
+					"format": "datetime"
+				},
+				"activities": {
+					"type": "array",
+					"items": {
+						"ref": "#activityGroupItem",
+						"type": "ref"
+					},
+					"minLength": 2,
+					"description": "Visible group items in newest-first timeline order. Every activity has the group's collection."
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "Activities in one collection sharing a target, by at least two distinct actors, positioned at the newest group item. Article recommendations and shares group separately across the returned page without a time window. Article creations are not subject-group items. Publication subscriptions and gallery favorites retain age-based grouping windows."
+		}
+	},
+	"lexicon": 1
+}
