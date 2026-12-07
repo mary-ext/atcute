@@ -106,9 +106,10 @@ export const formatDiagnosticsHuman = (diagnostics: readonly Diagnostic[]): stri
 	for (const d of diagnostics) {
 		const label = d.severity === 'error' ? pc.bold(pc.red(`error`)) : pc.bold(pc.yellow(`warning`));
 		const loc = d.location ? formatLocation(d.location) : '';
-		const header = loc
-			? `${label} ${pc.dim(`[${d.code}]`)} ${pc.cyan(loc)}`
-			: `${label} ${pc.dim(`[${d.code}]`)}`;
+		let header = `${label} ${pc.dim(`[${d.code}]`)}`;
+		if (loc) {
+			header += ` ${pc.cyan(loc)}`;
+		}
 
 		lines.push(`${header}: ${d.message}`);
 		if (d.hint !== undefined) {

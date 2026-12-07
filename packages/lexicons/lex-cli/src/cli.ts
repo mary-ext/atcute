@@ -1,6 +1,6 @@
 import { merge, object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';
-import { optional, withDefault } from '@optique/core/modifiers';
+import { multiple, optional, withDefault } from '@optique/core/modifiers';
 import { argument, command, constant, flag, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 import { run } from '@optique/run';
@@ -46,13 +46,30 @@ const pullCommandSchema = command(
 	merge(
 		object({
 			type: constant('pull'),
+			update: withDefault(
+				flag('--update', {
+					description: message`re-resolve matching sources/NSIDs from upstream and update files and lex.lock.json.`,
+				}),
+				false,
+			),
+			frozen: withDefault(
+				flag('--frozen', {
+					description: message`verify offline that config and on-disk files match lex.lock.json without writing; exits 2 on drift.`,
+				}),
+				false,
+			),
+			patterns: multiple(
+				argument(string({ metavar: 'PATTERN' }), {
+					description: message`optional NSID or .* wildcard patterns limiting --update.`,
+				}),
+			),
 		}),
 		configOptions,
 		outputOptions,
 	),
 	{
-		brief: message`pull vendored lexicon dependencies from configured sources`,
-		description: message`fetches vendored third-party lexicon documents from configured git or atproto sources.`,
+		brief: message`sync dependencies with lockfile, update from upstream, or verify offline`,
+		description: message`honors lex.lock.json by default, re-resolves upstream with --update [pattern...], or verifies offline with --frozen.`,
 	},
 );
 
@@ -146,10 +163,63 @@ switch (parsed.type) {
 
 	case 'pull': {
 		const { runPull } = await import('./commands/pull.ts');
-		const outcome = await runPull({ configPath: parsed.config });
+		const outcome = await runPull({
+			configPath: parsed.config,
+			update: parsed.update,
+			frozen: parsed.frozen,
+			patterns: [...parsed.patterns],
+		});
 		emitOutcome(outcome, parsed.json, () => {
-			if (outcome.ok && outcome.result !== undefined) {
-				console.log(pc.green(`pulled ${outcome.result.filesWritten} lexicon(s) to ${outcome.result.outdir}`));
+			const res = outcome.result;
+			if (res === undefined) {
+				return;
+			}
+
+			if (res.mode === 'frozen') {
+				if (outcome.ok) {
+					console.log(pc.green(`ok: verified ${res.unchanged.length} locked dependency lexicon(s)`));
+				}
+				return;
+			}
+
+			for (const nsid of res.added) {
+				console.log(`${pc.green('+')} ${nsid}`);
+			}
+			for (const nsid of res.updated) {
+				console.log(`${pc.cyan('~')} ${nsid}`);
+			}
+			for (const nsid of res.removed) {
+				console.log(`${pc.red('-')} ${nsid}`);
+			}
+			for (const nsid of res.preserved) {
+				console.log(`${pc.yellow('!')} ${nsid} ${pc.dim(`(preserved after upstream error)`)}`);
+			}
+
+			if (outcome.ok && res.added.length === 0 && res.updated.length === 0 && res.removed.length === 0) {
+				if (res.mode === 'sync') {
+					console.log(
+						pc.green(
+							`dependencies are up to date (${res.unchanged.length} locked); run "lex-cli pull --update" to check upstream`,
+						),
+					);
+				} else {
+					console.log(pc.green(`all ${res.unchanged.length} dependency lexicon(s) are already up to date`));
+				}
+			} else if (outcome.ok) {
+				const parts: string[] = [];
+				if (res.added.length > 0) {
+					parts.push(`${res.added.length} added`);
+				}
+				if (res.updated.length > 0) {
+					parts.push(`${res.updated.length} updated`);
+				}
+				if (res.removed.length > 0) {
+					parts.push(`${res.removed.length} removed`);
+				}
+				if (res.unchanged.length > 0) {
+					parts.push(`${res.unchanged.length} unchanged`);
+				}
+				console.log(pc.green(`pulled dependencies (${parts.join(', ')})`));
 			}
 		});
 		break;

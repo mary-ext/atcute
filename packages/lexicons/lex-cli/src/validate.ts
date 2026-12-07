@@ -38,9 +38,15 @@ export const validateCrossReferences = (
 	const skipSet = options.skipDefTypes ? new Set(options.skipDefTypes) : undefined;
 	let checkedRefsCount = 0;
 
-	const sortedDocs = [...documents.values()].toSorted((a, b) =>
-		a.nsid < b.nsid ? -1 : a.nsid > b.nsid ? 1 : 0,
-	);
+	const sortedDocs = [...documents.values()].toSorted((a, b) => {
+		if (a.nsid < b.nsid) {
+			return -1;
+		}
+		if (a.nsid > b.nsid) {
+			return 1;
+		}
+		return 0;
+	});
 
 	for (const loaded of sortedDocs) {
 		let externalRefs: string[];

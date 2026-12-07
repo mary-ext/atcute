@@ -635,6 +635,12 @@ importers:
 
   packages/lexicons/lex-cli:
     dependencies:
+      '@atcute/cbor':
+        specifier: workspace:^
+        version: link:../../utilities/cbor
+      '@atcute/cid':
+        specifier: workspace:^
+        version: link:../../utilities/cid
       '@atcute/identity':
         specifier: workspace:^
         version: link:../../identity/identity

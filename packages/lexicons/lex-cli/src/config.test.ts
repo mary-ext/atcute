@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { findConfigFile, loadConfig, validateConfig } from './config.ts';
+import { defineLexiconConfig } from './index.ts';
 
 const tempDirs: string[] = [];
 
@@ -123,6 +124,127 @@ describe('validateConfig', () => {
 
 		expect(result.diagnostics).toEqual([]);
 		expect(result.config).toBeDefined();
+	});
+	it('validates dependencies sources/followRefs intersect union across all combinations', () => {
+		const validFollowRefsOnly = validateConfig(
+			{
+				lexicons: ['lexicons-src/**/*.ts'],
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					clean: true,
+					followRefs: true,
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(validFollowRefsOnly.diagnostics).toEqual([]);
+		expect(validFollowRefsOnly.config?.dependencies).toEqual({
+			outdir: 'lexicons-vendor/',
+			clean: true,
+			followRefs: true,
+		});
+
+		const validFollowRefsEmptySources = validateConfig(
+			{
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					followRefs: true,
+					sources: [],
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(validFollowRefsEmptySources.diagnostics).toEqual([]);
+		expect(validFollowRefsEmptySources.config?.dependencies).toEqual({
+			outdir: 'lexicons-vendor/',
+			followRefs: true,
+			sources: [],
+		});
+
+		const validSourcesOnly = validateConfig(
+			{
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] }],
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(validSourcesOnly.diagnostics).toEqual([]);
+		expect(validSourcesOnly.config?.dependencies).toEqual({
+			outdir: 'lexicons-vendor/',
+			sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] }],
+		});
+
+		const invalidNeither = validateConfig(
+			{
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(invalidNeither.config).toBeUndefined();
+		expect(invalidNeither.diagnostics.some((d) => d.code === 'config_invalid')).toBe(true);
+
+		const invalidFalseAndEmpty = validateConfig(
+			{
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					followRefs: false,
+					sources: [],
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(invalidFalseAndEmpty.config).toBeUndefined();
+		expect(invalidFalseAndEmpty.diagnostics.some((d) => d.code === 'config_invalid')).toBe(true);
+
+		const invalidOutdir = validateConfig(
+			{
+				dependencies: {
+					outdir: '',
+					followRefs: true,
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(invalidOutdir.config).toBeUndefined();
+		expect(
+			invalidOutdir.diagnostics.some(
+				(d) => d.code === 'config_invalid' && d.location?.path === 'dependencies.outdir',
+			),
+		).toBe(true);
+
+		const invalidSourceEntry = validateConfig(
+			{
+				dependencies: {
+					outdir: 'lexicons-vendor/',
+					followRefs: true,
+					sources: [{ type: 'atproto', mode: 'nsids', nsids: ['not-an-nsid'] }],
+				},
+			},
+			{ root: '/tmp/project' },
+		);
+		expect(invalidSourceEntry.config).toBeUndefined();
+		expect(
+			invalidSourceEntry.diagnostics.some(
+				(d) => d.code === 'config_invalid' && d.location?.path === 'dependencies.sources.0',
+			),
+		).toBe(true);
+
+		// compile-time type checks on defineLexiconConfig
+		defineLexiconConfig({ dependencies: { outdir: 'lexicons-vendor/', followRefs: true } });
+		defineLexiconConfig({
+			dependencies: {
+				outdir: 'lexicons-vendor/',
+				sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] }],
+			},
+		});
+		// @ts-expect-error dependencies must provide sources or followRefs: true
+		defineLexiconConfig({ dependencies: { outdir: 'lexicons-vendor/' } });
+		// @ts-expect-error followRefs: false without sources is invalid
+		defineLexiconConfig({ dependencies: { outdir: 'lexicons-vendor/', followRefs: false } });
 	});
 });
 

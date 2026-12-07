@@ -15,6 +15,22 @@ import type {
 } from '@atcute/lexicon-doc';
 
 /**
+ * removes the optional `$type` record discriminator from a lexicon document before writing to disk
+ *
+ * @param doc parsed lexicon document
+ * @returns a shallow copy without `$type`, or the original doc if absent
+ */
+export const stripLexiconType = (doc: LexiconDoc): LexiconDoc => {
+	if (!('$type' in doc)) {
+		return doc;
+	}
+	const copy: Record<string, unknown> = { ...doc };
+	delete copy.$type;
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `doc` is already a validated LexiconDoc; deleting optional `$type` preserves its shape
+	return copy as unknown as LexiconDoc;
+};
+
+/**
  * reorders object keys into dag-cbor canonical order (shorter keys first, then lexicographic). valibot
  * rebuilds parsed objects in schema declaration order, so this restores a stable on-disk shape regardless of
  * how fields were declared in the source schema

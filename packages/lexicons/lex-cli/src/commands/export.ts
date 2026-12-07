@@ -82,10 +82,9 @@ export const runExport = async (options: ExportOptions = {}): Promise<CommandOut
 		};
 	}
 
-	const [{ createFormatter }, { canonicalizeArrays, canonicalizeKeys }] = await Promise.all([
-		import('../formatter.ts'),
-		import('../utils/canonicalize.ts'),
-	]);
+	const [{ createFormatter }, { canonicalizeArrays, canonicalizeKeys, stripLexiconType }] = await Promise.all(
+		[import('../formatter.ts'), import('../utils/canonicalize.ts')],
+	);
 
 	const formatter = await createFormatter(project.config.formatter, project.config.root, {
 		onWarning: (message, filepath) => {
@@ -109,7 +108,7 @@ export const runExport = async (options: ExportOptions = {}): Promise<CommandOut
 			project.owned.map(async ({ nsid, doc }) => {
 				const nsidPath = nsid.replaceAll('.', '/');
 				const target = path.join(outdir, `${nsidPath}.json`);
-				const canonical = canonicalizeKeys(canonicalizeArrays(doc));
+				const canonical = canonicalizeKeys(canonicalizeArrays(stripLexiconType(doc)));
 				const code = await formatter.format(JSON.stringify(canonical, null, 2) + '\n', target);
 
 				await fs.mkdir(path.dirname(target), { recursive: true });

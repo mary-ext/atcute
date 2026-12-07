@@ -11,13 +11,47 @@ import { parseLexiconJson } from '../lexicon-loader.ts';
 
 import type { PullSourceResult, PulledLexicon, SourceLocation } from './types.ts';
 
+/** options controlling git source pulling */
+export interface PullGitSourceOptions {
+	/** optional commit SHA to check out instead of advancing to the remote HEAD */
+	rev?: string;
+}
+
+const checkoutPinnedRev = async (
+	source: GitSourceConfig,
+	rev: string,
+	cloneDir: string,
+): Promise<boolean> => {
+	await fs.mkdir(cloneDir, { recursive: true });
+	try {
+		await runGit(['-C', cloneDir, 'init'], { timeoutMs: 10_000 });
+		await runGit(['-C', cloneDir, 'remote', 'add', 'origin', source.remote], { timeoutMs: 10_000 });
+		await runGit(['-C', cloneDir, 'sparse-checkout', 'init', '--no-cone'], { timeoutMs: 10_000 });
+		await runGit(['-C', cloneDir, 'sparse-checkout', 'set', '--no-cone', ...source.pattern], {
+			timeoutMs: 30_000,
+		});
+		await runGit(['-C', cloneDir, 'fetch', '--filter=blob:none', '--depth', '1', 'origin', rev], {
+			timeoutMs: 60_000,
+		});
+		await runGit(['-C', cloneDir, 'checkout', '--detach', 'FETCH_HEAD'], { timeoutMs: 30_000 });
+		return true;
+	} catch {
+		await fs.rm(cloneDir, { recursive: true, force: true });
+		return false;
+	}
+};
+
 /**
  * pulls lexicon documents from a git repository source
  *
  * @param source git source configuration
+ * @param options optional pinned revision override
  * @returns pulled lexicons, resolved commit hash, and diagnostics
  */
-export const pullGitSource = async (source: GitSourceConfig): Promise<PullSourceResult> => {
+export const pullGitSource = async (
+	source: GitSourceConfig,
+	options: PullGitSourceOptions = {},
+): Promise<PullSourceResult> => {
 	const pulled = new Map<Nsid, PulledLexicon>();
 	const diagnostics: Diagnostic[] = [];
 
@@ -25,42 +59,49 @@ export const pullGitSource = async (source: GitSourceConfig): Promise<PullSource
 	const cloneDir = path.join(tempParent, 'repo');
 
 	try {
-		try {
-			await runGit(
-				[
-					'clone',
-					'--filter=blob:none',
-					'--depth',
-					'1',
-					'--sparse',
-					...(source.ref ? ['--branch', source.ref, '--single-branch'] : []),
-					source.remote,
-					cloneDir,
-				],
-				{ timeoutMs: 60_000 },
-			);
-		} catch (err) {
-			const detail = err instanceof GitError ? err.stderr.trim() || err.message : formatErrorMessage(err);
-			diagnostics.push({
-				severity: 'error',
-				code: 'pull_git_error',
-				message: `git clone failed for ${source.remote}: ${detail}`,
-			});
-			return { pulled, diagnostics };
+		let checkedOut = false;
+		if (options.rev !== undefined) {
+			checkedOut = await checkoutPinnedRev(source, options.rev, cloneDir);
 		}
 
-		try {
-			await runGit(['-C', cloneDir, 'sparse-checkout', 'set', '--no-cone', ...source.pattern], {
-				timeoutMs: 30_000,
-			});
-		} catch (err) {
-			const detail = err instanceof GitError ? err.stderr.trim() || err.message : formatErrorMessage(err);
-			diagnostics.push({
-				severity: 'error',
-				code: 'pull_git_error',
-				message: `git sparse-checkout failed for ${source.remote}: ${detail}`,
-			});
-			return { pulled, diagnostics };
+		if (!checkedOut) {
+			try {
+				await runGit(
+					[
+						'clone',
+						'--filter=blob:none',
+						'--depth',
+						'1',
+						'--sparse',
+						...(source.ref ? ['--branch', source.ref, '--single-branch'] : []),
+						source.remote,
+						cloneDir,
+					],
+					{ timeoutMs: 60_000 },
+				);
+			} catch (err) {
+				const detail = err instanceof GitError ? err.stderr.trim() || err.message : formatErrorMessage(err);
+				diagnostics.push({
+					severity: 'error',
+					code: 'pull_git_error',
+					message: `git clone failed for ${source.remote}: ${detail}`,
+				});
+				return { pulled, diagnostics };
+			}
+
+			try {
+				await runGit(['-C', cloneDir, 'sparse-checkout', 'set', '--no-cone', ...source.pattern], {
+					timeoutMs: 30_000,
+				});
+			} catch (err) {
+				const detail = err instanceof GitError ? err.stderr.trim() || err.message : formatErrorMessage(err);
+				diagnostics.push({
+					severity: 'error',
+					code: 'pull_git_error',
+					message: `git sparse-checkout failed for ${source.remote}: ${detail}`,
+				});
+				return { pulled, diagnostics };
+			}
 		}
 
 		const matchedSet = new Set<string>();
@@ -82,9 +123,10 @@ export const pullGitSource = async (source: GitSourceConfig): Promise<PullSource
 
 		for (const filename of matchedFiles) {
 			const absolute = path.join(cloneDir, filename);
+			const normalizedRelPath = filename.replaceAll('\\', '/');
 			const location: SourceLocation = {
 				absolutePath: absolute,
-				relativePath: filename,
+				relativePath: normalizedRelPath,
 				sourceDescription: source.remote,
 			};
 
@@ -96,12 +138,12 @@ export const pullGitSource = async (source: GitSourceConfig): Promise<PullSource
 					severity: 'error',
 					code: 'lexicon_read_error',
 					message: `file read error when pulling ${source.remote}: ${formatErrorMessage(err)}`,
-					location: { file: filename },
+					location: { file: normalizedRelPath },
 				});
 				continue;
 			}
 
-			const parsed = parseLexiconJson(raw, filename);
+			const parsed = parseLexiconJson(raw, normalizedRelPath);
 			diagnostics.push(...parsed.diagnostics);
 			if (parsed.doc === undefined) {
 				continue;
@@ -113,7 +155,7 @@ export const pullGitSource = async (source: GitSourceConfig): Promise<PullSource
 					severity: 'error',
 					code: 'lexicon_duplicate',
 					message: `duplicate lexicon "${parsed.doc.id}" in ${source.remote} (already found in ${existing.location.relativePath})`,
-					location: { file: filename, nsid: parsed.doc.id },
+					location: { file: normalizedRelPath, nsid: parsed.doc.id },
 				});
 				continue;
 			}

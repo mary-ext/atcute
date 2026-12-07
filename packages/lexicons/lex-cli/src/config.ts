@@ -34,8 +34,6 @@ export interface AtprotoNsidsSourceConfig {
 	mode: 'nsids';
 	/** explicit NSIDs to fetch via DNS authority and PDS proof verification */
 	nsids: Nsid[];
-	/** whether to transitively fetch external lexicon references */
-	followRefs?: boolean;
 }
 
 /** atproto network source discovering schemas published by an authority */
@@ -48,8 +46,6 @@ export interface AtprotoAuthoritySourceConfig {
 	authority: string;
 	/** optional NSID or `.*` wildcard filters */
 	pattern?: string[];
-	/** whether to transitively fetch external lexicon references */
-	followRefs?: boolean;
 }
 
 /** atproto network dependency source */
@@ -58,15 +54,33 @@ export type AtprotoSourceConfig = AtprotoNsidsSourceConfig | AtprotoAuthoritySou
 /** union of all supported dependency source configurations */
 export type SourceConfig = GitSourceConfig | AtprotoSourceConfig;
 
-/** configuration for vendored third-party lexicon dependencies */
-export interface DependenciesConfig {
+interface DependenciesConfigBase {
 	/** output directory for vendored lexicon JSON files */
 	outdir: string;
 	/** remove unmanaged files in `outdir` when pulling */
 	clean?: boolean;
-	/** upstream sources to pull dependencies from */
-	sources: SourceConfig[];
 }
+
+/** configuration for vendored third-party lexicon dependencies */
+export type DependenciesConfig =
+	| (DependenciesConfigBase & {
+			/**
+			 * transitively resolve external lexicon references from owned `lexicons` and pulled `sources` over the
+			 * AT Protocol network
+			 */
+			followRefs: true;
+			/** optional upstream sources to pull dependencies from */
+			sources?: SourceConfig[];
+	  })
+	| (DependenciesConfigBase & {
+			/**
+			 * transitively resolve external lexicon references from owned `lexicons` and pulled `sources` over the
+			 * AT Protocol network (defaults to `false`)
+			 */
+			followRefs?: boolean;
+			/** upstream sources to pull dependencies from */
+			sources: SourceConfig[];
+	  });
 
 /** configuration for exporting owned lexicons as canonical JSON */
 export interface ExportConfig {
@@ -172,7 +186,6 @@ const atprotoNsidsSourceConfigSchema = v.looseObject({
 		v.array(v.custom<Nsid>(isNsid, `must be valid nsid`)),
 		v.minLength(1, `must include at least one nsid`),
 	),
-	followRefs: v.optional(v.boolean()),
 });
 
 const atprotoAuthoritySourceConfigSchema = v.looseObject({
@@ -187,7 +200,6 @@ const atprotoAuthoritySourceConfigSchema = v.looseObject({
 			v.pipe(v.string(), v.check(isValidLexiconPattern, `must be valid nsid or pattern ending with .*`)),
 		),
 	),
-	followRefs: v.optional(v.boolean()),
 });
 
 const atprotoSourceConfigSchema = v.union([
@@ -197,11 +209,23 @@ const atprotoSourceConfigSchema = v.union([
 
 const sourceConfigSchema = v.union([gitSourceConfigSchema, atprotoSourceConfigSchema]);
 
-const dependenciesConfigSchema = v.looseObject({
-	outdir: nonEmptyString,
-	clean: v.optional(v.boolean()),
-	sources: v.pipe(v.array(sourceConfigSchema), v.minLength(1, `must include at least one source`)),
-});
+const dependenciesConfigSchema: v.GenericSchema<unknown, DependenciesConfig> = v.intersect([
+	v.looseObject({
+		outdir: nonEmptyString,
+		clean: v.optional(v.boolean()),
+		followRefs: v.optional(v.boolean()),
+		sources: v.optional(v.array(sourceConfigSchema)),
+	}),
+	v.union(
+		[
+			v.looseObject({ followRefs: v.literal(true) }),
+			v.looseObject({
+				sources: v.pipe(v.array(v.unknown()), v.minLength(1, `must include at least one source`)),
+			}),
+		],
+		`must include at least one source or set followRefs: true`,
+	),
+]);
 
 const exportConfigSchema = v.looseObject({
 	outdir: nonEmptyString,
@@ -442,9 +466,10 @@ export const validateConfig = (
 	rawConfig: unknown,
 	options: { root: string; configPath?: string },
 ): LoadConfigResult => {
-	const file = options.configPath
-		? path.relative(options.root, options.configPath) || options.configPath
-		: undefined;
+	let file: string | undefined;
+	if (options.configPath !== undefined) {
+		file = path.relative(options.root, options.configPath) || options.configPath;
+	}
 	const diagnostics: Diagnostic[] = [];
 
 	if (!isRecord(rawConfig)) {
@@ -578,7 +603,10 @@ export const loadConfig = async (options: LoadConfigOptions = {}): Promise<LoadC
 
 	let rawConfig: unknown;
 	try {
+		const stat = await fs.stat(configFilename);
 		const configURL = url.pathToFileURL(configFilename);
+		// bust Node's ESM module cache when the config file changes on disk within the same process
+		configURL.searchParams.set('t', `${stat.mtimeMs}-${stat.size}`);
 		const configMod: { default?: unknown } = await import(configURL.href);
 		rawConfig = configMod.default;
 	} catch (err) {
