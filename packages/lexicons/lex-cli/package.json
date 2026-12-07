@@ -35,6 +35,7 @@
 		"@atcute/lexicon-doc": "workspace:^",
 		"@atcute/lexicon-resolver": "workspace:^",
 		"@atcute/lexicons": "workspace:^",
+		"@atcute/uint8array": "workspace:^",
 		"@oomfware/kempt": "^0.1.4",
 		"@optique/core": "^1.3.6",
 		"@optique/run": "^1.3.6",
@@ -42,7 +43,6 @@
 		"valibot": "^1.5.0"
 	},
 	"devDependencies": {
-		"@atcute/uint8array": "workspace:^",
 		"@types/node": "^26.6.6",
 		"prettier": "^3.10.1",
 		"tschema": "^3.2.0",

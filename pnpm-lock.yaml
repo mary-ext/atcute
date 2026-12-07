@@ -656,6 +656,9 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../lexicons
+      '@atcute/uint8array':
+        specifier: workspace:^
+        version: link:../../misc/uint8array
       '@oomfware/kempt':
         specifier: ^0.1.4
         version: 0.1.4
@@ -672,9 +675,6 @@ importers:
         specifier: ^1.5.0
         version: 1.5.0
     devDependencies:
-      '@atcute/uint8array':
-        specifier: workspace:^
-        version: link:../../misc/uint8array
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
