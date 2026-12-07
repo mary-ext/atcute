@@ -1,5 +1,20 @@
 # @atcute/lexicon-doc
 
+## 4.0.1
+
+### Patch Changes
+
+- 610c70a: fix edge cases and clean up traversal in `findExternalReferences`
+
+  - treat bare self-NSID refs (without `#main`) as internal `#main` refs
+  - validate `#fragment` definition IDs on external refs
+  - guard `doc.defs` lookups against `Object.prototype` keys
+  - skip redundant walks of already-enqueued definitions
+
+- cc6bb73: include `permission-set` and `space` definitions when collecting references in
+  `findExternalReferences`
+- b73e720: validate definition ID fragments in `parseLexiconRef`
+
 ## 4.0.0
 
 ### Major Changes

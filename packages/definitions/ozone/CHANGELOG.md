@@ -1,5 +1,13 @@
 # @atcute/ozone
 
+## 5.0.1
+
+### Patch Changes
+
+- f9bd880: pull latest Ozone lexicons
+- Updated dependencies [ea41f36]
+  - @atcute/bluesky@5.0.1
+
 ## 5.0.0
 
 ### Major Changes

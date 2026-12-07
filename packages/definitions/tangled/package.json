@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/tangled",
-	"version": "4.0.0",
+	"version": "4.0.1",
 	"description": "Tangled (org.tangled.*, sh.tangled.*) schema definitions",
 	"keywords": [
 		"atcute",

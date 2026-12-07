@@ -1,5 +1,11 @@
 # @atcute/leaflet
 
+## 3.0.1
+
+### Patch Changes
+
+- 259678e: pull latest Leaflet lexicons
+
 ## 3.0.0
 
 ### Major Changes

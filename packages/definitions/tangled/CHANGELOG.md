@@ -1,5 +1,11 @@
 # @atcute/tangled
 
+## 4.0.1
+
+### Patch Changes
+
+- dc68d8b: pull latest Tangled lexicons
+
 ## 4.0.0
 
 ### Major Changes
