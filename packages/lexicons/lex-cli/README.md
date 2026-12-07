@@ -1,38 +1,54 @@
 # @atcute/lex-cli
 
-generate TypeScript schemas from lexicon documents.
+CLI for generating TypeScript schemas, validating, exporting, and managing AT Protocol lexicon
+documents.
 
 ```sh
-npm install @atcute/lex-cli
+npm install -D @atcute/lex-cli
 ```
 
 ## quick start
 
-create a configuration file that instructs the tool on where to locate the lexicon documents and
-where it should put the generated TypeScript schemas:
+create a `lex.config.ts` (or `lex.config.js`) file declaring your project's authored `lexicons` and
+where to emit generated TypeScript types and runtime validators:
 
 ```ts
-// file: lex.config.js
+// file: lex.config.ts
 import { defineLexiconConfig } from '@atcute/lex-cli';
 
 export default defineLexiconConfig({
+	lexicons: ['lexicons/**/*.json'],
 	generate: {
-		files: ['lexicons/**/*.json'],
 		outdir: 'src/lexicons/',
 	},
 });
 ```
 
-then run the tool (it automatically finds `lex.config.js` or `lex.config.ts`):
+then run:
 
-```
+```sh
 npm exec lex-cli generate
 ```
 
-## authoring lexicons with TypeScript
+the CLI searches upward from the current working directory for `lex.config.ts` or `lex.config.js`
+(override with `-c`/`--config`).
 
-instead of writing lexicons as JSON documents, you can author them programmatically using the
-builder functions from `@atcute/lexicon-doc/builder`.
+## commands
+
+| command                                       | description                                                                        |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `lex-cli generate`                            | generate TypeScript types and validators from `lexicons` and `dependencies`        |
+| `lex-cli pull [--update [pat...]] [--frozen]` | sync vendored dependencies with `lex.lock.json`, update upstream, or check offline |
+| `lex-cli export`                              | write authored `lexicons` as canonical JSON                                        |
+| `lex-cli check`                               | validate config, schemas, lint refinements, duplicates, and cross-document refs    |
+| `lex-cli resolve <nsid>`                      | walk DNS -> DID -> PDS -> record proof -> schema -> lint, naming any failing hop   |
+
+every command accepts `--json` for machine-readable output. exit codes are standardized across
+commands: `0` for ok, `1` for errors, and `2` for detected drift (such as `pull --frozen`).
+
+## authoring with TypeScript
+
+instead of writing JSON by hand, you can author lexicons with `@atcute/lexicon-doc/builder`:
 
 ```ts
 // file: lexicons-src/com/example/bookmark.ts
@@ -56,29 +72,16 @@ export default document({
 });
 ```
 
-update your config to point to TypeScript files:
+point `lexicons` at your TypeScript files, and optionally configure `export` to emit canonical JSON
+for distribution or publishing:
 
 ```ts
-// file: lex.config.js
+// file: lex.config.ts
 import { defineLexiconConfig } from '@atcute/lex-cli';
 
 export default defineLexiconConfig({
+	lexicons: ['lexicons-src/**/*.ts'],
 	generate: {
-		files: ['lexicons-src/**/*.ts'],
-		outdir: 'src/lexicons/',
-	},
-});
-```
-
-### exporting lexicons to JSON
-
-if you need the actual JSON lexicon documents (e.g., for publishing or sharing), configure the
-export command:
-
-```ts
-export default defineLexiconConfig({
-	generate: {
-		files: ['lexicons-src/**/*.ts'],
 		outdir: 'src/lexicons/',
 	},
 	export: {
@@ -88,56 +91,56 @@ export default defineLexiconConfig({
 });
 ```
 
-then run:
-
-```
+```sh
 npm exec lex-cli export
+npm exec lex-cli generate
 ```
 
-## pulling lexicons
+## vendored dependencies
 
-you can pull lexicon files from other sources.
+configure `dependencies` to pull third-party lexicons into a dedicated directory. `pull` writes
+canonical JSON without `$type` and records DAG-CBOR integrity CIDs alongside upstream provenance in
+`lex.lock.json` next to your config file.
 
 ### git sources
 
-pull lexicons from git repositories using sparse checkout:
+pull schemas from git repositories via sparse checkout:
 
 ```ts
-// file: lex.config.js
+// file: lex.config.ts
 import { defineLexiconConfig } from '@atcute/lex-cli';
 
 export default defineLexiconConfig({
-	generate: {
-		files: ['lexicons/**/*.json'],
-		outdir: 'src/lexicons/',
-	},
-	pull: {
-		outdir: 'lexicons/',
+	dependencies: {
+		outdir: 'lexicons-vendor/',
 		clean: true,
 		sources: [
 			{
 				type: 'git',
 				remote: 'https://github.com/bluesky-social/atproto.git',
 				ref: 'main',
-				pattern: ['lexicons/**/*.json'],
+				pattern: ['lexicons/com/atproto/**/*.json'],
 			},
 		],
+	},
+	generate: {
+		outdir: 'src/lexicons/',
 	},
 });
 ```
 
 ### atproto sources
 
-pull lexicons directly from the AT Protocol network.
+pull schemas directly from the AT Protocol network with DNS authority and signed CAR/MST proof
+verification:
 
 ```ts
+// file: lex.config.ts
+import { defineLexiconConfig } from '@atcute/lex-cli';
+
 export default defineLexiconConfig({
-	generate: {
-		files: ['lexicons/**/*.json'],
-		outdir: 'src/lexicons/',
-	},
-	pull: {
-		outdir: 'lexicons/',
+	dependencies: {
+		outdir: 'lexicons-vendor/',
 		sources: [
 			{
 				type: 'atproto',
@@ -147,28 +150,105 @@ export default defineLexiconConfig({
 			{
 				type: 'atproto',
 				mode: 'authority',
-				authority: 'atproto-lexicons.bsky.social',
-				pattern: ['com.atproto.*'], // optional
+				authority: 'standard.site',
+				pattern: ['site.standard.*'], // optional
+			},
+		],
+	},
+	generate: {
+		outdir: 'src/lexicons/',
+	},
+});
+```
+
+### transitive references (`followRefs`)
+
+set `dependencies.followRefs: true` to automatically resolve external NSIDs referenced by your
+authored `lexicons` or pulled `sources` (`git` or `atproto`) over AT Protocol. transitive entries
+record `requiredBy` in `lex.lock.json` and are pruned once nothing references them; soft
+`knownValues` tokens are ignored.
+
+when `followRefs: true`, `sources` can be omitted if you only want to pull schemas referenced by
+your own `lexicons`:
+
+```ts
+// file: lex.config.ts
+import { defineLexiconConfig } from '@atcute/lex-cli';
+
+export default defineLexiconConfig({
+	lexicons: ['lexicons-src/**/*.ts'],
+	dependencies: {
+		outdir: 'lexicons-vendor/',
+		followRefs: true,
+	},
+	generate: {
+		outdir: 'src/lexicons/',
+		imports: ['@atcute/atproto'],
+	},
+});
+```
+
+### syncing, updating, and CI
+
+```sh
+# fetch newly configured or missing entries; leave already-locked entries untouched
+npm exec lex-cli pull
+
+# re-resolve upstream sources (or specific NSIDs / .* wildcards) and update lex.lock.json
+# if an upstream fetch fails, existing on-disk files and lock entries are preserved
+npm exec lex-cli pull --update
+npm exec lex-cli pull --update com.example.*
+
+# read-only offline CI verification (exits 2 on config or on-disk drift)
+npm exec lex-cli pull --frozen
+npm exec lex-cli check
+```
+
+## external references
+
+when your lexicons reference namespaces shipped by an npm package (like `@atcute/atproto` or
+`@atcute/bluesky`), list those packages under `generate.imports`:
+
+```ts
+// file: lex.config.ts
+import { defineLexiconConfig } from '@atcute/lex-cli';
+
+export default defineLexiconConfig({
+	lexicons: ['lexicons/**/*.json'],
+	generate: {
+		outdir: 'src/lexicons/',
+		imports: ['@atcute/atproto', '@atcute/bluesky'],
+	},
+});
+```
+
+for packages without `atcute:lexicons` metadata, or custom import layouts, use `generate.mappings`:
+
+```ts
+// file: lex.config.ts
+import { defineLexiconConfig } from '@atcute/lex-cli';
+
+export default defineLexiconConfig({
+	lexicons: ['lexicons/**/*.json'],
+	generate: {
+		outdir: 'src/lexicons/',
+		mappings: [
+			{
+				nsid: ['com.atproto.*'],
+				imports: (nsid) => {
+					const specifier = nsid.slice('com.atproto.'.length).replaceAll('.', '/');
+					return { type: 'namespace', from: `@atcute/atproto/types/${specifier}` };
+				},
 			},
 		],
 	},
 });
 ```
 
-### running the pull command
+### publishing schema packages
 
-pull the lexicons to disk, then generate types from them:
-
-```
-npm exec lex-cli pull
-npm exec lex-cli generate
-```
-
-## publishing your schemas
-
-if you're packaging your generated schemas as a publishable library, add the `atcute:lexicons` field
-to your package.json. this allows other projects to automatically discover and import your schemas
-without manual configuration.
+if you publish generated schemas as a library, add `atcute:lexicons` to your `package.json` so
+downstream projects can reference it via `generate.imports`:
 
 ```json
 {
@@ -184,89 +264,27 @@ without manual configuration.
 }
 ```
 
-the `path` field supports several template expansions:
+template placeholders supported in `path`:
 
-- `.` or `./` at the start is replaced with the package name (e.g., `./types/foo` becomes
-  `@example/my-schemas/types/foo`, or `.` becomes `@example/my-schemas`)
-- `{{nsid}}` - the full NSID with dots replaced by slashes (e.g., `com/example/foo/bar`)
-- `{{nsid_prefix}}` - the part before the wildcard (e.g., `com/example`)
-- `{{nsid_remainder}}` - the part after the prefix (e.g., `foo/bar`)
+- leading `.` or `./` expands to the package name (`.` -> `@example/my-schemas`, `./types/foo` ->
+  `@example/my-schemas/types/foo`)
+- `{{nsid}}` — full NSID with dots replaced by slashes (`com/example/foo/bar`)
+- `{{nsid_prefix}}` — prefix before `.*` (`com/example`)
+- `{{nsid_remainder}}` — remainder after the prefix (`foo/bar`)
 
-## external references
+## formatting
 
-when your lexicons reference types from namespaces outside your configured files, you'll need to
-configure how these references are resolved.
-
-for example, if your lexicon references a type from another namespace:
-
-```jsonc
-// file: lexdocs/tools/ozone/team/defs.json
-{
-	"lexicon": 1,
-	"id": "tools.ozone.team.defs",
-	"defs": {
-		"member": {
-			"type": "object",
-			"required": ["did", "role"],
-			"properties": {
-				"profile": {
-					"type": "ref",
-					"ref": "app.bsky.actor.defs#profileViewDetailed",
-					//     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-					//     not covered by any of our included files
-				},
-			},
-		},
-	},
-}
-```
-
-the simplest way to resolve external references is using the `imports` array with packages that
-provide the `atcute:lexicons` metadata:
+generated and exported files are formatted with
+[`@oomfware/kempt`](https://www.npmjs.com/package/@oomfware/kempt) by default. you can switch to
+Prettier, an external command, or an LSP formatter via `formatter`:
 
 ```ts
-// file: lex.config.js
-import { defineLexiconConfig } from '@atcute/lex-cli';
+// prettier (requires prettier installed as a peer dependency)
+formatter: { type: 'prettier' }
 
-export default defineLexiconConfig({
-	generate: {
-		files: ['lexicons/**/*.json'],
-		outdir: 'src/lexicons/',
-		imports: ['@atcute/atproto', '@atcute/bluesky'],
-	},
-});
-```
+// external CLI command ({filepath} is passed safely as a positional argument)
+formatter: { type: 'command', command: 'oxfmt --stdin-filepath {filepath}', concurrency: 4 }
 
-the CLI will automatically discover the namespace mappings from each package's `atcute:lexicons`
-field in their package.json.
-
-for packages without metadata, or when you need more fine-grained control over import resolution,
-use the `mappings` configuration instead:
-
-```ts
-// file: lex.config.js
-import { defineLexiconConfig } from '@atcute/lex-cli';
-
-export default defineLexiconConfig({
-	generate: {
-		files: ['lexicons/**/*.json'],
-		outdir: 'src/lexicons/',
-		mappings: [
-			{
-				nsid: ['com.atproto.*'],
-				imports: (nsid) => {
-					const specifier = nsid.slice('com.atproto.'.length).replaceAll('.', '/');
-					return { type: 'namespace', from: `@atcute/atproto/types/${specifier}` };
-				},
-			},
-			{
-				nsid: ['app.bsky.*'],
-				imports: (nsid) => {
-					const specifier = nsid.slice('app.bsky.'.length).replaceAll('.', '/');
-					return { type: 'namespace', from: `@atcute/bluesky/types/app/${specifier}` };
-				},
-			},
-		],
-	},
-});
+// LSP server (e.g. oxfmt --lsp)
+formatter: { type: 'lsp', command: 'oxfmt --lsp', passes: 2 }
 ```

@@ -73,8 +73,10 @@ from this package:
 import { defineLexiconConfig } from '@atcute/lex-cli';
 
 export default defineLexiconConfig({
-	files: ['lexicons/**/*.json'],
-	outdir: 'src/lexicons/',
-	imports: ['@atcute/lexicon-community'],
+	lexicons: ['lexicons/**/*.json'],
+	generate: {
+		outdir: 'src/lexicons/',
+		imports: ['@atcute/lexicon-community'],
+	},
 });
 ```
