@@ -11,7 +11,8 @@
 	"files": [
 		"cli.mjs",
 		"dist/",
-		"schema/"
+		"schema/",
+		"!dist/**/*.{test,bench}.*"
 	],
 	"type": "module",
 	"exports": {
@@ -23,6 +24,7 @@
 	"scripts": {
 		"build": "pnpm run generate:schema && tsrs",
 		"generate:schema": "node scripts/generate-schema.js",
+		"test": "vitest",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -41,7 +43,8 @@
 		"@atcute/uint8array": "workspace:^",
 		"@types/node": "^26.6.6",
 		"prettier": "^3.10.1",
-		"tschema": "^3.2.0"
+		"tschema": "^3.2.0",
+		"vitest": "^5.1.0"
 	},
 	"peerDependencies": {
 		"prettier": "^3.8.4"
