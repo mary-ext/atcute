@@ -42,6 +42,12 @@
 				"sourceUrl": {
 					"type": "string",
 					"format": "uri"
+				},
+				"visibility": {
+					"type": "string",
+					"default": "public",
+					"description": "Visibility of the destination repository.",
+					"knownValues": ["private", "public"]
 				}
 			},
 			"description": "Migration status of a repository."
@@ -99,6 +105,12 @@
 					"type": "string",
 					"format": "uri",
 					"description": "HTTPS URL of the source repository."
+				},
+				"visibility": {
+					"type": "string",
+					"default": "public",
+					"description": "Visibility of the destination repository.",
+					"knownValues": ["private", "public"]
 				},
 				"description": {
 					"type": "string",

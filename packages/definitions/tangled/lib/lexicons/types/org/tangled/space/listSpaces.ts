@@ -6,7 +6,7 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.space.listSpaces', {
 	params: /*#__PURE__*/ v.object({
 		cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 		/**
-		 * Count of spaces to return.
+		 * Maximum number of spaces to return.
 		 *
 		 * @default 50
 		 * @minimum 1
@@ -29,12 +29,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.space.listSpaces', {
 });
 const _spaceViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.space.listSpaces#spaceView')),
-	/**
-	 * When the indexer's lease on this repo gets nuked, unless a member refreshes it. This is left out when
-	 * calling as a regular user and not as a full-on indexer.
-	 */
+	/** When the indexer's lease expires unless refreshed. Omitted for users. */
 	expiresAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
-	/** The private git repo's DID. */
+	/** Private repo DID. */
 	uri: /*#__PURE__*/ v.didString(),
 });
 

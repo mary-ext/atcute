@@ -8,6 +8,7 @@ export * as OrgTangledActorSearchActorsTypeahead from './types/org/tangled/actor
 export * as OrgTangledBobbinAwaitRecord from './types/org/tangled/bobbin/awaitRecord.ts';
 export * as OrgTangledCiApprovePipeline from './types/org/tangled/ci/approvePipeline.ts';
 export * as OrgTangledCiCancelPipeline from './types/org/tangled/ci/cancelPipeline.ts';
+export * as OrgTangledCiDeclareRepo from './types/org/tangled/ci/declareRepo.ts';
 export * as OrgTangledCiDefs from './types/org/tangled/ci/defs.ts';
 export * as OrgTangledCiGetPipeline from './types/org/tangled/ci/getPipeline.ts';
 export * as OrgTangledCiGetWorkflowDefinition from './types/org/tangled/ci/getWorkflowDefinition.ts';
@@ -61,6 +62,7 @@ export * as OrgTangledGitPushEvent from './types/org/tangled/git/pushEvent.ts';
 export * as OrgTangledGitReceivePack from './types/org/tangled/git/receivePack.ts';
 export * as OrgTangledGitRefs from './types/org/tangled/git/refs.ts';
 export * as OrgTangledGitSetDefaultBranch from './types/org/tangled/git/setDefaultBranch.ts';
+export * as OrgTangledGitUploadPack from './types/org/tangled/git/uploadPack.ts';
 export * as OrgTangledGraphAttestation from './types/org/tangled/graph/attestation.ts';
 export * as OrgTangledGraphCollaborator from './types/org/tangled/graph/collaborator.ts';
 export * as OrgTangledGraphCountFollows from './types/org/tangled/graph/countFollows.ts';
@@ -76,6 +78,8 @@ export * as OrgTangledKeyUnspeccedGpgKey from './types/org/tangled/key/unspecced
 export * as OrgTangledKnotBlock from './types/org/tangled/knot/block.ts';
 export * as OrgTangledKnotDescribeKnot from './types/org/tangled/knot/describeKnot.ts';
 export * as OrgTangledKnotMember from './types/org/tangled/knot/member.ts';
+export * as OrgTangledKnotNotifyLeaseGranted from './types/org/tangled/knot/notifyLeaseGranted.ts';
+export * as OrgTangledKnotNotifyLeaseLapsed from './types/org/tangled/knot/notifyLeaseLapsed.ts';
 export * as OrgTangledLabelCountDefinitions from './types/org/tangled/label/countDefinitions.ts';
 export * as OrgTangledLabelDefinition from './types/org/tangled/label/definition.ts';
 export * as OrgTangledLabelDefs from './types/org/tangled/label/defs.ts';
@@ -84,6 +88,9 @@ export * as OrgTangledMarkupEmbedImage from './types/org/tangled/markup/embed/im
 export * as OrgTangledMarkupEmbedVideo from './types/org/tangled/markup/embed/video.ts';
 export * as OrgTangledMarkupMarkdown from './types/org/tangled/markup/markdown.ts';
 export * as OrgTangledMarkupPlaintext from './types/org/tangled/markup/plaintext.ts';
+export * as OrgTangledOrgListMembers from './types/org/tangled/org/listMembers.ts';
+export * as OrgTangledOrgMember from './types/org/tangled/org/member.ts';
+export * as OrgTangledOrgMemberAcceptance from './types/org/tangled/org/memberAcceptance.ts';
 export * as OrgTangledPublicKeyCountKeys from './types/org/tangled/publicKey/countKeys.ts';
 export * as OrgTangledPublicKeyGetPublicKey from './types/org/tangled/publicKey/getPublicKey.ts';
 export * as OrgTangledPublicKeyListKeys from './types/org/tangled/publicKey/listKeys.ts';
@@ -121,6 +128,7 @@ export * as OrgTangledRepoListPullsBy from './types/org/tangled/repo/listPullsBy
 export * as OrgTangledRepoListRecordVersions from './types/org/tangled/repo/listRecordVersions.ts';
 export * as OrgTangledRepoListRepos from './types/org/tangled/repo/listRepos.ts';
 export * as OrgTangledRepoManifest from './types/org/tangled/repo/manifest.ts';
+export * as OrgTangledRepoMintLink from './types/org/tangled/repo/mintLink.ts';
 export * as OrgTangledRepoMintToken from './types/org/tangled/repo/mintToken.ts';
 export * as OrgTangledRepoReserveKey from './types/org/tangled/repo/reserveKey.ts';
 export * as OrgTangledRepoReviewUnspeccedRound from './types/org/tangled/repo/review/unspecced/round.ts';
@@ -132,8 +140,15 @@ export * as OrgTangledSecretAddSecret from './types/org/tangled/secret/addSecret
 export * as OrgTangledSecretListSecrets from './types/org/tangled/secret/listSecrets.ts';
 export * as OrgTangledSecretRemoveSecret from './types/org/tangled/secret/removeSecret.ts';
 export * as OrgTangledSnippetString from './types/org/tangled/snippet/string.ts';
+export * as OrgTangledSpaceConfirmNotify from './types/org/tangled/space/confirmNotify.ts';
+export * as OrgTangledSpaceIndexerAllow from './types/org/tangled/space/indexer/allow.ts';
+export * as OrgTangledSpaceIndexerBlocks from './types/org/tangled/space/indexer/blocks.ts';
 export * as OrgTangledSpaceListRepoOps from './types/org/tangled/space/listRepoOps.ts';
 export * as OrgTangledSpaceListSpaces from './types/org/tangled/space/listSpaces.ts';
+export * as OrgTangledSpaceNotifySpaceDeleted from './types/org/tangled/space/notifySpaceDeleted.ts';
+export * as OrgTangledSpaceNotifyWrite from './types/org/tangled/space/notifyWrite.ts';
+export * as OrgTangledSpaceRefreshLease from './types/org/tangled/space/refreshLease.ts';
+export * as OrgTangledSpaceRegisterNotify from './types/org/tangled/space/registerNotify.ts';
 export * as OrgTangledSpindleDescribeSpindle from './types/org/tangled/spindle/describeSpindle.ts';
 export * as OrgTangledStringCountStrings from './types/org/tangled/string/countStrings.ts';
 export * as OrgTangledStringGetString from './types/org/tangled/string/getString.ts';
@@ -170,6 +185,7 @@ export * as OrgTangledTempGitListCommitsByRef from './types/org/tangled/temp/git
 export * as OrgTangledTempGitListTags from './types/org/tangled/temp/git/listTags.ts';
 export * as OrgTangledTempGitMergeCommit from './types/org/tangled/temp/git/mergeCommit.ts';
 export * as OrgTangledTempGitSyncFork from './types/org/tangled/temp/git/syncFork.ts';
+export * as OrgTangledTempIdentityResolveActor from './types/org/tangled/temp/identity/resolveActor.ts';
 export * as OrgTangledTempMigratorCreateTask from './types/org/tangled/temp/migrator/createTask.ts';
 export * as OrgTangledTempMigratorDefs from './types/org/tangled/temp/migrator/defs.ts';
 export * as OrgTangledTempMigratorDescribeSource from './types/org/tangled/temp/migrator/describeSource.ts';
@@ -190,7 +206,9 @@ export * as OrgTangledTempRepoDeploySite from './types/org/tangled/temp/repo/dep
 export * as OrgTangledTempRepoDisableSite from './types/org/tangled/temp/repo/disableSite.ts';
 export * as OrgTangledTempRepoGetDeployHistory from './types/org/tangled/temp/repo/getDeployHistory.ts';
 export * as OrgTangledTempRepoGetRepoByName from './types/org/tangled/temp/repo/getRepoByName.ts';
+export * as OrgTangledTempRepoGetRepoView from './types/org/tangled/temp/repo/getRepoView.ts';
 export * as OrgTangledTempRepoGetSiteConfig from './types/org/tangled/temp/repo/getSiteConfig.ts';
+export * as OrgTangledTempRepoListPrivateRepos from './types/org/tangled/temp/repo/listPrivateRepos.ts';
 export * as OrgTangledTempRepoListRecordOrigins from './types/org/tangled/temp/repo/listRecordOrigins.ts';
 export * as OrgTangledTempRepoUpdateSiteConfig from './types/org/tangled/temp/repo/updateSiteConfig.ts';
 export * as OrgTangledTempReviewListPatches from './types/org/tangled/temp/review/listPatches.ts';
@@ -220,6 +238,9 @@ export * as OrgTangledTempSpindleQuotaReleaseNars from './types/org/tangled/temp
 export * as OrgTangledTempSpindleQuotaSet from './types/org/tangled/temp/spindle/quota/set.ts';
 export * as OrgTangledTempSpindleQuotaUnset from './types/org/tangled/temp/spindle/quota/unset.ts';
 export * as OrgTangledTempSpindleQuotaUsage from './types/org/tangled/temp/spindle/quota/usage.ts';
+export * as OrgTangledTempViewerCreateSession from './types/org/tangled/temp/viewer/createSession.ts';
+export * as OrgTangledTempViewerCreateToken from './types/org/tangled/temp/viewer/createToken.ts';
+export * as OrgTangledTempViewerDeleteSession from './types/org/tangled/temp/viewer/deleteSession.ts';
 export * as OrgTangledTrackDefs from './types/org/tangled/track/defs.ts';
 export * as OrgTangledTrackGetTicketView from './types/org/tangled/track/getTicketView.ts';
 export * as OrgTangledTrackTicket from './types/org/tangled/track/ticket.ts';

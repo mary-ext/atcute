@@ -1,0 +1,30 @@
+{
+	"id": "org.tangled.org.member",
+	"defs": {
+		"main": {
+			"key": "any",
+			"type": "record",
+			"record": {
+				"type": "object",
+				"required": ["createdAt", "role"],
+				"properties": {
+					"role": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"description": "Must include one of the following roles, for consistency. Made hopefully with room to grow here. Triager for only social records, for example? Remains to be seen how the ACLs grow on the knot.",
+							"knownValues": ["member", "owner", "viewer"]
+						},
+						"minLength": 1
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "datetime"
+					}
+				}
+			},
+			"description": "Denoting an atproto actor that has membership in this particular organization, using the DID of a given member as rkey."
+		}
+	},
+	"lexicon": 1
+}

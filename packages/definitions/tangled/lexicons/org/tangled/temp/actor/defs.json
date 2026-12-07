@@ -139,6 +139,20 @@
 				}
 			}
 		},
+		"privateKnotsPref": {
+			"type": "object",
+			"required": ["items"],
+			"properties": {
+				"items": {
+					"type": "array",
+					"items": {
+						"ref": "#savedService",
+						"type": "ref"
+					}
+				}
+			},
+			"description": "Knot hosts where the account can access a private repo. Hosts only, never repo names."
+		},
 		"savedSpindlePref": {
 			"type": "object",
 			"required": ["items"],

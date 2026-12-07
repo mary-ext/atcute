@@ -70,7 +70,7 @@
 		},
 		"pullActivity": {
 			"type": "object",
-			"required": ["repo", "state", "title", "uri"],
+			"required": ["commentCount", "createdAt", "repo", "state", "title", "uri"],
 			"properties": {
 				"uri": {
 					"type": "string",
@@ -86,6 +86,14 @@
 				},
 				"title": {
 					"type": "string"
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				},
+				"commentCount": {
+					"type": "integer",
+					"minimum": 0
 				}
 			}
 		},
@@ -100,12 +108,16 @@
 				"repo": {
 					"ref": "#repoRef",
 					"type": "ref"
+				},
+				"description": {
+					"type": "string",
+					"maxGraphemes": 140
 				}
 			}
 		},
 		"activityMonth": {
 			"type": "object",
-			"required": ["commits", "issues", "pulls", "repos", "start"],
+			"required": ["commitRepoCount", "commitRepos", "commits", "issues", "pulls", "repos", "start"],
 			"properties": {
 				"pulls": {
 					"type": "array",
@@ -136,12 +148,26 @@
 				"commits": {
 					"type": "integer",
 					"minimum": 0
+				},
+				"commitRepos": {
+					"type": "array",
+					"items": {
+						"ref": "#commitRepoActivity",
+						"type": "ref"
+					},
+					"maxLength": 10,
+					"description": "The ten repos the actor committed to most this month, busiest first."
+				},
+				"commitRepoCount": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Repos the actor committed to during this month."
 				}
 			}
 		},
 		"issueActivity": {
 			"type": "object",
-			"required": ["repo", "state", "title", "uri"],
+			"required": ["commentCount", "createdAt", "repo", "state", "title", "uri"],
 			"properties": {
 				"uri": {
 					"type": "string",
@@ -157,6 +183,49 @@
 				},
 				"title": {
 					"type": "string"
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				},
+				"commentCount": {
+					"type": "integer",
+					"minimum": 0
+				}
+			}
+		},
+		"commitActivity": {
+			"type": "object",
+			"required": ["sha", "subject"],
+			"properties": {
+				"sha": {
+					"type": "string"
+				},
+				"subject": {
+					"type": "string",
+					"maxLength": 1000
+				}
+			}
+		},
+		"commitRepoActivity": {
+			"type": "object",
+			"required": ["commits", "recent", "repo"],
+			"properties": {
+				"repo": {
+					"ref": "#repoRef",
+					"type": "ref"
+				},
+				"recent": {
+					"type": "array",
+					"items": {
+						"ref": "#commitActivity",
+						"type": "ref"
+					},
+					"description": "Most recent commits in this repo during the month."
+				},
+				"commits": {
+					"type": "integer",
+					"minimum": 0
 				}
 			}
 		}

@@ -71,6 +71,11 @@
 						"type": "string",
 						"format": "did",
 						"description": "DID of the repository"
+					},
+					"includeLastCommit": {
+						"type": "boolean",
+						"default": true,
+						"description": "Include last-commit metadata"
 					}
 				}
 			},

@@ -32,6 +32,10 @@
 				{
 					"name": "JobNotRetryable",
 					"description": "Job is completed or currently running."
+				},
+				{
+					"name": "NameInUse",
+					"description": "Another of the caller's migrations from a different source into the same name is still running or done."
 				}
 			],
 			"output": {

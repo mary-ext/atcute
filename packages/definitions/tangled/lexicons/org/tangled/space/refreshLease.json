@@ -1,0 +1,60 @@
+{
+	"id": "org.tangled.space.refreshLease",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["repo"],
+					"properties": {
+						"repo": {
+							"type": "string",
+							"format": "did",
+							"description": "Private repo DID."
+						},
+						"indexer": {
+							"type": "string",
+							"format": "did",
+							"description": "Allowed indexer DID to refresh. Refreshes all allowed, unblocked indexers when omitted."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["leases"],
+					"properties": {
+						"leases": {
+							"type": "array",
+							"items": {
+								"ref": "#lease",
+								"type": "ref"
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Refresh read leases for a private repo's allowed indexers, requiring service auth from the owner or a collaborator addressed to the repo or knot. Reads and pushes do not refresh leases."
+		},
+		"lease": {
+			"type": "object",
+			"required": ["expiresAt", "indexer"],
+			"properties": {
+				"indexer": {
+					"type": "string",
+					"format": "did"
+				},
+				"expiresAt": {
+					"type": "string",
+					"format": "datetime",
+					"description": "When this lease expires unless refreshed."
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

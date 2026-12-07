@@ -9,15 +9,9 @@
 					"required": ["source", "style", "target"],
 					"properties": {
 						"style": {
-							"enum": [
-								"fast-forward-only",
-								"merge",
-								"rebase",
-								"rebase-merge",
-								"squash-rebase",
-								"squash-rebase-merge"
-							],
-							"type": "string"
+							"refs": ["#mergeStyleMerge", "#mergeStyleRebase", "#mergeStyleSquash"],
+							"type": "union",
+							"closed": true
 						},
 						"source": {
 							"ref": "#source",
@@ -26,11 +20,6 @@
 						"target": {
 							"ref": "#target",
 							"type": "ref"
-						},
-						"mergeCommit": {
-							"ref": "#mergeCommitContent",
-							"type": "ref",
-							"description": "Merge commit content. Used when merge commit is created."
 						}
 					}
 				},
@@ -72,7 +61,7 @@
 				}
 			}
 		},
-		"mergeCommitContent": {
+		"commitContent": {
 			"type": "object",
 			"properties": {
 				"author": {
@@ -84,7 +73,33 @@
 					"maxLength": 1000000
 				}
 			},
-			"description": "Merge commit content. Used when merge commit is created."
+			"description": "Commit content"
+		},
+		"mergeStyleMerge": {
+			"type": "object",
+			"required": ["commit"],
+			"properties": {
+				"commit": {
+					"ref": "#commitContent",
+					"type": "ref",
+					"description": "Merge commit content. Used when merge commit is created."
+				}
+			}
+		},
+		"mergeStyleRebase": {
+			"type": "object",
+			"properties": {}
+		},
+		"mergeStyleSquash": {
+			"type": "object",
+			"required": ["commit"],
+			"properties": {
+				"commit": {
+					"ref": "#commitContent",
+					"type": "ref",
+					"description": "Merge commit content. Used when merge commit is created."
+				}
+			}
 		}
 	},
 	"lexicon": 1

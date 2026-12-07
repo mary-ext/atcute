@@ -1,0 +1,28 @@
+{
+	"id": "org.tangled.knot.notifyLeaseLapsed",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["spaces"],
+					"properties": {
+						"spaces": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "did"
+							},
+							"maxLength": 1000,
+							"description": "Private repo DIDs."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Notify an indexer that its read access to private repos ended and it should drop its copies. Best effort, so listSpaces is the source of truth. Service auth from the knot, addressed to the indexer."
+		}
+	},
+	"lexicon": 1
+}

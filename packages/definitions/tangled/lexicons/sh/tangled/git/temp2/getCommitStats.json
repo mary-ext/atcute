@@ -43,21 +43,74 @@
 					}
 				}
 			},
-			"description": "Get an actor's monthly commit counts."
+			"description": "Get an actor's monthly commit counts, with the repos they committed to."
 		},
 		"month": {
 			"type": "object",
-			"required": ["commits", "start"],
+			"required": ["commits", "groups", "start"],
 			"properties": {
 				"start": {
 					"type": "string",
 					"format": "datetime",
 					"description": "Start of this UTC calendar month."
 				},
+				"groups": {
+					"type": "array",
+					"items": {
+						"ref": "#commitGroup",
+						"type": "ref"
+					},
+					"maxLength": 30,
+					"description": "The month's commits grouped by the set of repos they were found in, busiest first."
+				},
 				"commits": {
 					"type": "integer",
 					"minimum": 0,
 					"description": "Commits attributed to the actor during this month."
+				}
+			}
+		},
+		"commit": {
+			"type": "object",
+			"required": ["authoredAt", "sha", "subject"],
+			"properties": {
+				"sha": {
+					"type": "string"
+				},
+				"subject": {
+					"type": "string",
+					"maxLength": 1000
+				},
+				"authoredAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		},
+		"commitGroup": {
+			"type": "object",
+			"required": ["commits", "recent", "repos"],
+			"properties": {
+				"repos": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "did"
+					},
+					"minLength": 1,
+					"description": "Every repo these commits were found in."
+				},
+				"recent": {
+					"type": "array",
+					"items": {
+						"ref": "#commit",
+						"type": "ref"
+					},
+					"description": "Most recent of these commits."
+				},
+				"commits": {
+					"type": "integer",
+					"minimum": 0
 				}
 			}
 		}

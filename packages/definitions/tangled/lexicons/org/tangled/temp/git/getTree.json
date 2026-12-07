@@ -17,6 +17,10 @@
 					"description": "Path not found in repository tree"
 				},
 				{
+					"name": "NotATree",
+					"description": "Path exists but is not a directory"
+				},
+				{
 					"name": "InvalidRequest",
 					"description": "Invalid request parameters"
 				}
@@ -59,6 +63,11 @@
 						"type": "string",
 						"format": "did",
 						"description": "DID of the repository"
+					},
+					"includeLastCommit": {
+						"type": "boolean",
+						"default": true,
+						"description": "Include last-commit metadata"
 					}
 				}
 			}

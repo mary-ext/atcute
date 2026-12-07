@@ -1,0 +1,82 @@
+{
+	"id": "org.tangled.space.notifyWrite",
+	"defs": {
+		"op": {
+			"type": "object",
+			"required": ["action", "collection", "rkey"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"prev": {
+					"type": "string",
+					"format": "cid"
+				},
+				"rkey": {
+					"type": "string",
+					"format": "record-key"
+				},
+				"value": {
+					"type": "unknown",
+					"description": "Optional record value for creates and updates. If the notice doesn't have enough data to apply the op, recover it via `org.tangled.space.listRepoOps`."
+				},
+				"action": {
+					"type": "string",
+					"knownValues": ["create", "delete", "update"]
+				},
+				"collection": {
+					"type": "string",
+					"format": "nsid"
+				}
+			},
+			"description": "One record operation. `cid` and `value` are omitted for deletes, `prev` for creates."
+		},
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["ops", "rev", "space"],
+					"properties": {
+						"ops": {
+							"type": "array",
+							"items": {
+								"ref": "#op",
+								"type": "ref"
+							}
+						},
+						"rev": {
+							"type": "string",
+							"format": "tid",
+							"description": "Repo revision after this commit."
+						},
+						"space": {
+							"type": "string",
+							"format": "did",
+							"description": "Private repo DID."
+						},
+						"blocks": {
+							"type": "bytes",
+							"description": "CAR bytes holding the commit and added blocks. If the notice has no blocks, recover the commit via `org.tangled.space.listRepoOps`."
+						},
+						"prevRev": {
+							"type": "string",
+							"format": "tid",
+							"description": "Previous revision, omitted on the repo's first commit."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"errors": [
+				{
+					"name": "SpaceNotFound",
+					"description": "The indexer doesn't follow this repo"
+				}
+			],
+			"description": "Deliver a private repo commit to an indexer, best effort. Recover gaps in `prevRev` via `org.tangled.space.listRepoOps`. Service auth from the knot, addressed to the indexer."
+		}
+	},
+	"lexicon": 1
+}

@@ -6,6 +6,12 @@ import * as OrgTangledGitDefs from '../../git/defs.ts';
 
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.getEntry', {
 	params: /*#__PURE__*/ v.object({
+		/**
+		 * Include last-commit metadata
+		 *
+		 * @default true
+		 */
+		includeLastCommit: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), true),
 		/** path of the entity */
 		path: /*#__PURE__*/ v.string(),
 		/**

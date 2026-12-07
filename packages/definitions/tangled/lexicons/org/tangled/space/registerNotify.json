@@ -1,0 +1,43 @@
+{
+	"id": "org.tangled.space.registerNotify",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["endpoint", "token"],
+					"properties": {
+						"token": {
+							"type": "string",
+							"maxLength": 128,
+							"description": "Random bytes encoded as unpadded base64url."
+						},
+						"endpoint": {
+							"type": "string",
+							"format": "uri",
+							"maxLength": 2048,
+							"description": "HTTPS base URL for this instance."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["created"],
+					"properties": {
+						"created": {
+							"type": "boolean",
+							"description": "Whether this call installed a new registration."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Register an indexer instance for notices. Service auth from the indexer, addressed to the knot or mirror."
+		}
+	},
+	"lexicon": 1
+}

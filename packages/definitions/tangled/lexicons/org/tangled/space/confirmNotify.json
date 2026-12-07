@@ -1,0 +1,40 @@
+{
+	"id": "org.tangled.space.confirmNotify",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["challenge", "token"],
+					"properties": {
+						"token": {
+							"type": "string",
+							"maxLength": 128
+						},
+						"challenge": {
+							"type": "string",
+							"maxLength": 128
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["challenge"],
+					"properties": {
+						"challenge": {
+							"type": "string",
+							"maxLength": 128
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Confirm this instance issued the token to the caller. Service auth from the knot or mirror, addressed to the indexer."
+		}
+	},
+	"lexicon": 1
+}

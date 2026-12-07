@@ -28,7 +28,7 @@
 						"viewer": {
 							"type": "string",
 							"format": "did",
-							"description": "DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload."
+							"description": "DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload. Does not reveal private repos."
 						}
 					}
 				},
@@ -65,7 +65,7 @@
 				},
 				"encoding": "application/json"
 			},
-			"description": "Run an XRPC query and hydrate its response with a data sidecar: typed payloads for every did / at-uri / strong-ref found in the response."
+			"description": "Run an XRPC query and hydrate its response with a data sidecar: typed payloads for every did / at-uri / strong-ref found in the response. The query runs as the viewer that `x-tangled-viewer` or the viewer cookie names, under the same rules as a GET, never as the `Authorization` caller."
 		},
 		"labels": {
 			"type": "object",

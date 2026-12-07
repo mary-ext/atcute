@@ -21,7 +21,7 @@
 						"source": {
 							"refs": ["org.tangled.repo.defs#sourceExternal", "org.tangled.repo.defs#sourceTangled"],
 							"type": "union",
-							"description": "A source to clone from, populate this when forking or importing a repository."
+							"description": "A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest."
 						},
 						"topics": {
 							"type": "array",
@@ -31,6 +31,11 @@
 							},
 							"maxLength": 50,
 							"description": "Topics related to the repo"
+						},
+						"private": {
+							"type": "boolean",
+							"default": false,
+							"description": "Only the owner and collaborators can see a private repository. Can be made public later, not private again."
 						},
 						"spindle": {
 							"type": "string",
@@ -49,6 +54,10 @@
 							"type": "string",
 							"maxGraphemes": 140,
 							"minGraphemes": 1
+						},
+						"retryImport": {
+							"type": "boolean",
+							"description": "Retry a failed or partial import into an existing private repository with fresh credentials. Never creates a repository."
 						},
 						"defaultBranch": {
 							"type": "string",

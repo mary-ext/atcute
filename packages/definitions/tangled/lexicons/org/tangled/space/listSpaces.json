@@ -30,14 +30,14 @@
 						"default": 50,
 						"maximum": 100,
 						"minimum": 1,
-						"description": "Count of spaces to return."
+						"description": "Maximum number of spaces to return."
 					},
 					"cursor": {
 						"type": "string"
 					}
 				}
 			},
-			"description": "Listing the private git repos that the caller is allowed to read."
+			"description": "Private repos the caller can read. An indexer gets the repos where it holds a live lease, with its `expiresAt`. Anyone else gets the private repos they're a member of."
 		},
 		"spaceView": {
 			"type": "object",
@@ -46,12 +46,12 @@
 				"uri": {
 					"type": "string",
 					"format": "did",
-					"description": "The private git repo's DID."
+					"description": "Private repo DID."
 				},
 				"expiresAt": {
 					"type": "string",
 					"format": "datetime",
-					"description": "When the indexer's lease on this repo gets nuked, unless a member refreshes it. This is left out when calling as a regular user and not as a full-on indexer."
+					"description": "When the indexer's lease expires unless refreshed. Omitted for users."
 				}
 			}
 		}

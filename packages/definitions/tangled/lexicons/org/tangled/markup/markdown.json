@@ -18,6 +18,15 @@
 						"type": "union"
 					},
 					"description": "list of blobs referenced in markdown"
+				},
+				"mentions": {
+					"type": "array",
+					"items": {
+						"refs": ["#mentionRecord", "#mentionUser"],
+						"type": "union"
+					},
+					"maxLength": 256,
+					"description": "Mentions in the markdown text, resolved when the text was written. An `@label` or `#label` in the text is a mention only if an entry here has that label."
 				}
 			},
 			"description": "Tangled Flavored Markdown format text"
@@ -34,6 +43,40 @@
 				}
 			},
 			"description": "Tangled Flavored Markdown format text (inline)"
+		},
+		"mentionUser": {
+			"type": "object",
+			"required": ["did", "handle"],
+			"properties": {
+				"did": {
+					"type": "string",
+					"format": "did",
+					"description": "The account the handle resolved to when the text was written."
+				},
+				"handle": {
+					"type": "string",
+					"format": "handle",
+					"description": "The handle as written in the text, without the leading `@`."
+				}
+			},
+			"description": "A mention of an account, written as `@handle` in the text."
+		},
+		"mentionRecord": {
+			"type": "object",
+			"required": ["label", "record"],
+			"properties": {
+				"label": {
+					"type": "string",
+					"maxLength": 512,
+					"description": "The label as written in the text, without the leading `#`. For example `4626` or `issue/4626`."
+				},
+				"record": {
+					"ref": "com.atproto.repo.strongRef",
+					"type": "ref",
+					"description": "The record the label resolved to when the text was written."
+				}
+			},
+			"description": "A mention of a record, such as an issue or pull request, written as `#label` in the text."
 		}
 	},
 	"lexicon": 1

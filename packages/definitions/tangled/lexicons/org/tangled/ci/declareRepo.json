@@ -1,0 +1,33 @@
+{
+	"id": "org.tangled.ci.declareRepo",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["repo"],
+					"properties": {
+						"repo": {
+							"type": "string",
+							"format": "did"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"errors": [
+				{
+					"name": "RepoNotFound",
+					"description": "No such repo, this spindle can't read it, or caller isn't the owner"
+				},
+				{
+					"name": "OtherSpindle",
+					"description": "The manifest names another spindle"
+				}
+			],
+			"description": "Register a private repo with its spindle to enable CI. Service auth from the repo owner."
+		}
+	},
+	"lexicon": 1
+}

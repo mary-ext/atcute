@@ -1,0 +1,35 @@
+{
+	"id": "org.tangled.space.indexer.allow",
+	"defs": {
+		"main": {
+			"key": "any",
+			"type": "record",
+			"record": {
+				"type": "object",
+				"required": ["createdAt", "lxm"],
+				"properties": {
+					"lxm": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "nsid"
+						},
+						"minLength": 1,
+						"description": "Read methods the indexer may call on this repo. The knot's configured methods for the indexer are always included."
+					},
+					"ttl": {
+						"type": "integer",
+						"minimum": 1,
+						"description": "Seconds a lease lasts after a refresh. Absent means the knot's default."
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "datetime"
+					}
+				}
+			},
+			"description": "Indexer allowed to read this private repo, with the indexer's DID as rkey. Block the indexer instead of deleting this record."
+		}
+	},
+	"lexicon": 1
+}

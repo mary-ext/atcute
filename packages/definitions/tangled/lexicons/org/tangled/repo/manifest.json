@@ -35,6 +35,11 @@
 						"type": "string",
 						"format": "datetime"
 					},
+					"visibility": {
+						"type": "string",
+						"description": "Absent means public. Private repos must set private. Setting public publishes the repo and cannot be undone.",
+						"knownValues": ["private", "public"]
+					},
 					"declaration": {
 						"ref": "#declaration",
 						"type": "ref"

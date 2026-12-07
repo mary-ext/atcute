@@ -1,0 +1,51 @@
+{
+	"id": "org.tangled.temp.repo.listPrivateRepos",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "AuthenticationRequired",
+					"description": "Missing auth, or caller isn't configured on this mirror for this method."
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["spaces"],
+					"properties": {
+						"cursor": {
+							"type": "string",
+							"description": "Cursor for the next page, omitted on the last page."
+						},
+						"spaces": {
+							"type": "array",
+							"items": {
+								"ref": "org.tangled.space.listSpaces#spaceView",
+								"type": "ref"
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"default": 500,
+						"maximum": 1000,
+						"minimum": 1
+					},
+					"cursor": {
+						"type": "string",
+						"description": "Pagination cursor from a previous response."
+					}
+				}
+			},
+			"description": "Private repos this mirror holds a lease on. Requires service auth from a configured service with this method in its `lxm`."
+		}
+	},
+	"lexicon": 1
+}

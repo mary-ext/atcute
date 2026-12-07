@@ -23,7 +23,22 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.repo.createRepo', {
 			did: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
 			/** Name of the repository. */
 			name: /*#__PURE__*/ v.recordKeyString(),
-			/** A source to clone from, populate this when forking or importing a repository. */
+			/**
+			 * Only the owner and collaborators can see a private repository. Can be made public later, not private
+			 * again.
+			 *
+			 * @default false
+			 */
+			private: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
+			/**
+			 * Retry a failed or partial import into an existing private repository with fresh credentials. Never
+			 * creates a repository.
+			 */
+			retryImport: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
+			/**
+			 * A source to clone from. An external URL with credentials requires private: true and is not saved in
+			 * the repository manifest.
+			 */
 			get source() {
 				return /*#__PURE__*/ v.optional(
 					/*#__PURE__*/ v.variant([

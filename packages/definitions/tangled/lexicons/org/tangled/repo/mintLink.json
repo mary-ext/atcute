@@ -1,0 +1,58 @@
+{
+	"id": "org.tangled.repo.mintLink",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["method", "params", "repo"],
+					"properties": {
+						"repo": {
+							"type": "string",
+							"format": "did",
+							"description": "Repo DID. Must match the calling token's audience."
+						},
+						"method": {
+							"type": "string",
+							"format": "nsid",
+							"description": "Read-only method the link opens. Must be one of: org.tangled.git.getArchive, org.tangled.git.getBlame, org.tangled.git.getBlob, org.tangled.git.getBranch, org.tangled.git.getDiff, org.tangled.git.getEntry, org.tangled.git.getTag, org.tangled.git.getTree, org.tangled.git.listBranches, org.tangled.git.listCommits, org.tangled.git.listLanguages, org.tangled.git.listRefs, org.tangled.git.listTags, com.atproto.repo.describeRepo, com.atproto.repo.getRecord, com.atproto.repo.listRecords, com.atproto.sync.getBlob, com.atproto.sync.getBlocks, com.atproto.sync.getLatestCommit, com.atproto.sync.getRecord, com.atproto.sync.getRepo, com.atproto.sync.getRepoStatus, com.atproto.sync.listBlobs, org.tangled.repo.listRecordVersions, org.tangled.space.listRepoOps."
+						},
+						"params": {
+							"type": "unknown",
+							"description": "Query parameters object whose values are strings, integers, booleans, or arrays of those (repeated in order). At most 32 pairs and 4 KiB encoded, with no empty key or `token`."
+						},
+						"download": {
+							"type": "string",
+							"maxLength": 255,
+							"minLength": 1,
+							"description": "Filename sent in `Content-Disposition: attachment` on 2xx responses."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["expiresAt", "url"],
+					"properties": {
+						"url": {
+							"type": "string",
+							"format": "uri",
+							"description": "The URL to open, with the token in its query."
+						},
+						"expiresAt": {
+							"type": "string",
+							"format": "datetime",
+							"description": "When the link expires."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Mint a short-lived URL that calls one of this knot's read-only methods as the caller, for a browser that can't send an Authorization header. Its `token` query parameter opens only this method with exactly these parameters. Service auth addressed to `repo`, from the owner or a collaborator of a private repo, or any account for a public one."
+		}
+	},
+	"lexicon": 1
+}

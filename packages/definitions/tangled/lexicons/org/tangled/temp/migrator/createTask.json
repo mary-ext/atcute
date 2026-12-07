@@ -41,6 +41,10 @@
 					"description": "requestId was previously used with different jobs."
 				},
 				{
+					"name": "NameInUse",
+					"description": "Another of the caller's migrations from a different source into the same name is still running or done."
+				},
+				{
 					"name": "GrantRequired",
 					"description": "Migrator is not authorized. Body contains the authorization URL."
 				}

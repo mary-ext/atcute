@@ -1,0 +1,36 @@
+{
+	"id": "org.tangled.temp.viewer.createSession",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"errors": [
+				{
+					"name": "AuthenticationRequired"
+				},
+				{
+					"name": "InvalidRequest",
+					"description": "`Origin` is not an allowed viewer origin."
+				},
+				{
+					"name": "MethodNotImplemented",
+					"description": "No viewer token signing key is configured."
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["expiresAt"],
+					"properties": {
+						"expiresAt": {
+							"type": "string",
+							"format": "datetime"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Set the viewer cookie (`__Host-tangled.api.viewer` for HTTPS, `tangled.api.viewer` for HTTP) for optional-auth reads when `Authorization` and `x-tangled-viewer` are absent. Requires service auth and an allowed `Origin`, and applies only to requests from allowed origins, same-site `Referer`s, or direct navigation."
+		}
+	},
+	"lexicon": 1
+}

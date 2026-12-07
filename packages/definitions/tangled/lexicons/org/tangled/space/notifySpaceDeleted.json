@@ -1,0 +1,24 @@
+{
+	"id": "org.tangled.space.notifySpaceDeleted",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["space"],
+					"properties": {
+						"space": {
+							"type": "string",
+							"format": "did",
+							"description": "Deleted repo DID."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Notify an indexer that a private repo was deleted and it should drop its copies. Best effort. Service auth from the knot, addressed to the indexer."
+		}
+	},
+	"lexicon": 1
+}

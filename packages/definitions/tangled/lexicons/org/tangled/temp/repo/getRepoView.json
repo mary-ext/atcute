@@ -1,0 +1,176 @@
+{
+	"id": "org.tangled.temp.repo.getRepoView",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "RecordNotFound"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"properties": {
+						"repo": {
+							"ref": "#repo",
+							"type": "ref"
+						},
+						"owner": {
+							"ref": "#owner",
+							"type": "ref"
+						},
+						"counts": {
+							"ref": "#counts",
+							"type": "ref"
+						},
+						"public": {
+							"type": "boolean",
+							"description": "The repository is visible without authentication."
+						},
+						"source": {
+							"ref": "#source",
+							"type": "ref"
+						},
+						"viewer": {
+							"ref": "#viewer",
+							"type": "ref"
+						},
+						"repoPds": {
+							"type": "string",
+							"format": "uri"
+						},
+						"complete": {
+							"type": "boolean",
+							"description": "False if optional metadata is incomplete. Counts are always complete."
+						},
+						"redirect": {
+							"type": "string",
+							"format": "handle"
+						}
+					},
+					"description": "A repository view with owner, repo, counts, public and complete, or a redirect-only response."
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["name", "owner"],
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"owner": {
+						"type": "string",
+						"format": "at-identifier"
+					},
+					"viewer": {
+						"type": "string",
+						"format": "did",
+						"description": "Actor for display state. Does not grant access to a private repository."
+					},
+					"canonicalOnly": {
+						"type": "boolean",
+						"description": "Return only redirect if the owner has a different canonical handle and the repository is visible."
+					}
+				}
+			}
+		},
+		"repo": {
+			"type": "object",
+			"required": ["uri", "value"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"git": {
+					"ref": "org.tangled.temp.repo.getRepoByName#gitInfo",
+					"type": "ref"
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"knot": {
+					"type": "string"
+				},
+				"value": {
+					"type": "unknown",
+					"description": "Embedded org.tangled.repo.manifest record."
+				}
+			}
+		},
+		"owner": {
+			"type": "object",
+			"required": ["did", "handle"],
+			"properties": {
+				"did": {
+					"type": "string",
+					"format": "did"
+				},
+				"handle": {
+					"type": "string",
+					"format": "handle"
+				}
+			}
+		},
+		"counts": {
+			"type": "object",
+			"required": ["forks", "issues", "pulls", "stars"],
+			"properties": {
+				"forks": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"pulls": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Open pull requests."
+				},
+				"stars": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Distinct actors who starred the repository."
+				},
+				"issues": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Open issues."
+				}
+			}
+		},
+		"source": {
+			"type": "object",
+			"required": ["name", "ownerHandle"],
+			"properties": {
+				"name": {
+					"type": "string"
+				},
+				"ownerHandle": {
+					"type": "string",
+					"format": "at-identifier"
+				}
+			}
+		},
+		"viewer": {
+			"type": "object",
+			"required": ["role"],
+			"properties": {
+				"role": {
+					"enum": ["collaborator", "none", "owner"],
+					"type": "string"
+				},
+				"starRkey": {
+					"type": "string",
+					"format": "record-key"
+				},
+				"subscriptionRkey": {
+					"type": "string",
+					"format": "record-key"
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

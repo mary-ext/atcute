@@ -1,0 +1,23 @@
+{
+	"id": "org.tangled.temp.viewer.deleteSession",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"errors": [
+				{
+					"name": "InvalidRequest",
+					"description": "`Origin` is not an allowed viewer origin."
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"properties": {}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Clear the viewer cookie (`__Host-tangled.api.viewer` for HTTPS, `tangled.api.viewer` for HTTP). Requires an allowed `Origin`, no auth."
+		}
+	},
+	"lexicon": 1
+}

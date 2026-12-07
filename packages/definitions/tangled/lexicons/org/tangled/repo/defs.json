@@ -47,6 +47,14 @@
 					"ref": "#viewerState",
 					"type": "ref"
 				},
+				"private": {
+					"type": "boolean",
+					"description": "True for a private repo. Only the owner and collaborators can see the repo."
+				},
+				"syncing": {
+					"type": "boolean",
+					"description": "True while a private repo is still syncing and may be incomplete. Only the owner and collaborators see it."
+				},
 				"createdAt": {
 					"type": "string",
 					"format": "datetime"

@@ -1,0 +1,10 @@
+{
+	"id": "org.tangled.git.uploadPack",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"description": "No-op xrpc endpoint for `git-fetch` permission scope. A receivePack token reads too."
+		}
+	},
+	"lexicon": 1
+}

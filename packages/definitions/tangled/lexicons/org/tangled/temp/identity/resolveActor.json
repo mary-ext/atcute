@@ -1,0 +1,93 @@
+{
+	"id": "org.tangled.temp.identity.resolveActor",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "RecordNotFound"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["actor"],
+					"properties": {
+						"repo": {
+							"ref": "#repoView",
+							"type": "ref"
+						},
+						"actor": {
+							"ref": "#actorDoc",
+							"type": "ref"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["identifier"],
+				"properties": {
+					"name": {
+						"type": "string",
+						"description": "Repository name, when identifier is the owner."
+					},
+					"identifier": {
+						"type": "string",
+						"format": "at-identifier"
+					}
+				}
+			},
+			"description": "Resolve an account, or a repository the viewer can see by owner and name or by its DID. Anything hidden answers RecordNotFound."
+		},
+		"actorDoc": {
+			"type": "object",
+			"required": ["did", "handle"],
+			"properties": {
+				"did": {
+					"type": "string",
+					"format": "did"
+				},
+				"pds": {
+					"type": "string",
+					"format": "uri"
+				},
+				"handle": {
+					"type": "string",
+					"format": "handle"
+				},
+				"signing_key": {
+					"type": "string"
+				}
+			}
+		},
+		"repoView": {
+			"type": "object",
+			"required": ["uri", "value"],
+			"properties": {
+				"cid": {
+					"type": "string",
+					"format": "cid"
+				},
+				"git": {
+					"ref": "org.tangled.temp.repo.getRepoByName#gitInfo",
+					"type": "ref"
+				},
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"knot": {
+					"type": "string",
+					"description": "Host of the knot named by the #tangled_knot service in the repo's DID document. Absent when it names none."
+				},
+				"value": {
+					"type": "unknown",
+					"description": "Embedded org.tangled.repo.manifest record."
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

@@ -7,9 +7,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.repo.mintToken', {
 	input: {
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
-			/** Audience of the minted token, a DID service ref for the service, that the token is addressed to. */
+			/** The repo's named spindle for spindle methods, or an indexer the repo allows for other methods. */
 			aud: /*#__PURE__*/ v.didString(),
-			/** Unix seconds. Must be in the future, and at most 60s after mint time. */
+			/** Unix seconds. Must be in the future; the knot caps it at 60s after mint time. */
 			exp: /*#__PURE__*/ v.integer(),
 			/** Lexicon method to which minted token binds. */
 			lxm: /*#__PURE__*/ v.nsidString(),
