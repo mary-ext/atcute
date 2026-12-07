@@ -1,12 +1,34 @@
 import type {} from '@atcute/lexicons';
 import * as v from '@atcute/lexicons/validations';
 
+import * as PubLeafletAudience from '../audience.ts';
+
 const _mainSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('pub.leaflet.blocks.membersOnlyDelimiter')),
-	/** Whether access is available to all subscribers, all paid members, or selected paid tiers. */
-	audience: /*#__PURE__*/ v.string<'paid' | 'subscribers' | 'tiers' | (string & {})>(),
-	/** Paid tier ids that grant access when audience is tiers. An empty selection grants no membership access. */
-	tierIds: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(/*#__PURE__*/ v.string())),
+	/** Who can read past the delimiter. */
+	get audience() {
+		return /*#__PURE__*/ v.variant([
+			PubLeafletAudience.paidSchema,
+			PubLeafletAudience.subscribersSchema,
+			PubLeafletAudience.tiersSchema,
+		]);
+	},
+	/** When an early-access gate widens to widerReleaseAudience. Absent when the gate never widens. */
+	widerReleaseAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
+	/**
+	 * Who can read past the delimiter once widerReleaseAt passes, in addition to the original audience. public
+	 * removes the gate entirely.
+	 */
+	get widerReleaseAudience() {
+		return /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.variant([
+				PubLeafletAudience.paidSchema,
+				PubLeafletAudience.publicSchema,
+				PubLeafletAudience.subscribersSchema,
+				PubLeafletAudience.tiersSchema,
+			]),
+		);
+	},
 });
 
 type main$schematype = typeof _mainSchema;

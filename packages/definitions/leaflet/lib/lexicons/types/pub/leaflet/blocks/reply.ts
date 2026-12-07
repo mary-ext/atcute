@@ -1,8 +1,22 @@
 import type {} from '@atcute/lexicons';
 import * as v from '@atcute/lexicons/validations';
 
+import * as PubLeafletAudience from '../audience.ts';
+
 const _mainSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('pub.leaflet.blocks.reply')),
+	/** Who may reply. Absent means anyone. Checked when a reply is submitted. */
+	get audience() {
+		return /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.variant([
+				PubLeafletAudience.followersSchema,
+				PubLeafletAudience.followsSchema,
+				PubLeafletAudience.paidSchema,
+				PubLeafletAudience.subscribersSchema,
+				PubLeafletAudience.tiersSchema,
+			]),
+		);
+	},
 	/**
 	 * Label for the button readers use to submit a reply.
 	 *
@@ -15,6 +29,8 @@ const _mainSchema = /*#__PURE__*/ v.object({
 			/*#__PURE__*/ v.stringGraphemes(0, 50),
 		]),
 	),
+	/** When the block stops taking replies. Absent means it never closes. Checked when a reply is submitted. */
+	closesAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/**
 	 * Tells this block apart from the document's other blocks of its type; interaction records name it in their
 	 * `block` field. Records without a matching key belong to the first block of the type.

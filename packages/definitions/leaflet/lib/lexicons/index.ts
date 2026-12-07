@@ -1,3 +1,4 @@
+export * as PubLeafletAudience from './types/pub/leaflet/audience.ts';
 export * as PubLeafletBlocksBlockquote from './types/pub/leaflet/blocks/blockquote.ts';
 export * as PubLeafletBlocksBskyPost from './types/pub/leaflet/blocks/bskyPost.ts';
 export * as PubLeafletBlocksButton from './types/pub/leaflet/blocks/button.ts';
