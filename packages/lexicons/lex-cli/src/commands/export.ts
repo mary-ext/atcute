@@ -1,86 +1,139 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { LexiconDoc } from '@atcute/lexicon-doc';
+import { type CommandOutcome, EXIT_ERROR, EXIT_OK, formatErrorMessage, hasErrors } from '../diagnostics.ts';
+import { loadProject } from '../project.ts';
 
-import pc from 'picocolors';
+/** options for exporting owned lexicons as canonical JSON */
+export interface ExportOptions {
+	/** explicit path to `lex.config.{ts,js}` */
+	configPath?: string;
+	/** working directory for config discovery */
+	cwd?: string;
+}
 
-import type { ExportCommand } from '../cli.ts';
-import { type ExportConfig, type NormalizedConfig, loadConfig } from '../config.ts';
-import { type Formatter, createFormatter } from '../formatter.ts';
-import { loadLexicons } from '../lexicon-loader.ts';
-
-/**
- * ensures export configuration is present
- *
- * @param config the normalized config
- * @returns the export config
- */
-const ensureExportConfig = (config: NormalizedConfig): ExportConfig => {
-	if (!config.export) {
-		console.error(pc.bold(pc.red(`export configuration missing`)));
-		process.exit(1);
-	}
-
-	return config.export;
-};
-
-const writeLexicon = async (
-	outdir: string,
-	nsid: string,
-	doc: LexiconDoc,
-	formatter: Formatter,
-): Promise<void> => {
-	const nsidPath = nsid.replaceAll('.', '/');
-	const target = path.join(outdir, `${nsidPath}.json`);
-	const dirname = path.dirname(target);
-
-	const code = await formatter.format(JSON.stringify(doc, null, 2), target);
-
-	await fs.mkdir(dirname, { recursive: true });
-	await fs.writeFile(target, code);
-};
+/** result payload returned by `runExport` */
+export interface ExportResult {
+	/** absolute path to the export output directory */
+	outdir: string;
+	/** number of lexicon JSON files written */
+	filesWritten: number;
+}
 
 /**
- * runs the export command to write lexicon documents as JSON files
+ * exports owned lexicons (`config.lexicons`) as canonicalized JSON files into `export.outdir`. vendored
+ * dependencies are never exported.
  *
- * @param args parsed command arguments
+ * @param options command options
+ * @returns structured command outcome with export summary and diagnostics
  */
-export const handler = async (args: ExportCommand): Promise<void> => {
-	const config = await loadConfig(args.config);
-	const exportConfig = ensureExportConfig(config);
+export const runExport = async (options: ExportOptions = {}): Promise<CommandOutcome<ExportResult>> => {
+	const { project, diagnostics } = await loadProject({
+		configPath: options.configPath,
+		cwd: options.cwd,
+		includeDependencies: false,
+		includeExternalMappings: false,
+	});
 
-	// use export.files if specified, otherwise fall back to generate.files
-	const files = exportConfig.files ?? config.generate?.files;
-	if (!files || files.length === 0) {
-		console.error(pc.bold(pc.red(`export.files or generate.files must be specified`)));
-		process.exit(1);
+	if (project === undefined) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
 	}
 
-	const outdir = path.resolve(config.root, exportConfig.outdir);
-	const formatter = await createFormatter(config.formatter, config.root);
+	const exportConfig = project.config.export;
+	if (exportConfig === undefined) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'missing_config_section',
+			message: `export configuration is missing`,
+			hint: `add an "export" section with an "outdir" to your lex.config`,
+			location: { path: 'export' },
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	if (project.config.lexicons === undefined) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'missing_config_section',
+			message: `no owned lexicons configured for export`,
+			hint: `configure top-level "lexicons" globs in your lex.config`,
+			location: { path: 'lexicons' },
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	if (hasErrors(diagnostics)) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	const outdir = path.resolve(project.config.root, exportConfig.outdir);
+
+	if (project.owned.length === 0) {
+		diagnostics.push({
+			severity: 'warning',
+			code: 'no_lexicons_found',
+			message: `no owned lexicons matched configured globs`,
+		});
+		return {
+			ok: true,
+			exitCode: EXIT_OK,
+			diagnostics,
+			result: { outdir, filesWritten: 0 },
+		};
+	}
+
+	const [{ createFormatter }, { canonicalizeArrays, canonicalizeKeys }] = await Promise.all([
+		import('../formatter.ts'),
+		import('../utils/canonicalize.ts'),
+	]);
+
+	const formatter = await createFormatter(project.config.formatter, project.config.root, {
+		onWarning: (message, filepath) => {
+			diagnostics.push({
+				severity: 'warning',
+				code: 'formatter_warning',
+				message,
+				location: { file: path.relative(project.config.root, filepath) },
+			});
+		},
+	});
 
 	try {
-		// load lexicons from files
-		const loaded = await loadLexicons(files, config.root);
-
-		if (loaded.length === 0) {
-			console.warn(pc.yellow(`warning: no lexicons found to export`));
-			return;
-		}
-
-		// clean output directory if requested
 		if (exportConfig.clean) {
 			await fs.rm(outdir, { recursive: true, force: true });
 		}
 
 		await fs.mkdir(outdir, { recursive: true });
 
-		// write each lexicon as JSON
-		await Promise.all(loaded.map(({ nsid, doc }) => writeLexicon(outdir, nsid, doc, formatter)));
+		await Promise.all(
+			project.owned.map(async ({ nsid, doc }) => {
+				const nsidPath = nsid.replaceAll('.', '/');
+				const target = path.join(outdir, `${nsidPath}.json`);
+				const canonical = canonicalizeKeys(canonicalizeArrays(doc));
+				const code = await formatter.format(JSON.stringify(canonical, null, 2) + '\n', target);
 
-		console.log(pc.green(`exported ${loaded.length} lexicon(s) to ${outdir}`));
+				await fs.mkdir(path.dirname(target), { recursive: true });
+				await fs.writeFile(target, code);
+			}),
+		);
+	} catch (err) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'write_error',
+			message: `failed to write exported lexicons: ${formatErrorMessage(err)}`,
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
 	} finally {
 		await formatter.dispose();
 	}
+
+	return {
+		ok: true,
+		exitCode: EXIT_OK,
+		diagnostics,
+		result: {
+			outdir,
+			filesWritten: project.owned.length,
+		},
+	};
 };

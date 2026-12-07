@@ -1,9 +1,6 @@
 import { spawn } from 'node:child_process';
 
-import pc from 'picocolors';
-
 import type { FormatterConfig } from './config.ts';
-import { createLspClient } from './lsp-client.ts';
 
 /** formats source code */
 export interface Formatter {
@@ -152,6 +149,7 @@ const createBaseFormatter = async (config: FormatterConfig, root: string): Promi
 			};
 		}
 		case 'lsp': {
+			const { createLspClient } = await import('./lsp-client.ts');
 			const client = await createLspClient(config.command, root);
 			const semaphore = new Semaphore(1);
 
@@ -176,7 +174,11 @@ const createBaseFormatter = async (config: FormatterConfig, root: string): Promi
 // may be oscillating, so stop rather than loop forever
 const MAX_AUTO_PASSES = 5;
 
-const withPasses = (base: Formatter, passes: 'auto' | number): Formatter => {
+const withPasses = (
+	base: Formatter,
+	passes: 'auto' | number,
+	onWarning?: (message: string, filepath: string) => void,
+): Formatter => {
 	if (passes === 1) {
 		return base;
 	}
@@ -194,7 +196,7 @@ const withPasses = (base: Formatter, passes: 'auto' | number): Formatter => {
 					current = next;
 				}
 
-				console.warn(pc.yellow(`formatter did not stabilize after ${MAX_AUTO_PASSES} passes: ${filepath}`));
+				onWarning?.(`formatter did not stabilize after ${MAX_AUTO_PASSES} passes`, filepath);
 				return current;
 			}
 
@@ -209,16 +211,27 @@ const withPasses = (base: Formatter, passes: 'auto' | number): Formatter => {
 	};
 };
 
+/** options for creating a formatter instance */
+export interface CreateFormatterOptions {
+	/** optional callback invoked for non-fatal formatter warnings */
+	onWarning?: (message: string, filepath: string) => void;
+}
+
 /**
  * creates a formatter from the given configuration
  *
  * @param config formatter configuration
  * @param root project root for config resolution
+ * @param options optional callbacks
  * @returns a formatter instance, repeating per `config.passes`
  */
-export const createFormatter = async (config: FormatterConfig, root: string): Promise<Formatter> => {
+export const createFormatter = async (
+	config: FormatterConfig,
+	root: string,
+	options: CreateFormatterOptions = {},
+): Promise<Formatter> => {
 	const base = await createBaseFormatter(config, root);
 	// kempt is idempotent, so it has no `passes` knob and always runs once
 	const passes = config.type === 'kempt' ? 1 : config.passes;
-	return withPasses(base, passes);
+	return withPasses(base, passes, options.onWarning);
 };

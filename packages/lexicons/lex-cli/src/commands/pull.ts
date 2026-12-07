@@ -1,212 +1,150 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-import { type LexiconDoc, lexiconDoc, refineLexiconDoc } from '@atcute/lexicon-doc';
+import type { Nsid } from '@atcute/lexicons/syntax';
 
-import pc from 'picocolors';
-import * as v from 'valibot';
+import { type SourceConfig, loadConfig } from '../config.ts';
+import { type CommandOutcome, EXIT_ERROR, EXIT_OK, formatErrorMessage, hasErrors } from '../diagnostics.ts';
+import type { PullSourceResult, PulledLexicon, SourceLocation } from '../pull-sources/types.ts';
 
-import type { PullCommand } from '../cli.ts';
-import { type NormalizedConfig, type PullConfig, type SourceConfig, loadConfig } from '../config.ts';
-import { type Formatter, createFormatter } from '../formatter.ts';
-import { pullAtprotoSource } from '../pull-sources/atproto.ts';
-import { pullGitSource } from '../pull-sources/git.ts';
-import type { PullResult, PulledLexicon, SourceLocation } from '../pull-sources/types.ts';
-import { canonicalizeArrays, canonicalizeKeys } from '../utils/canonicalize.ts';
-import { printValibotIssues } from '../utils/issues.ts';
-
-interface SourceRevision {
-	source: SourceConfig;
-	rev?: string;
+/** options for pulling configured lexicon dependencies */
+export interface PullOptions {
+	/** explicit path to `lex.config.{ts,js}` */
+	configPath?: string;
+	/** working directory for config discovery */
+	cwd?: string;
 }
 
-const ensurePullConfig = (config: NormalizedConfig): PullConfig => {
-	if (!config.pull) {
-		console.error(pc.bold(pc.red(`pull configuration missing`)));
-		process.exit(1);
-	}
+/** result payload returned by `runPull` */
+export interface PullResult {
+	/** absolute path to `dependencies.outdir` */
+	outdir: string;
+	/** number of lexicon files written */
+	filesWritten: number;
+}
 
-	return config.pull;
-};
-
-const parseLexiconFile = async (loc: SourceLocation): Promise<LexiconDoc> => {
-	let source: string;
-
-	try {
-		source = await fs.readFile(loc.absolutePath, 'utf8');
-	} catch (err) {
-		console.error(
-			pc.bold(pc.red(`file read error for ${loc.relativePath} when pulling ${loc.sourceDescription}`)),
-		);
-		console.error(`found in ${loc.absolutePath}`);
-		console.error(err);
-		process.exit(1);
-	}
-
-	let json: unknown;
-	try {
-		json = JSON.parse(source);
-	} catch (err) {
-		console.error(
-			pc.bold(pc.red(`json parse error in ${loc.relativePath} when pulling ${loc.sourceDescription}`)),
-		);
-		console.error(`found in ${loc.absolutePath}`);
-		console.error(err);
-		process.exit(1);
-	}
-
-	const result = v.safeParse(lexiconDoc, json);
-	if (!result.success) {
-		console.error(
-			pc.bold(
-				pc.red(`schema validation failed for ${loc.relativePath} when pulling ${loc.sourceDescription}`),
-			),
-		);
-		console.error(`found in ${loc.absolutePath}`);
-		printValibotIssues(result.issues);
-		process.exit(1);
-	}
-
-	const issues = refineLexiconDoc(result.output, true);
-	if (issues.length > 0) {
-		console.error(
-			pc.bold(pc.red(`lint validation failed for ${loc.relativePath} when pulling ${loc.sourceDescription}`)),
-		);
-		console.error(`found in ${loc.absolutePath}`);
-
-		for (const issue of issues) {
-			console.log(`- ${issue.message} at .${issue.path.join('.')}`);
-		}
-
-		process.exit(1);
-	}
-
-	return result.output;
-};
-
-const writeLexicon = async (
-	outdir: string,
-	nsid: string,
-	doc: LexiconDoc,
-	formatter: Formatter,
-): Promise<void> => {
-	const nsidPath = nsid.replaceAll('.', '/');
-	const target = path.join(outdir, `${nsidPath}.json`);
-	const dirname = path.dirname(target);
-
-	const code = await formatter.format(
-		JSON.stringify(canonicalizeKeys(canonicalizeArrays(doc)), null, 2),
-		target,
-	);
-
-	await fs.mkdir(dirname, { recursive: true });
-	await fs.writeFile(target, code);
-};
-
-const pullSource = async (source: SourceConfig): Promise<PullResult> => {
+const pullSource = async (source: SourceConfig): Promise<PullSourceResult> => {
 	switch (source.type) {
 		case 'git': {
-			return pullGitSource(source, parseLexiconFile);
+			const { pullGitSource } = await import('../pull-sources/git.ts');
+			return pullGitSource(source);
 		}
 		case 'atproto': {
+			const { pullAtprotoSource } = await import('../pull-sources/atproto.ts');
 			return pullAtprotoSource(source);
 		}
 	}
 };
 
-const writeSourceReadme = async (
-	outdir: string,
-	revisions: SourceRevision[],
-	formatter: Formatter,
-): Promise<void> => {
-	const lines = [
-		'# lexicon sources',
-		'',
-		'this directory contains lexicon documents pulled from the following sources:',
-		'',
-	];
+/**
+ * pulls vendored lexicon dependencies from configured upstream sources into `dependencies.outdir`
+ *
+ * @param options command options
+ * @returns structured command outcome with pull summary and diagnostics
+ */
+export const runPull = async (options: PullOptions = {}): Promise<CommandOutcome<PullResult>> => {
+	const { config, diagnostics } = await loadConfig({
+		configPath: options.configPath,
+		cwd: options.cwd,
+	});
 
-	for (const { source, rev } of revisions) {
-		switch (source.type) {
-			case 'git': {
-				lines.push(`- ${source.remote}${source.ref ? ` (ref: ${source.ref})` : ``}`);
-				if (rev) {
-					lines.push(`  - commit: ${rev}`);
-				}
-				break;
+	if (config === undefined) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	const depsConfig = config.dependencies;
+	if (depsConfig === undefined) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'missing_config_section',
+			message: `dependencies configuration is missing`,
+			hint: `add a "dependencies" section with "outdir" and "sources" to your lex.config`,
+			location: { path: 'dependencies' },
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	const outdir = path.resolve(config.root, depsConfig.outdir);
+	const seen = new Map<Nsid, SourceLocation>();
+	const collected: PulledLexicon[] = [];
+
+	for (const source of depsConfig.sources) {
+		const result = await pullSource(source);
+		diagnostics.push(...result.diagnostics);
+
+		for (const [nsid, entry] of result.pulled) {
+			const existing = seen.get(nsid);
+			if (existing !== undefined) {
+				diagnostics.push({
+					severity: 'error',
+					code: 'lexicon_duplicate',
+					message: `duplicate lexicon "${nsid}" from ${entry.location.sourceDescription} (already pulled from ${existing.sourceDescription})`,
+					location: { file: entry.location.relativePath, nsid },
+				});
+				continue;
 			}
-			case 'atproto': {
-				if (source.mode === 'nsids') {
-					lines.push(`- atproto (nsids: ${source.nsids.join(', ')})`);
-				} else {
-					lines.push(
-						`- atproto (authority: ${source.authority}${source.pattern ? `, pattern: ${source.pattern.join(', ')}` : ''})`,
-					);
-				}
-				break;
-			}
+
+			seen.set(nsid, entry.location);
+			collected.push(entry);
 		}
 	}
 
-	lines.push('');
+	if (hasErrors(diagnostics)) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
 
-	const content = lines.join('\n');
-	const target = path.join(outdir, 'README.md');
-	const formatted = await formatter.format(content, target);
+	const [{ createFormatter }, { canonicalizeArrays, canonicalizeKeys }] = await Promise.all([
+		import('../formatter.ts'),
+		import('../utils/canonicalize.ts'),
+	]);
 
-	await fs.writeFile(target, formatted);
-};
-
-/**
- * runs the pull command to fetch lexicon documents from configured sources
- *
- * @param args parsed command arguments
- */
-export const handler = async (args: PullCommand): Promise<void> => {
-	const config = await loadConfig(args.config);
-	const pullConfig = ensurePullConfig(config);
-
-	const outdir = path.resolve(config.root, pullConfig.outdir);
-	const formatter = await createFormatter(config.formatter, config.root);
+	const formatter = await createFormatter(config.formatter, config.root, {
+		onWarning: (message, filepath) => {
+			diagnostics.push({
+				severity: 'warning',
+				code: 'formatter_warning',
+				message,
+				location: { file: path.relative(config.root, filepath) },
+			});
+		},
+	});
 
 	try {
-		const seen = new Map<string, SourceLocation>();
-		const collected: PulledLexicon[] = [];
-		const sourceRevisions: SourceRevision[] = [];
-
-		for (const source of pullConfig.sources) {
-			const result = await pullSource(source);
-
-			sourceRevisions.push({ source, rev: result.rev });
-
-			for (const [nsid, entry] of result.pulled) {
-				const existing = seen.get(nsid);
-
-				if (existing) {
-					console.error(pc.bold(pc.red(`duplicate lexicon "${nsid}"`)));
-					console.error(`- found ${entry.location.relativePath} from ${entry.location.sourceDescription}`);
-					console.error(`  at ${entry.location.absolutePath}`);
-					console.error(`- already found ${existing.relativePath} from ${existing.sourceDescription}`);
-					console.error(`  at ${existing.absolutePath}`);
-					process.exit(1);
-				}
-
-				seen.set(nsid, entry.location);
-				collected.push(entry);
-			}
-		}
-
-		if (pullConfig.clean) {
+		if (depsConfig.clean) {
 			await fs.rm(outdir, { recursive: true, force: true });
 		}
 
 		await fs.mkdir(outdir, { recursive: true });
 
-		await Promise.all([
-			...collected.map((entry) => writeLexicon(outdir, entry.nsid, entry.doc, formatter)),
-			writeSourceReadme(outdir, sourceRevisions, formatter),
-		]);
+		await Promise.all(
+			collected.map(async (entry) => {
+				const nsidPath = entry.nsid.replaceAll('.', '/');
+				const target = path.join(outdir, `${nsidPath}.json`);
+				const canonical = canonicalizeKeys(canonicalizeArrays(entry.doc));
+				const code = await formatter.format(JSON.stringify(canonical, null, 2) + '\n', target);
+
+				await fs.mkdir(path.dirname(target), { recursive: true });
+				await fs.writeFile(target, code);
+			}),
+		);
+	} catch (err) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'write_error',
+			message: `failed to write pulled lexicons: ${formatErrorMessage(err)}`,
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
 	} finally {
 		await formatter.dispose();
 	}
+
+	return {
+		ok: true,
+		exitCode: EXIT_OK,
+		diagnostics,
+		result: {
+			outdir,
+			filesWritten: collected.length,
+		},
+	};
 };

@@ -8,7 +8,7 @@ import {
 	WebDidDocumentResolver,
 	WellKnownHandleResolver,
 } from '@atcute/identity-resolver';
-import { type LexiconDoc, refineLexiconDoc } from '@atcute/lexicon-doc';
+import { refineLexiconDoc } from '@atcute/lexicon-doc';
 import { DohJsonLexiconAuthorityResolver, LexiconSchemaResolver } from '@atcute/lexicon-resolver';
 import {
 	type AtprotoDid,
@@ -18,25 +18,16 @@ import {
 	parseCanonicalResourceUri,
 } from '@atcute/lexicons/syntax';
 
-import pc from 'picocolors';
-
 import type { AtprotoSourceConfig } from '../config.ts';
+import { type Diagnostic, formatErrorMessage } from '../diagnostics.ts';
+import { matchesLexiconPattern } from '../utils/nsid-pattern.ts';
 
-import type { PullResult, SourceLocation } from './types.ts';
+import type { PullSourceResult, PulledLexicon, SourceLocation } from './types.ts';
 
-/**
- * discovers all published lexicons for an authority by listing records in the com.atproto.lexicon.schema
- * collection
- *
- * @param authority the authority DID
- * @param didResolver DID document resolver
- * @returns array of NSID strings
- */
 const discoverLexiconsForAuthority = async (
 	authority: AtprotoDid,
 	didResolver: DidDocumentResolver,
 ): Promise<Nsid[]> => {
-	// resolve DID to get PDS endpoint
 	const didDocument = await didResolver.resolve(authority);
 	const pdsEndpoint = getPdsEndpoint(didDocument);
 
@@ -44,7 +35,6 @@ const discoverLexiconsForAuthority = async (
 		throw new Error(`no pds service in did document; did=${authority}`);
 	}
 
-	// call com.atproto.repo.listRecords to get all lexicon schema records
 	const nsids: Nsid[] = [];
 	let cursor: string | undefined;
 
@@ -70,7 +60,6 @@ const discoverLexiconsForAuthority = async (
 			cursor?: string;
 		} = await response.json();
 
-		// extract NSIDs from record keys (the rkey in at://did/collection/rkey)
 		for (const record of data.records) {
 			let nsid: string;
 			try {
@@ -96,10 +85,12 @@ const discoverLexiconsForAuthority = async (
  * pulls lexicon documents from AT Protocol network resolution
  *
  * @param source atproto source configuration
- * @returns pulled lexicons and ISO timestamp
+ * @returns pulled lexicons and collected diagnostics
  */
-export const pullAtprotoSource = async (source: AtprotoSourceConfig): Promise<PullResult> => {
-	// create resolver instances (reusable across NSIDs)
+export const pullAtprotoSource = async (source: AtprotoSourceConfig): Promise<PullSourceResult> => {
+	const pulled = new Map<Nsid, PulledLexicon>();
+	const diagnostics: Diagnostic[] = [];
+
 	const authorityResolver = new DohJsonLexiconAuthorityResolver({
 		dohUrl: 'https://cloudflare-dns.com/dns-query',
 	});
@@ -125,95 +116,96 @@ export const pullAtprotoSource = async (source: AtprotoSourceConfig): Promise<Pu
 		},
 	});
 
-	const pulled = new Map<string, { nsid: string; doc: LexiconDoc; location: SourceLocation }>();
-	const errors: Array<{ nsid: string; error: unknown }> = [];
-
 	let nsids: Nsid[];
 	let authorityDid: AtprotoDid | null = null;
 	let sourceDesc: string;
-	let sourceName: string | null = null;
 
 	if (source.mode === 'nsids') {
 		nsids = source.nsids;
 		sourceDesc = `atproto (${nsids.length} nsids)`;
 	} else {
-		// mode 2: authority-based
-		// step 2a: resolve authority (handle -> DID if needed)
-		let resolvedDid: AtprotoDid;
 		const handle = isHandle(source.authority) ? source.authority : null;
 
 		try {
 			if (isAtprotoDid(source.authority)) {
-				resolvedDid = source.authority;
+				authorityDid = source.authority;
 			} else if (handle) {
-				resolvedDid = await handleResolver.resolve(handle);
+				authorityDid = await handleResolver.resolve(handle);
 			} else {
-				console.error(pc.bold(pc.red(`invalid authority: ${source.authority}`)));
-				console.error(`must be a valid DID or handle`);
-				process.exit(1);
+				diagnostics.push({
+					severity: 'error',
+					code: 'pull_authority_error',
+					message: `invalid authority "${source.authority}": must be a valid DID or handle`,
+				});
+				return { pulled, diagnostics };
 			}
-
-			authorityDid = resolvedDid;
-			sourceDesc = `atproto (authority: ${authorityDid})`;
-			sourceName = handle ?? authorityDid;
 		} catch (err) {
-			console.error(pc.bold(pc.red(`failed to resolve authority: ${source.authority}`)));
-			console.error(err);
-			process.exit(1);
+			diagnostics.push({
+				severity: 'error',
+				code: 'pull_authority_error',
+				message: `failed to resolve authority "${source.authority}": ${formatErrorMessage(err)}`,
+			});
+			return { pulled, diagnostics };
 		}
 
-		// step 2b: discover all lexicons for this authority
+		sourceDesc = `atproto (authority: ${authorityDid})`;
+
 		try {
 			nsids = await discoverLexiconsForAuthority(authorityDid, didResolver);
 		} catch (err) {
-			console.error(pc.bold(pc.red(`failed to discover lexicons for ${sourceName}`)));
-			console.error(err);
-			process.exit(1);
+			diagnostics.push({
+				severity: 'error',
+				code: 'pull_discovery_error',
+				message: `failed to discover lexicons for "${source.authority}": ${formatErrorMessage(err)}`,
+			});
+			return { pulled, diagnostics };
 		}
 
-		// step 2c: filter by pattern if specified
 		if (source.pattern) {
-			nsids = nsids.filter((nsid) => {
-				return source.pattern!.some((pattern) => {
-					if (pattern.endsWith('.*')) {
-						const prefix = pattern.slice(0, -2);
-						return nsid === prefix || nsid.startsWith(prefix + '.');
-					}
-					return nsid === pattern;
-				});
-			});
+			nsids = nsids.filter((nsid) => source.pattern!.some((pattern) => matchesLexiconPattern(nsid, pattern)));
 		}
 
 		if (nsids.length === 0) {
-			console.warn(pc.yellow(`warning: no lexicons found for ${sourceName}`));
+			diagnostics.push({
+				severity: 'warning',
+				code: 'pull_no_lexicons',
+				message: `no lexicons found for authority "${source.authority}"`,
+			});
 		}
 	}
 
-	// fetch each NSID
-	let fetchedCount = 0;
 	for (const nsid of nsids) {
 		try {
-			// step 1: resolve authority from NSID (DNS)
 			const resolvedAuthority = await authorityResolver.resolve(nsid);
 
-			// step 2: cross-verify authority if in authority-based mode
 			if (authorityDid && resolvedAuthority !== authorityDid) {
-				throw new Error(
-					`authority mismatch: NSID ${nsid} claims authority ${resolvedAuthority} but expected ${authorityDid}`,
-				);
+				diagnostics.push({
+					severity: 'error',
+					code: 'pull_authority_mismatch',
+					message: `NSID "${nsid}" resolves to authority ${resolvedAuthority}, expected ${authorityDid}`,
+					location: { nsid },
+				});
+				continue;
 			}
 
-			// step 3: fetch schema from authority's PDS
 			const resolved = await schemaResolver.resolve(resolvedAuthority, nsid);
 
-			// step 4: lint the lexicon document
 			const issues = refineLexiconDoc(resolved.schema, true);
 			if (issues.length > 0) {
-				const messages = issues.map((i) => `  .${i.path.join('.')}: ${i.message}`).join('\n');
-				throw new Error(`lint validation failed:\n${messages}`);
+				for (const issue of issues) {
+					diagnostics.push({
+						severity: 'error',
+						code: 'lexicon_lint_error',
+						message: issue.message,
+						location: {
+							nsid,
+							...(issue.path.length > 0 ? { path: issue.path.join('.') } : undefined),
+						},
+					});
+				}
+				continue;
 			}
 
-			// create in-memory location (no file on disk yet)
 			const location: SourceLocation = {
 				absolutePath: `<atproto:${nsid}>`,
 				relativePath: `${nsid}.json`,
@@ -224,25 +216,19 @@ export const pullAtprotoSource = async (source: AtprotoSourceConfig): Promise<Pu
 				nsid,
 				doc: resolved.schema,
 				location,
+				uri: resolved.uri,
+				authority: resolvedAuthority,
+				recordCid: resolved.cid,
 			});
-			fetchedCount++;
-			console.log(`${pc.green('+')} ${nsid}`);
 		} catch (err) {
-			// best-effort: collect errors but continue
-			errors.push({ nsid, error: err });
+			diagnostics.push({
+				severity: 'error',
+				code: 'pull_atproto_error',
+				message: `failed to fetch "${nsid}": ${formatErrorMessage(err)}`,
+				location: { nsid },
+			});
 		}
 	}
 
-	// report all errors at end
-	if (errors.length > 0) {
-		console.warn(pc.yellow(`\nwarning: failed to fetch ${errors.length} lexicon(s):`));
-		for (const { nsid, error } of errors) {
-			console.warn(`  - ${nsid}: ${error instanceof Error ? error.message : String(error)}`);
-		}
-	}
-
-	const suffix = sourceName ? ` from ${pc.cyan(sourceName)}` : '';
-	console.log(`pulled ${pc.cyan(fetchedCount.toString())} lexicons${suffix}`);
-
-	return { pulled };
+	return { pulled, diagnostics };
 };

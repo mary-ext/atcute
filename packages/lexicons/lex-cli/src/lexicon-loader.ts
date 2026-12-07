@@ -3,40 +3,44 @@ import * as path from 'node:path';
 import * as url from 'node:url';
 
 import { type LexiconDoc, lexiconDoc, refineLexiconDoc } from '@atcute/lexicon-doc';
-import { type LexDocumentBuilder, build } from '@atcute/lexicon-doc/builder';
+import type { LexDocumentBuilder } from '@atcute/lexicon-doc/builder';
+import type { Nsid } from '@atcute/lexicons/syntax';
 
-import pc from 'picocolors';
 import * as v from 'valibot';
 
-import { printValibotIssues } from './utils/issues.ts';
+import { type Diagnostic, formatErrorMessage } from './diagnostics.ts';
+import { valibotIssuesToDiagnostics } from './utils/valibot.ts';
 
-/** file extensions recognized as module files */
-const MODULE_EXTENSIONS = new Set(['.js', '.cjs', '.mjs', '.ts', '.cts', '.mts']);
+/** ownership role of a lexicon document within a project */
+export type LexiconRole = 'owned' | 'dependency';
 
-/** represents a loaded lexicon document with its source file */
+/** loaded and validated lexicon document with its source metadata */
 export interface LoadedLexicon {
-	nsid: string;
+	/** whether this lexicon is owned by the project or vendored as a dependency */
+	role: LexiconRole;
+	/** lexicon document NSID */
+	nsid: Nsid;
+	/** parsed and validated lexicon document */
 	doc: LexiconDoc;
+	/** file path relative to the project root */
 	filename: string;
 }
 
-/**
- * checks if a filename is a module file based on extension
- *
- * @param filename the filename to check
- * @returns true if it's a module file
- */
+/** result of loading lexicon files */
+export interface LoadLexiconsResult {
+	/** successfully loaded and validated lexicon documents */
+	lexicons: LoadedLexicon[];
+	/** all diagnostics collected while reading, parsing, building, or linting */
+	diagnostics: Diagnostic[];
+}
+
+/** file extensions recognized as JS/TS module files */
+const MODULE_EXTENSIONS = new Set(['.js', '.cjs', '.mjs', '.ts', '.cts', '.mts']);
+
 const isModuleFile = (filename: string): boolean => {
-	const ext = path.extname(filename);
-	return MODULE_EXTENSIONS.has(ext);
+	return MODULE_EXTENSIONS.has(path.extname(filename));
 };
 
-/**
- * basic validation that a value looks like a LexDocumentBuilder
- *
- * @param value the value to check
- * @returns true if it appears to be a LexDocumentBuilder
- */
 const isLexDocumentBuilder = (value: unknown): value is LexDocumentBuilder => {
 	return (
 		typeof value === 'object' &&
@@ -44,159 +48,269 @@ const isLexDocumentBuilder = (value: unknown): value is LexDocumentBuilder => {
 		'id' in value &&
 		typeof value.id === 'string' &&
 		'defs' in value &&
-		typeof value.defs === 'object'
+		typeof value.defs === 'object' &&
+		value.defs !== null
 	);
 };
 
 /**
- * loads and validates a lexicon document from a JSON file
+ * parses, validates, and refines a JSON string into a lexicon document
  *
- * @param absolutePath absolute path to the JSON file
- * @param relativePath relative path for error messages
- * @returns parsed and validated lexicon document
+ * @param source raw JSON text
+ * @param file display path used in diagnostic locations
+ * @returns parsed lexicon document (when valid) and collected diagnostics
  */
-const loadJsonFile = async (absolutePath: string, relativePath: string): Promise<LexiconDoc> => {
-	let source: string;
-	try {
-		source = await fs.readFile(absolutePath, 'utf8');
-	} catch (err) {
-		console.error(pc.bold(pc.red(`file read error with "${relativePath}"`)));
-		console.error(err);
-		process.exit(1);
-	}
-
+export const parseLexiconJson = (
+	source: string,
+	file: string,
+): { doc?: LexiconDoc; diagnostics: Diagnostic[] } => {
 	let json: unknown;
 	try {
 		json = JSON.parse(source);
 	} catch (err) {
-		console.error(pc.bold(pc.red(`json parse error in "${relativePath}"`)));
-		console.error(err);
-		process.exit(1);
+		return {
+			diagnostics: [
+				{
+					severity: 'error',
+					code: 'lexicon_json_error',
+					message: `json parse error: ${formatErrorMessage(err)}`,
+					location: { file },
+				},
+			],
+		};
 	}
 
-	const result = v.safeParse(lexiconDoc, json);
-	if (!result.success) {
-		console.error(pc.bold(pc.red(`schema validation failed for "${relativePath}"`)));
-		printValibotIssues(result.issues);
-		process.exit(1);
+	const parsed = v.safeParse(lexiconDoc, json);
+	if (!parsed.success) {
+		return {
+			diagnostics: valibotIssuesToDiagnostics(parsed.issues, {
+				code: 'lexicon_schema_invalid',
+				prefix: `schema validation failed`,
+				file,
+			}),
+		};
 	}
 
-	const issues = refineLexiconDoc(result.output, true);
-	if (issues.length > 0) {
-		console.error(pc.bold(pc.red(`lint validation failed for "${relativePath}"`)));
-
-		for (const issue of issues) {
-			console.log(`- ${issue.message} at .${issue.path.join('.')}`);
-		}
-
-		process.exit(1);
+	const doc = parsed.output;
+	const lintIssues = refineLexiconDoc(doc, true);
+	if (lintIssues.length > 0) {
+		return {
+			diagnostics: lintIssues.map((issue) => ({
+				severity: 'error',
+				code: 'lexicon_lint_error',
+				message: issue.message,
+				location: {
+					file,
+					nsid: doc.id,
+					...(issue.path.length > 0 ? { path: issue.path.join('.') } : undefined),
+				},
+			})),
+		};
 	}
 
-	return result.output;
+	return { doc, diagnostics: [] };
 };
 
-/**
- * loads a LexDocumentBuilder from a module file
- *
- * @param absolutePath absolute path to the module file
- * @param relativePath relative path for error messages
- * @returns the LexDocumentBuilder from the module's default export
- */
-const loadModuleBuilder = async (absolutePath: string, relativePath: string): Promise<LexDocumentBuilder> => {
+const loadJsonFile = async (
+	absolutePath: string,
+	relativePath: string,
+): Promise<{ doc?: LexiconDoc; diagnostics: Diagnostic[] }> => {
+	let source: string;
+	try {
+		source = await fs.readFile(absolutePath, 'utf8');
+	} catch (err) {
+		return {
+			diagnostics: [
+				{
+					severity: 'error',
+					code: 'lexicon_read_error',
+					message: `file read error: ${formatErrorMessage(err)}`,
+					location: { file: relativePath },
+				},
+			],
+		};
+	}
+
+	return parseLexiconJson(source, relativePath);
+};
+
+const loadModuleBuilder = async (
+	absolutePath: string,
+	relativePath: string,
+): Promise<{ builder?: LexDocumentBuilder; diagnostics: Diagnostic[] }> => {
 	let mod: { default?: unknown };
 	try {
 		const fileUrl = url.pathToFileURL(absolutePath);
 		mod = await import(fileUrl.href);
 	} catch (err) {
-		console.error(pc.bold(pc.red(`failed to import module "${relativePath}"`)));
-		console.error(err);
-		process.exit(1);
+		return {
+			diagnostics: [
+				{
+					severity: 'error',
+					code: 'lexicon_module_error',
+					message: `failed to import module: ${formatErrorMessage(err)}`,
+					location: { file: relativePath },
+				},
+			],
+		};
 	}
 
 	const defaultExport = mod.default;
 	if (!isLexDocumentBuilder(defaultExport)) {
-		console.error(
-			pc.bold(pc.red(`module "${relativePath}" default export is not a valid LexDocumentBuilder`)),
-		);
-		console.error(`expected default export to be a LexDocumentBuilder (object with 'id' and 'defs')`);
-		process.exit(1);
+		return {
+			diagnostics: [
+				{
+					severity: 'error',
+					code: 'lexicon_module_error',
+					message: `module default export is not a valid LexDocumentBuilder`,
+					hint: `export a LexDocumentBuilder (object with "id" and "defs") as the default export`,
+					location: { file: relativePath },
+				},
+			],
+		};
 	}
 
-	return defaultExport;
+	return { builder: defaultExport, diagnostics: [] };
 };
 
 /**
- * loads lexicon documents from glob patterns
+ * loads and validates lexicon documents matching the given glob patterns without aborting on errors
  *
- * @param patterns glob patterns to match files
- * @param root root directory for resolving paths
- * @returns array of loaded lexicon documents
+ * @param patterns glob patterns relative to `root`
+ * @param root absolute directory to resolve globs against
+ * @param role ownership role assigned to loaded documents
+ * @param options optional display path prefix when `root` differs from the project root
+ * @returns loaded lexicon documents and all diagnostics collected
  */
-export const loadLexicons = async (patterns: string[], root: string): Promise<LoadedLexicon[]> => {
-	const results: LoadedLexicon[] = [];
+export const loadLexiconFiles = async (
+	patterns: string[],
+	root: string,
+	role: LexiconRole,
+	options: { pathPrefix?: string } = {},
+): Promise<LoadLexiconsResult> => {
+	const lexicons: LoadedLexicon[] = [];
+	const diagnostics: Diagnostic[] = [];
 	const seen = new Map<string, string>();
 
-	// collect JSON docs and module builders separately
+	const matchedSet = new Set<string>();
+	for await (const filename of fs.glob(patterns, { cwd: root })) {
+		if (matchedSet.has(filename)) {
+			continue;
+		}
+		const absolutePath = path.join(root, filename);
+		try {
+			const stat = await fs.stat(absolutePath);
+			if (!stat.isFile()) {
+				continue;
+			}
+		} catch {
+			continue;
+		}
+		matchedSet.add(filename);
+	}
+
+	// sort matched files so diagnostics and outputs are deterministic across filesystems
+	const matchedFiles = [...matchedSet].toSorted();
+
 	const jsonDocs: Array<{ doc: LexiconDoc; filename: string }> = [];
 	const moduleBuilders: Array<{ builder: LexDocumentBuilder; filename: string }> = [];
 
-	for await (const filename of fs.glob(patterns, { cwd: root })) {
+	for (const filename of matchedFiles) {
 		const absolutePath = path.join(root, filename);
+		const displayPath = options.pathPrefix ? path.join(options.pathPrefix, filename) : filename;
 
-		if (isModuleFile(filename)) {
-			const builder = await loadModuleBuilder(absolutePath, filename);
-			moduleBuilders.push({ builder, filename });
+		if (role === 'owned' && isModuleFile(filename)) {
+			const loaded = await loadModuleBuilder(absolutePath, displayPath);
+			diagnostics.push(...loaded.diagnostics);
+			if (loaded.builder !== undefined) {
+				moduleBuilders.push({ builder: loaded.builder, filename: displayPath });
+			}
 		} else {
-			// assume JSON for anything else (including .json)
-			const doc = await loadJsonFile(absolutePath, filename);
-			jsonDocs.push({ doc, filename });
+			const loaded = await loadJsonFile(absolutePath, displayPath);
+			diagnostics.push(...loaded.diagnostics);
+			if (loaded.doc !== undefined) {
+				jsonDocs.push({ doc: loaded.doc, filename: displayPath });
+			}
 		}
 	}
 
-	// add JSON docs directly (already built)
 	for (const { doc, filename } of jsonDocs) {
 		const existing = seen.get(doc.id);
-		if (existing) {
-			console.error(pc.bold(pc.red(`duplicate lexicon "${doc.id}"`)));
-			console.error(`- found in ${filename}`);
-			console.error(`- already found in ${existing}`);
-			process.exit(1);
+		if (existing !== undefined) {
+			diagnostics.push({
+				severity: 'error',
+				code: 'lexicon_duplicate',
+				message: `duplicate lexicon "${doc.id}" (already defined in ${existing})`,
+				location: { file: filename, nsid: doc.id },
+			});
+			continue;
 		}
 
 		seen.set(doc.id, filename);
-		results.push({ nsid: doc.id, doc, filename });
+		lexicons.push({ role, nsid: doc.id, doc, filename });
 	}
 
-	// build all module builders together (for cross-references)
 	if (moduleBuilders.length > 0) {
-		// check for duplicates in builders
-		const buildersByNsid = new Map<string, string>();
-		for (const { builder, filename } of moduleBuilders) {
-			const existing = buildersByNsid.get(builder.id) ?? seen.get(builder.id);
-			if (existing) {
-				console.error(pc.bold(pc.red(`duplicate lexicon "${builder.id}"`)));
-				console.error(`- found in ${filename}`);
-				console.error(`- already found in ${existing}`);
-				process.exit(1);
+		const validBuilders: Array<{ builder: LexDocumentBuilder; filename: string }> = [];
+
+		for (const entry of moduleBuilders) {
+			const existing = seen.get(entry.builder.id);
+			if (existing !== undefined) {
+				diagnostics.push({
+					severity: 'error',
+					code: 'lexicon_duplicate',
+					message: `duplicate lexicon "${entry.builder.id}" (already defined in ${existing})`,
+					location: { file: entry.filename, nsid: entry.builder.id },
+				});
+				continue;
 			}
-			buildersByNsid.set(builder.id, filename);
+
+			seen.set(entry.builder.id, entry.filename);
+			validBuilders.push(entry);
 		}
 
-		let built: Record<string, LexiconDoc>;
-		try {
-			built = build({ documents: moduleBuilders.map((m) => m.builder) });
-		} catch (err) {
-			console.error(pc.bold(pc.red(`build failed for module lexicons`)));
-			console.error(err);
-			process.exit(1);
-		}
+		if (validBuilders.length > 0) {
+			const { build } = await import('@atcute/lexicon-doc/builder');
 
-		for (const { builder, filename } of moduleBuilders) {
-			const doc = built[builder.id]!;
-			seen.set(builder.id, filename);
-			results.push({ nsid: builder.id, doc, filename });
+			let built: Record<string, LexiconDoc>;
+			try {
+				built = build({ documents: validBuilders.map((m) => m.builder) });
+			} catch (err) {
+				diagnostics.push({
+					severity: 'error',
+					code: 'lexicon_build_error',
+					message: `failed to build module lexicons: ${formatErrorMessage(err)}`,
+				});
+				return { lexicons, diagnostics };
+			}
+
+			for (const { builder, filename } of validBuilders) {
+				const doc = built[builder.id];
+				if (doc === undefined) {
+					continue;
+				}
+
+				const lintIssues = refineLexiconDoc(doc, true);
+				if (lintIssues.length > 0) {
+					for (const issue of lintIssues) {
+						diagnostics.push({
+							severity: 'error',
+							code: 'lexicon_lint_error',
+							message: issue.message,
+							location: {
+								file: filename,
+								nsid: doc.id,
+								...(issue.path.length > 0 ? { path: issue.path.join('.') } : undefined),
+							},
+						});
+					}
+					continue;
+				}
+
+				lexicons.push({ role, nsid: doc.id, doc, filename });
+			}
 		}
 	}
 
-	return results;
+	return { lexicons, diagnostics };
 };

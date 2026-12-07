@@ -1,199 +1,187 @@
 import * as fs from 'node:fs/promises';
-import * as module from 'node:module';
 import * as path from 'node:path';
 
-import pc from 'picocolors';
-import * as v from 'valibot';
+import type { Nsid } from '@atcute/lexicons/syntax';
 
-import type { GenerateCommand } from '../cli.ts';
-import { type ImportMapping, generateLexiconApi } from '../codegen.ts';
-import { type GenerateConfig, type NormalizedConfig, loadConfig } from '../config.ts';
-import { createFormatter } from '../formatter.ts';
-import { loadLexicons } from '../lexicon-loader.ts';
-import { packageJsonSchema } from '../lexicon-metadata.ts';
-import { printValibotIssues } from '../utils/issues.ts';
+import { type CommandOutcome, EXIT_ERROR, EXIT_OK, formatErrorMessage, hasErrors } from '../diagnostics.ts';
+import { isExternallyMapped } from '../imports.ts';
+import type { LoadedLexicon } from '../lexicon-loader.ts';
+import { loadProject } from '../project.ts';
+import { validateCrossReferences } from '../validate.ts';
 
-/** resolves package imports to ImportMapping[] */
-const resolveImportsToMappings = async (
-	imports: string[],
-	configDirname: string,
-): Promise<ImportMapping[]> => {
-	const mappings: ImportMapping[] = [];
-	const require = module.createRequire(path.join(configDirname, '__lex_cli__.js'));
+/** options for running TypeScript code generation */
+export interface GenerateOptions {
+	/** explicit path to `lex.config.{ts,js}` */
+	configPath?: string;
+	/** working directory for config discovery */
+	cwd?: string;
+}
 
-	for (const packageName of imports) {
-		let packageJson: unknown;
-
-		try {
-			const entryPath = require.resolve(packageName);
-
-			let currentDir = path.dirname(entryPath);
-			while (true) {
-				const candidatePath = path.join(currentDir, 'package.json');
-				try {
-					const content = await fs.readFile(candidatePath, 'utf8');
-					packageJson = JSON.parse(content);
-					break;
-
-					// oxlint-disable-next-line typescript/no-explicit-any
-				} catch (err: any) {
-					if (err.code !== 'ENOENT') {
-						console.error(pc.bold(pc.red(`failed to read package.json for "${packageName}":`)));
-						console.error(err);
-						process.exit(1);
-					}
-				}
-
-				if (currentDir === configDirname) {
-					break;
-				}
-
-				const parentDir = path.dirname(currentDir);
-				if (parentDir === currentDir) {
-					break;
-				}
-
-				currentDir = parentDir;
-			}
-		} catch (err) {
-			console.error(pc.bold(pc.red(`failed to resolve package "${packageName}"`)));
-			console.error(err);
-			process.exit(1);
-		}
-
-		if (!packageJson) {
-			console.error(pc.bold(pc.red(`failed to locate package.json for "${packageName}"`)));
-			process.exit(1);
-		}
-
-		const result = v.safeParse(packageJsonSchema, packageJson);
-		if (!result.success) {
-			console.error(pc.bold(pc.red(`invalid atcute:lexicons in "${packageName}":`)));
-			printValibotIssues(result.issues);
-			process.exit(1);
-		}
-
-		const lexicons = result.output['atcute:lexicons'];
-		if (!lexicons?.mappings) {
-			continue;
-		}
-
-		// convert mapping to ImportMapping[]
-		for (const [pattern, entry] of Object.entries(lexicons.mappings)) {
-			const isWildcard = pattern.endsWith('.*');
-
-			mappings.push({
-				nsid: [pattern],
-				imports: (nsid: string) => {
-					// check if pattern matches
-					if (isWildcard) {
-						if (!nsid.startsWith(pattern.slice(0, -1))) {
-							throw new Error(`NSID ${nsid} does not match pattern ${pattern}`);
-						}
-					} else {
-						if (nsid !== pattern) {
-							throw new Error(`NSID ${nsid} does not match pattern ${pattern}`);
-						}
-					}
-
-					const nsidPrefix = isWildcard ? pattern.slice(0, -2) : pattern;
-					const nsidRemainder = isWildcard ? nsid.slice(nsidPrefix.length + 1) : '';
-
-					let expandedPath = entry.path
-						.replaceAll('{{nsid}}', nsid.replaceAll('.', '/'))
-						.replaceAll('{{nsid_remainder}}', nsidRemainder.replaceAll('.', '/'))
-						.replaceAll('{{nsid_prefix}}', nsidPrefix.replaceAll('.', '/'));
-
-					if (expandedPath === '.') {
-						expandedPath = packageName;
-					} else if (expandedPath.startsWith('./')) {
-						expandedPath = `${packageName}/${expandedPath.slice(2)}`;
-					}
-
-					return {
-						type: entry.type,
-						from: expandedPath,
-					};
-				},
-			});
-		}
-	}
-
-	return mappings;
-};
-
-type ResolvedGenerateConfig = GenerateConfig & { outdir: string; files: string[] };
-
-const ensureGenerateConfig = (config: NormalizedConfig): ResolvedGenerateConfig => {
-	const generate = config.generate;
-	if (!generate) {
-		console.error(pc.bold(pc.red(`generate configuration missing`)));
-		process.exit(1);
-	}
-
-	const { outdir, files } = generate;
-	if (!outdir) {
-		console.error(pc.bold(pc.red(`generate.outdir is required`)));
-		process.exit(1);
-	}
-
-	if (!files || files.length === 0) {
-		console.error(pc.bold(pc.red(`generate.files is required`)));
-		process.exit(1);
-	}
-
-	return { ...generate, outdir, files };
-};
+/** result payload returned by `runGenerate` */
+export interface GenerateResult {
+	/** absolute path to the generated output directory */
+	outdir: string;
+	/** number of TypeScript files written */
+	filesWritten: number;
+	/** number of lexicon documents passed to codegen */
+	lexiconCount: number;
+}
 
 /**
- * runs the generate command to create type definitions from lexicon documents
+ * generates TypeScript types and runtime validators from owned lexicons and dependencies
  *
- * @param args parsed command arguments
+ * @param options command options
+ * @returns structured command outcome with written file summary and diagnostics
  */
-export const handler = async (args: GenerateCommand): Promise<void> => {
-	const config = await loadConfig(args.config);
-	const generateConfig = ensureGenerateConfig(config);
+export const runGenerate = async (options: GenerateOptions = {}): Promise<CommandOutcome<GenerateResult>> => {
+	const { project, diagnostics } = await loadProject({
+		configPath: options.configPath,
+		cwd: options.cwd,
+	});
 
-	// resolve imports to mappings
-	const importMappings = generateConfig.imports
-		? await resolveImportsToMappings(generateConfig.imports, config.root)
-		: [];
-	const allMappings = [...importMappings, ...(generateConfig.mappings ?? [])];
-
-	// load lexicons from files
-	const loaded = await loadLexicons(generateConfig.files, config.root);
-	const documents = loaded.map((l) => l.doc);
-
-	const outdir = path.join(config.root, generateConfig.outdir);
-	const formatter = await createFormatter(config.formatter, config.root);
-
-	if (generateConfig.clean) {
-		await fs.rm(outdir, { recursive: true, force: true });
+	if (project === undefined) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
 	}
 
-	try {
-		const pending: Promise<void>[] = [];
+	const generateConfig = project.config.generate;
+	if (generateConfig === undefined) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'missing_config_section',
+			message: `generate configuration is missing`,
+			hint: `add a "generate" section with an "outdir" to your lex.config`,
+			location: { path: 'generate' },
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
 
-		for (const file of generateLexiconApi({
-			documents: documents,
-			mappings: allMappings,
-			modules: {
-				importSuffix: generateConfig.modules?.importSuffix ?? '.js',
+	if (generateConfig.outdir === undefined) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'missing_config_section',
+			message: `generate.outdir is required`,
+			hint: `set "generate.outdir" in your lex.config`,
+			location: { path: 'generate.outdir' },
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	if (project.config.lexicons === undefined && project.config.dependencies === undefined) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'missing_config_section',
+			message: `no lexicon sources configured`,
+			hint: `configure top-level "lexicons" or "dependencies" in your lex.config`,
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	if (hasErrors(diagnostics)) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	// generate inputs = owned lexicons ∪ dependencies (excluding dependencies covered by external imports/mappings)
+	const inputLexicons: LoadedLexicon[] = [
+		...project.owned,
+		...project.dependencies.filter((dep) => !isExternallyMapped(dep.nsid, project.externalMappings)),
+	];
+
+	const outdir = path.resolve(project.config.root, generateConfig.outdir);
+
+	if (inputLexicons.length === 0) {
+		diagnostics.push({
+			severity: 'warning',
+			code: 'no_lexicons_found',
+			message: `no lexicons found to generate`,
+		});
+		return {
+			ok: true,
+			exitCode: EXIT_OK,
+			diagnostics,
+			result: {
+				outdir,
+				filesWritten: 0,
+				lexiconCount: 0,
 			},
-		})) {
-			const filename = path.join(outdir, file.filename);
+		};
+	}
 
-			pending.push(
-				(async () => {
-					const formatted = await formatter.format(file.code, filename);
-					await fs.mkdir(path.dirname(filename), { recursive: true });
-					await fs.writeFile(filename, formatted);
-				})(),
-			);
+	const inputMap = new Map<Nsid, LoadedLexicon>(inputLexicons.map((l) => [l.nsid, l]));
+	const refValidation = validateCrossReferences(inputMap, project.externalMappings, {
+		skipDefTypes: ['permission-set', 'space'],
+	});
+	diagnostics.push(...refValidation.diagnostics);
+
+	if (hasErrors(diagnostics)) {
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	const { generateLexiconApi } = await import('../codegen.ts');
+
+	let generatedFiles: Array<{ filename: string; code: string }>;
+	try {
+		generatedFiles = Array.from(
+			generateLexiconApi({
+				documents: inputLexicons.map((l) => l.doc),
+				mappings: project.externalMappings,
+				modules: {
+					importSuffix: generateConfig.modules?.importSuffix ?? '.js',
+				},
+			}),
+		);
+	} catch (err) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'codegen_error',
+			message: `code generation failed: ${formatErrorMessage(err)}`,
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
+	}
+
+	const { createFormatter } = await import('../formatter.ts');
+	const formatter = await createFormatter(project.config.formatter, project.config.root, {
+		onWarning: (message, filepath) => {
+			diagnostics.push({
+				severity: 'warning',
+				code: 'formatter_warning',
+				message,
+				location: { file: path.relative(project.config.root, filepath) },
+			});
+		},
+	});
+
+	try {
+		if (generateConfig.clean) {
+			await fs.rm(outdir, { recursive: true, force: true });
 		}
 
-		await Promise.all(pending);
+		await Promise.all(
+			generatedFiles.map(async (file) => {
+				const filename = path.join(outdir, file.filename);
+				const formatted = await formatter.format(file.code, filename);
+				await fs.mkdir(path.dirname(filename), { recursive: true });
+				await fs.writeFile(filename, formatted);
+			}),
+		);
+	} catch (err) {
+		diagnostics.push({
+			severity: 'error',
+			code: 'write_error',
+			message: `failed to write generated files: ${formatErrorMessage(err)}`,
+		});
+		return { ok: false, exitCode: EXIT_ERROR, diagnostics };
 	} finally {
 		await formatter.dispose();
 	}
+
+	return {
+		ok: true,
+		exitCode: EXIT_OK,
+		diagnostics,
+		result: {
+			outdir,
+			filesWritten: generatedFiles.length,
+			lexiconCount: inputLexicons.length,
+		},
+	};
 };
