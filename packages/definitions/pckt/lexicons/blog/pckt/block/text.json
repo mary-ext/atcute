@@ -25,7 +25,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "A text block containing plain text content with optional formatting via facets."
 }

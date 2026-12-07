@@ -19,7 +19,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "An inline mention node that references an ATProto user, following the app.bsky.richtext.facet#mention structure. Mentions create interactive references to Bluesky users within text content."
 }

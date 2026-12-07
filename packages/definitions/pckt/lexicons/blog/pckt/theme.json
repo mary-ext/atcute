@@ -138,7 +138,6 @@
 			"description": "Width and height of an image, in pixels or any unit that keeps their ratio"
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Theme record for blog publications with light and dark mode color schemes."
 }

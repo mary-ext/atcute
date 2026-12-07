@@ -1,0 +1,61 @@
+{
+	"version": 1,
+	"dependencies": {
+		"site.standard.authFull": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.authFull",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreicwk5myf4dwjr6kpfy4qiko5mcwltk6kmnewbcvvdu2le3sbgpm4e",
+			"cid": "bafyreiglwn54c2vwwt2xb5mqcqqzzqjtbjrjbpnrb4xsxszbcwymiei5ta"
+		},
+		"site.standard.authSocial": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.authSocial",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreibdamyqel7hurrk66bbpvrqgf6cby3kmpnchvwrkjb5rijgkrdsve",
+			"cid": "bafyreigduhxpvdu5dlczth3nfxosnaunqkzdmi5u2ngsfw4w6jqdaehef4"
+		},
+		"site.standard.document": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.document",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreifylc5lfr4vqfzrwdtqm4pnfg7cbra7z4acbgikylqandzefwdeaq",
+			"cid": "bafyreifxgsw4amozkimqy6tydpm7vxzpwduc6axpmr2c6rog4zkgauyx7m"
+		},
+		"site.standard.graph.recommend": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.graph.recommend",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreibglev4uvatb5do5obqxlif5w6b63tysjb7ve6w44x54g7hfe2rgy",
+			"cid": "bafyreicoa6pdk2t7qyedykl7oheww5aipgsnltoddmbkrn6w3rkeqza5tm"
+		},
+		"site.standard.graph.subscription": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.graph.subscription",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreiccyb5e4vq3rwhrajeud72ztezljufzrqbo73vz6mw2jwbgsxfqta",
+			"cid": "bafyreialxv3fnkx3emo7kjbrqqgw64juoiw64akjce4egb74t2em5k4qoa"
+		},
+		"site.standard.publication": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.publication",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreiapvnarfn3nl2wvg27hsylli5zqvou7a74p7od5mu4detprtejapy",
+			"cid": "bafyreiavn6uap43vwd5dc3aztq4ucqmey2ye52mtvs3w6pwb65nylpkdla"
+		},
+		"site.standard.theme.basic": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.theme.basic",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreiabm6f64zosv5jcdmwd3qvekjhoi7enevg53rxj734ney4sd6lmku",
+			"cid": "bafyreigj22yogel56bt3dhmjdxo7oysflwgfr2kxgzc7qolgpltwqsxffm"
+		},
+		"site.standard.theme.color": {
+			"type": "atproto",
+			"uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.theme.color",
+			"authority": "did:plc:re3ebnp5v7ffagz6rb6xfei4",
+			"recordCid": "bafyreicps42z5maxdqwml7t3klsrrpk332jthyfgpeb4zjn3wlvp5vyjia",
+			"cid": "bafyreidnycg5nrf6myy5bvzrgpgpdqrek7fa4nckvzyw7zemaeigehmxae"
+		}
+	}
+}

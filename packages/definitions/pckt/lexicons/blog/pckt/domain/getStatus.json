@@ -38,6 +38,5 @@
 			"description": "Get the current SSL and hostname status for a publication's custom domain."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

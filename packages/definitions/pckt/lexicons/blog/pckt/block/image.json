@@ -70,7 +70,6 @@
 			"description": "Image aspect ratio represented as width and height dimensions"
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "An image block for displaying visual content. Supports both external URLs and AT Protocol blob storage with automatic aspect ratio preservation."
 }

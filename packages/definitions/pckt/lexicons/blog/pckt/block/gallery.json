@@ -13,7 +13,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "An embeddable gallery block that references a standalone gallery."
 }

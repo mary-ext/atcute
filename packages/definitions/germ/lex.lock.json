@@ -1,0 +1,19 @@
+{
+	"version": 1,
+	"dependencies": {
+		"com.germnetwork.authManageDeclaration": {
+			"type": "git",
+			"remote": "https://github.com/germ-network/lexicon.git",
+			"rev": "027cf5a67bae55fb788d0ef91a261e738186d272",
+			"path": "lexicons/com/germnetwork/authManageDeclaration.json",
+			"cid": "bafyreif77obxisdnigijkfdgc2yedaws2cxq2pja5aobq4g4asf6jrlyf4"
+		},
+		"com.germnetwork.declaration": {
+			"type": "git",
+			"remote": "https://github.com/germ-network/lexicon.git",
+			"rev": "027cf5a67bae55fb788d0ef91a261e738186d272",
+			"path": "lexicons/com/germnetwork/declaration.json",
+			"cid": "bafyreifrkhvegmcleat7bbcozqjjl2o4ewrvtzai5m3u33qolhopekv52y"
+		}
+	}
+}

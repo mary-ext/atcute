@@ -49,6 +49,5 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

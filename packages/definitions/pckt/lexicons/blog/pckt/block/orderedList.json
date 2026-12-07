@@ -21,7 +21,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Ordered numbered list. Each item can contain rich content including nested lists."
 }

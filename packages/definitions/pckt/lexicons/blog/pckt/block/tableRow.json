@@ -17,7 +17,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Table row containing table cells or header cells."
 }

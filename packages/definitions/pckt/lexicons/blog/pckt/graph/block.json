@@ -22,6 +22,5 @@
 			"description": "A block of another account in pckt: their notes, replies and pings are hidden from the blocker, and their comments from the blocker's blog. It applies in pckt only and does not block the account elsewhere."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

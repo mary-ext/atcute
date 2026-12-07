@@ -38,7 +38,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "A standalone image gallery that can be embedded in posts or other content."
 }

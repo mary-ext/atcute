@@ -26,7 +26,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "A website link preview with title, description, and optional preview image"
 }

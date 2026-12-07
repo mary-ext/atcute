@@ -1,0 +1,698 @@
+{
+	"version": 1,
+	"dependencies": {
+		"tools.ozone.communication.createTemplate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/communication/createTemplate.json",
+			"cid": "bafyreicthlrdphgci7r54el5bqucqn47swgavbz53x4h4naaayyuojpezu"
+		},
+		"tools.ozone.communication.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/communication/defs.json",
+			"cid": "bafyreihzi6qiceiybozrrl7m4k23tc5yy4s63vj4gmxbq4azrvz6xsabs4"
+		},
+		"tools.ozone.communication.deleteTemplate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/communication/deleteTemplate.json",
+			"cid": "bafyreifbu2p772gtouhm4qgfe5oxisijt5nvmze64w4uesi4fwvrluum2a"
+		},
+		"tools.ozone.communication.listTemplates": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/communication/listTemplates.json",
+			"cid": "bafyreicqgfsiuimqzsnws4e6qahkldqeuxbywrmqoczhrutr2tkx5rwsbq"
+		},
+		"tools.ozone.communication.updateTemplate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/communication/updateTemplate.json",
+			"cid": "bafyreigk5sfl3u33sm4vytfzyyqwowhtox4pbjife37gcdn64zlpfekdya"
+		},
+		"tools.ozone.hosting.getAccountHistory": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/hosting/getAccountHistory.json",
+			"cid": "bafyreidyfbspe3ke6a7sbma3hk7xqttfkk6iohthfrutt6hubethtz4h3q"
+		},
+		"tools.ozone.inbox.ackPushNotifications": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/ackPushNotifications.json",
+			"cid": "bafyreiano4i2ustp3u7optvdartdv5ziyjh44cwogq7dvbqg22p5ra4jsi"
+		},
+		"tools.ozone.inbox.appealActionedSubject": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/appealActionedSubject.json",
+			"cid": "bafyreiesyoleqourglbxfwh64ffd7hhbpojupbrcd73tiip5pq2qgjhw54"
+		},
+		"tools.ozone.inbox.claimPushNotifications": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/claimPushNotifications.json",
+			"cid": "bafyreid5bu25h5zmbwgtc4rff43e3qpeytlh7nuvdlmj47fqbpe5ud3qma"
+		},
+		"tools.ozone.inbox.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/defs.json",
+			"cid": "bafyreieqqcrpu7kipxqcq2kur7azu5rq2jvzljylqism63z2otocif3lem"
+		},
+		"tools.ozone.inbox.getAccountStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/getAccountStatus.json",
+			"cid": "bafyreifihphjpyhcee4bqzsb6rsemqzgjjkq4dbpjkpbgryq2umdn6z4wi"
+		},
+		"tools.ozone.inbox.getActionedSubject": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/getActionedSubject.json",
+			"cid": "bafyreicmqlxbdqqgsz5gbzfyiuggwz42sivoptxj3guq7risipf7ybf5hi"
+		},
+		"tools.ozone.inbox.getNotificationPreferences": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/getNotificationPreferences.json",
+			"cid": "bafyreichkq4r6xbjmuibelyx7ax4mi3zookgootki7re4njzva5osf3iiq"
+		},
+		"tools.ozone.inbox.getPushPreference": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/getPushPreference.json",
+			"cid": "bafyreifrjqt5hn2s7u2ya32l6cjiljsr6fe7noucvks5j4aidihihqz4vm"
+		},
+		"tools.ozone.inbox.getReport": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/getReport.json",
+			"cid": "bafyreiczddwnymghsbtiumrmbzswani5pj4lhot2dio6agxptgleluveqe"
+		},
+		"tools.ozone.inbox.getUnreadCount": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/getUnreadCount.json",
+			"cid": "bafyreidbncefl25cqqx3fduanrtlaqeazxe6akbtwfjir3taex3o74ax7y"
+		},
+		"tools.ozone.inbox.listActionedSubjects": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/listActionedSubjects.json",
+			"cid": "bafyreidy26xhczzmaytov4clt3tv2xx4kluoqpxtlsbo2dro4hbt6oxqd4"
+		},
+		"tools.ozone.inbox.listNotifications": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/listNotifications.json",
+			"cid": "bafyreif2udvklhid2tliqrq5ps7gibhbocfolpr2ko26pcbcua454ryiby"
+		},
+		"tools.ozone.inbox.listReports": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/listReports.json",
+			"cid": "bafyreigyhlw3zertpxaa7wqthhlxplmbtkzxssewtzrbszq42cyluekfa4"
+		},
+		"tools.ozone.inbox.putNotificationPreferences": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/putNotificationPreferences.json",
+			"cid": "bafyreif7ldssbyrmx5o2ksqtvca3gdpvczbjhl4q3bp67gw5edavwkrsoa"
+		},
+		"tools.ozone.inbox.updateSeen": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/inbox/updateSeen.json",
+			"cid": "bafyreigrz6tumfmfl6j7dzdi6rwniqxjpdvvrzvjc5pqmx37g33qt6fdbq"
+		},
+		"tools.ozone.moderation.cancelScheduledActions": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/cancelScheduledActions.json",
+			"cid": "bafyreigbrbqkekfoc3nmgk7nluqvpii2djsp63aac7oylgayi3myqbcedm"
+		},
+		"tools.ozone.moderation.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/defs.json",
+			"cid": "bafyreic5dydissep6resdly2uoopondctv5e5sutrmikn2bjkc5bcauzky"
+		},
+		"tools.ozone.moderation.emitEvent": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/emitEvent.json",
+			"cid": "bafyreig3xru3wcsk7yvy3r4ajs2m4xfxqtjfgyaxwfl4jnj7pfk2sucfsy"
+		},
+		"tools.ozone.moderation.emitEvents": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/emitEvents.json",
+			"cid": "bafyreifo7bwkfjqlvfrdtm7ucpzbly65xocza4dg2lkvhhdyp2rrkkrubu"
+		},
+		"tools.ozone.moderation.getAccountPreferences": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getAccountPreferences.json",
+			"cid": "bafyreihtija45ynxk4dzyq4pgifshfsuxmtlk5cvrqznfut7eddel6pn5m"
+		},
+		"tools.ozone.moderation.getAccountTimeline": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getAccountTimeline.json",
+			"cid": "bafyreidjkt5gjiao5rvz7ahoecmwjsnhrdazzt23l3epeebh3qtjpoendy"
+		},
+		"tools.ozone.moderation.getEvent": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getEvent.json",
+			"cid": "bafyreihyiyulwxxnz2h3uhpwfm35zokyojeg26rfmr3iq2rwqk2f4qv3ve"
+		},
+		"tools.ozone.moderation.getRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getRecord.json",
+			"cid": "bafyreicemkavn3ye3qhgrfkdidszrr4jfxvkfdxhua54n5cz6fi5yv4wn4"
+		},
+		"tools.ozone.moderation.getRecords": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getRecords.json",
+			"cid": "bafyreicr2qiat464jh5hks25y73hwdp7hhhtbjwdwhzombk43r4xarflu4"
+		},
+		"tools.ozone.moderation.getRepo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getRepo.json",
+			"cid": "bafyreihbsqzrtmktheto3g2yt3nk32rlm2fqud74tk6u2e3kiyunyu7tee"
+		},
+		"tools.ozone.moderation.getReporterStats": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getReporterStats.json",
+			"cid": "bafyreidtptgefzwhshdyzxqjp7fpc57vhjqiucu4fz3skpgoe7vmwqvfka"
+		},
+		"tools.ozone.moderation.getRepos": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getRepos.json",
+			"cid": "bafyreid4uwkxs2nqfn37xylozbn34oj4oy7qhpk7sajyi2sq4vzzck57vq"
+		},
+		"tools.ozone.moderation.getSubjects": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/getSubjects.json",
+			"cid": "bafyreib7aw652e7jeq2nboghkeuoetlhi7mthpljblbeuwz5agvyp4dwtq"
+		},
+		"tools.ozone.moderation.listScheduledActions": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/listScheduledActions.json",
+			"cid": "bafyreia6ma5f2pxtiey5rocwdtz7b73lnucbumi7mfov6wxfcelb4futlu"
+		},
+		"tools.ozone.moderation.queryEvents": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/queryEvents.json",
+			"cid": "bafyreihaycfcaty7epizkisnamviqghexxgbnt5qxl544xcoesl4zt2gry"
+		},
+		"tools.ozone.moderation.queryStatuses": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/queryStatuses.json",
+			"cid": "bafyreidxh2bm64givqlxwivq4p6anngwnga3dv6dfpzl4ky7pyhzmcra3i"
+		},
+		"tools.ozone.moderation.scheduleAction": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/scheduleAction.json",
+			"cid": "bafyreifdj5rld74p6fwcndithcgyz3cbgpqr2ggwey3gid4y4dsrxwqwti"
+		},
+		"tools.ozone.moderation.searchRepos": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/moderation/searchRepos.json",
+			"cid": "bafyreiakxs3jepejip2weyhxfjmdvu4hwotqf3o3yycs6r6gwscnpw5rum"
+		},
+		"tools.ozone.queue.assignModerator": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/assignModerator.json",
+			"cid": "bafyreidjpjhovyytdozffkjku72bqqy63ofwz3vm27fven67o55davy5di"
+		},
+		"tools.ozone.queue.createQueue": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/createQueue.json",
+			"cid": "bafyreicmjzqadbtukjco4snowbqwppoevvqawkb3zlxbyja4vjfqubbw5e"
+		},
+		"tools.ozone.queue.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/defs.json",
+			"cid": "bafyreibvq6wd3nqcn7eekjsl4fawsklq4buu2irgs72p7nj5xtxpa33hmm"
+		},
+		"tools.ozone.queue.deleteQueue": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/deleteQueue.json",
+			"cid": "bafyreibueaaom6kdo7xxourxyzp7d44fbhdcgq2x5jaafwvqvpyzc6kqem"
+		},
+		"tools.ozone.queue.getAssignments": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/getAssignments.json",
+			"cid": "bafyreiako3mc2ahbaiol5excpcd6afm4eper2lwyiqqzwibdg2do7uzrrm"
+		},
+		"tools.ozone.queue.listQueues": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/listQueues.json",
+			"cid": "bafyreiair732zfkum62n63iqp3yyfpofzxcnjetxj5q7ruwttbh3lt4esu"
+		},
+		"tools.ozone.queue.routeReports": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/routeReports.json",
+			"cid": "bafyreicug23usmmrtedyfqpxngtkw462jpbaetg42pixreqe36vpq3agya"
+		},
+		"tools.ozone.queue.unassignModerator": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/unassignModerator.json",
+			"cid": "bafyreifjfhnuartdfx6fes2pafc4ri67z3kltsjd7jplmw6vkph2ww6wcu"
+		},
+		"tools.ozone.queue.updateQueue": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/queue/updateQueue.json",
+			"cid": "bafyreigf7unuoiyhfbkipcmtj5yuk3trs3nsflkjkchfeforp5rzxo7wq4"
+		},
+		"tools.ozone.report.assignModerator": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/assignModerator.json",
+			"cid": "bafyreicpgs3iwzawxk3zqc4dxasb6ay2r6z6l7eigp26acn5e76brwbbeq"
+		},
+		"tools.ozone.report.closeReports": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/closeReports.json",
+			"cid": "bafyreiefuqkktoq2eoajjpcazoqm2xj35ncg46n7ft4ekl27fcd2a6niqy"
+		},
+		"tools.ozone.report.createActivity": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/createActivity.json",
+			"cid": "bafyreia6agt4xxgpjohnjnn3q6iof3x3wb74u3lhkgiuwx4s7xlsd27lum"
+		},
+		"tools.ozone.report.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/defs.json",
+			"cid": "bafyreialzmcmfiuir5l6pkbyisgyc6vk2w5luyziq3h3bpul4j4gmt3h6e"
+		},
+		"tools.ozone.report.getAssignments": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/getAssignments.json",
+			"cid": "bafyreicxm5o3iveqtsfgswqhlpilwbbxm4pxqlnl7srllklkp6r55bai2a"
+		},
+		"tools.ozone.report.getHistoricalStats": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/getHistoricalStats.json",
+			"cid": "bafyreibshjgwvglgzy2ioetxi6zginhcwsaw2jdkyrp4etjoo2pjluzqmy"
+		},
+		"tools.ozone.report.getLatestReport": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/getLatestReport.json",
+			"cid": "bafyreiajuvd4r6lximk5qrhdpuylfcfcgu4wfgw5zsuhncnxevwqt75hni"
+		},
+		"tools.ozone.report.getLiveStats": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/getLiveStats.json",
+			"cid": "bafyreieggp7nbptjtxxo5rqswdooagoyohjh36mhwhb4yxydojhtg7wfa4"
+		},
+		"tools.ozone.report.getReport": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/getReport.json",
+			"cid": "bafyreidj4ypkkit6t5gxr7nxxnlhy4agrgblxlr2kwezs4too6vmazpygi"
+		},
+		"tools.ozone.report.getStatGroupDetails": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/getStatGroupDetails.json",
+			"cid": "bafyreihpoto3ep4ti7d66dbawc3voslx22jwzfn74erf4afzyslqinxg2e"
+		},
+		"tools.ozone.report.listActivities": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/listActivities.json",
+			"cid": "bafyreic5fw7sgtmehvflsrdzlnx3qa3ajfol26l3f6fufuktev2jlppkju"
+		},
+		"tools.ozone.report.queryActivities": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/queryActivities.json",
+			"cid": "bafyreib32f4zbtwyzub34hgif7rgkyhyj3uysmx2spcatapctwvwreouwm"
+		},
+		"tools.ozone.report.queryModeratorActivity": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/queryModeratorActivity.json",
+			"cid": "bafyreidbotqfsuin2k76uv7lh5efiy4gazjlixl7um3ryo7yg5je22mjma"
+		},
+		"tools.ozone.report.queryReports": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/queryReports.json",
+			"cid": "bafyreifiidnp2cthmzoewqrjokwhlwagvko4beal4wrabsey7u6ktorsay"
+		},
+		"tools.ozone.report.reassignQueue": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/reassignQueue.json",
+			"cid": "bafyreieg46ve4orgn6d47h7nxfwcm7gulytrwasb2mszmmzd5fx47kxmny"
+		},
+		"tools.ozone.report.refreshStats": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/refreshStats.json",
+			"cid": "bafyreibsm54mqp6vgyfqhizji342ue6qik2rhf24d44fbhciem4u4dkbnu"
+		},
+		"tools.ozone.report.unassignModerator": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/report/unassignModerator.json",
+			"cid": "bafyreicihduey2kzezgwws6fqmbw3wrlxqpzocdtg2b3l27lfnkgfogqfe"
+		},
+		"tools.ozone.safelink.addRule": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/addRule.json",
+			"cid": "bafyreigd55dqrqs2ezcjmqc66y6tussnv6cgdxegqd2y5lmnbncz4wehpi"
+		},
+		"tools.ozone.safelink.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/defs.json",
+			"cid": "bafyreighwy6vbuwyrqycknuofycptdzzbqll7jg2jhyr6uedjdvhcceclq"
+		},
+		"tools.ozone.safelink.queryEvents": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/queryEvents.json",
+			"cid": "bafyreifgjlzhmj75in52hjtvo7hvg4ppdj22zblh6hxcgmr4ahgf73cznu"
+		},
+		"tools.ozone.safelink.queryRules": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/queryRules.json",
+			"cid": "bafyreia2n7uvr4mscjvh4s7y4paonjxfqd72te5j7hsmhwxluvj3d22faa"
+		},
+		"tools.ozone.safelink.removeRule": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/removeRule.json",
+			"cid": "bafyreifcbr42dgp4cqviznqazbdvu6goris4gijjf56mqe2qf5h6m4jqgy"
+		},
+		"tools.ozone.safelink.syncSource": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/syncSource.json",
+			"cid": "bafyreifjmg4jreazjr2oiftko4ntioe7yvf667vglm4hj2mu63o4ayikm4"
+		},
+		"tools.ozone.safelink.updateRule": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/safelink/updateRule.json",
+			"cid": "bafyreibhtpsv7ljgvddbyapvjfqv2qjig676dfucywcchxo4tiggqrrbzm"
+		},
+		"tools.ozone.server.getCapabilities": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/server/getCapabilities.json",
+			"cid": "bafyreifb2rxvzhn34zlbroji4ca2rind5juhod67aayabwlnxiskifjdma"
+		},
+		"tools.ozone.server.getConfig": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/server/getConfig.json",
+			"cid": "bafyreihe4vrkurawu7wlm7kbxqzymenl5z4mbwyveuc2iayhql2kszeejm"
+		},
+		"tools.ozone.set.addValues": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/addValues.json",
+			"cid": "bafyreica3sfbdo4sej57wc36gfqv2ah6ld3qkxshbgsisvtezaap3w5zry"
+		},
+		"tools.ozone.set.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/defs.json",
+			"cid": "bafyreibexgiwiya5fhf7cgxm6viu6azeezlrfgj26kyn7bco2rbahqdasu"
+		},
+		"tools.ozone.set.deleteSet": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/deleteSet.json",
+			"cid": "bafyreia45uk27nopiiy6e6gnyckyg32mebrgskiyvs3qtbvocoilsk2g54"
+		},
+		"tools.ozone.set.deleteValues": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/deleteValues.json",
+			"cid": "bafyreifbsjtgjbritiqrfgjija6f3pnlrpfq7lc45gz2gsm3mzynbvvtha"
+		},
+		"tools.ozone.set.getValues": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/getValues.json",
+			"cid": "bafyreif5dt3j3drksp5iqlv57hdbwt4eahcmtyjfpfpyrr7laet3x5liri"
+		},
+		"tools.ozone.set.querySets": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/querySets.json",
+			"cid": "bafyreigm2e375vxobwa2rtuyqrg7l6trkrm44dxyjsdbbfgmkfmwwxj3xe"
+		},
+		"tools.ozone.set.upsertSet": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/set/upsertSet.json",
+			"cid": "bafyreifzi52uhgpw2xkhyijjllh5ggbibnmsp2eqmb27gm4imx7tgprbga"
+		},
+		"tools.ozone.setting.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/setting/defs.json",
+			"cid": "bafyreidzhhzr22r5vooitqhdz5tsgtrz7lufzomlka3lxzqzogtk26xu2i"
+		},
+		"tools.ozone.setting.listOptions": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/setting/listOptions.json",
+			"cid": "bafyreifks3aqn3waz7oxckeuyz6dme5geawztzkajzdudihx6bvsipj6pa"
+		},
+		"tools.ozone.setting.removeOptions": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/setting/removeOptions.json",
+			"cid": "bafyreicdh3mduig43lkhteqrv2ihw4guaeiqgq3h4elyfpyy2ucs35dt2i"
+		},
+		"tools.ozone.setting.upsertOption": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/setting/upsertOption.json",
+			"cid": "bafyreih43xveo35f5nxasdidhcng4brexkqrwm5f7gvuf34ykcxn6e2ifq"
+		},
+		"tools.ozone.signature.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/signature/defs.json",
+			"cid": "bafyreicpepgmcra6co5mhza2myysvl3bjl3i7m5fgqwxzvjsgizcqkrou4"
+		},
+		"tools.ozone.signature.findCorrelation": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/signature/findCorrelation.json",
+			"cid": "bafyreidllwpp2uw7brtto4jjpr7pyjaacrqp55izstqikkcjl6423wrzdu"
+		},
+		"tools.ozone.signature.findRelatedAccounts": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/signature/findRelatedAccounts.json",
+			"cid": "bafyreihvz3cgqkbjqie5gwfgrzmavoanu6ggzn54gzb4tgfj7wqsv4xe7a"
+		},
+		"tools.ozone.signature.searchAccounts": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/signature/searchAccounts.json",
+			"cid": "bafyreiertmpydipne6kbwou2i2ehqslp6z4cghmuqwhjtwipeeohnkg5re"
+		},
+		"tools.ozone.team.addMember": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/team/addMember.json",
+			"cid": "bafyreicz3bnthdteo4cf42t5ygdvb3kedp75k6m5j2o7pcbigohx6y7i24"
+		},
+		"tools.ozone.team.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/team/defs.json",
+			"cid": "bafyreifj3hxfarkbpbcnjbckaljyyrwmrbaz3sy4ttx5pbzrdv7ea2pmby"
+		},
+		"tools.ozone.team.deleteMember": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/team/deleteMember.json",
+			"cid": "bafyreibo2si6ah25zpzxjayvp2e3go2dnfk5kc44ajv4iv43jwwpr74hsa"
+		},
+		"tools.ozone.team.listMembers": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/team/listMembers.json",
+			"cid": "bafyreierfif2h572nay4img6uarnmqvqfoy54krlnuqho43w6lmctwu7jy"
+		},
+		"tools.ozone.team.listOnlineMembers": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/team/listOnlineMembers.json",
+			"cid": "bafyreide5yr7cvq2rztkkenhwpkfwx75plh4ayq3ybc4fibv3eflbbbkia"
+		},
+		"tools.ozone.team.updateMember": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/team/updateMember.json",
+			"cid": "bafyreidkdmifde6ypuyikwuvgbmlp5qhyorzd24cgr2x4zqopwcuf63uxm"
+		},
+		"tools.ozone.verification.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/verification/defs.json",
+			"cid": "bafyreihwm5fgzweftozcghxz4m2f5ps6mdoxjmuwwbajcfyxr4ky3ni43e"
+		},
+		"tools.ozone.verification.grantVerifications": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/verification/grantVerifications.json",
+			"cid": "bafyreicx4ovq3yw4swbn3bwr5ulsu7u2o6zt2642q3py43ybwerzefnive"
+		},
+		"tools.ozone.verification.listVerifications": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/verification/listVerifications.json",
+			"cid": "bafyreiajkh4i3u24xm5kgtvkgdqy3frdfy4o3hv5zy37is5h2q6n6stuby"
+		},
+		"tools.ozone.verification.revokeVerifications": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/tools/ozone/verification/revokeVerifications.json",
+			"cid": "bafyreiheqkf6lhrgcodalnlpuwoe7trp46iw42po7ficqguvsbp4wzvz34"
+		}
+	}
+}

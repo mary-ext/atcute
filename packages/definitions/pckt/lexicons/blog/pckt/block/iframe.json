@@ -19,7 +19,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Embedded content via iframe (e.g. YouTube, Vimeo, etc.)"
 }

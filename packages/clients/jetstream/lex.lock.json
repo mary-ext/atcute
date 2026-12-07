@@ -1,0 +1,61 @@
+{
+	"version": 1,
+	"dependencies": {
+		"network.bsky.jetstream.getBlock": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/getBlock.json",
+			"cid": "bafyreigdwg3fk2d3qmnuv7pn4rehdzh6uzh3radgxj7f4slhmyhqxax5ty"
+		},
+		"network.bsky.jetstream.getImportStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/getImportStatus.json",
+			"cid": "bafyreigvw4p6y3houhdqdidold6ambe2sohdwtspizjklaufcv2ziixxqa"
+		},
+		"network.bsky.jetstream.getSegment": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/getSegment.json",
+			"cid": "bafyreidef7tkcimlopcjx26t6kmungtotmca6hbfdiqlnkqrofnjjx7olq"
+		},
+		"network.bsky.jetstream.getZstdDictionary": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/getZstdDictionary.json",
+			"cid": "bafyreia3ipfeu2sy2hxgxzlschjzxfbyjjfjyxwno7hrik3pbygnrfqbgi"
+		},
+		"network.bsky.jetstream.importTimestamps": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/importTimestamps.json",
+			"cid": "bafyreiay4jq7kgehjwjgsxwry6qqpbvjlyifehhlqtfav4qyiybamtobta"
+		},
+		"network.bsky.jetstream.listSegments": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/listSegments.json",
+			"cid": "bafyreid2ej7xc2f4jds6hirjylxdugox3jxh4syrciz3723h2wpkkex7ge"
+		},
+		"network.bsky.jetstream.planSnapshot": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/planSnapshot.json",
+			"cid": "bafyreicd4b523hhpkvxqxpuk3fvskcriqzzwbjehzhwrxqwcgmcaxw62ge"
+		},
+		"network.bsky.jetstream.subscribeEvents": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/bsky.git",
+			"rev": "86531de396e22911554f0843b9ce3fd4e165614b",
+			"path": "lexicons/network/bsky/jetstream/subscribeEvents.json",
+			"cid": "bafyreicthe24uuzyx5vt4wfsxyhvtdc75tk3bnf5764d5athgfqdlub62i"
+		}
+	}
+}

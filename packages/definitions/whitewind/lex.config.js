@@ -6,13 +6,7 @@ export default defineLexiconConfig({
 		command: 'oxfmt --lsp',
 		passes: 2,
 	},
-	generate: {
-		files: ['lexicons/com/whtwnd/**/*.json'],
-		outdir: 'lib/lexicons/',
-		modules: { importSuffix: '.ts' },
-		clean: true,
-	},
-	pull: {
+	dependencies: {
 		outdir: 'lexicons/',
 		clean: true,
 		sources: [
@@ -22,5 +16,10 @@ export default defineLexiconConfig({
 				pattern: ['lexicons/com/whtwnd/**/*.json'],
 			},
 		],
+	},
+	generate: {
+		outdir: 'lib/lexicons/',
+		modules: { importSuffix: '.ts' },
+		clean: true,
 	},
 });

@@ -28,6 +28,5 @@
 			"description": "Hybrid content storage: inline for small content (≤20KB), blob for large content (>20KB)"
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

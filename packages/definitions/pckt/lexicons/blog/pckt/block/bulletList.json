@@ -16,7 +16,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Unordered list with bullet points. Each item can contain rich content including nested lists."
 }

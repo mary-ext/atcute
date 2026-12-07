@@ -19,7 +19,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Two columns side by side, such as a photo beside a paragraph. Readers that can't lay out columns can show the first column's blocks and then the second's, in order."
 }

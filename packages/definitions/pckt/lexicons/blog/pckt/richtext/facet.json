@@ -137,7 +137,6 @@
 			"description": "Facet feature for strikethrough markup"
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Annotation of a sub-string within rich text."
 }

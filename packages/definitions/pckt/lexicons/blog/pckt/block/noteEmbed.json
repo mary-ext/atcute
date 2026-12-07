@@ -13,7 +13,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Embedded pckt note (mini post). References the note via strongRef."
 }

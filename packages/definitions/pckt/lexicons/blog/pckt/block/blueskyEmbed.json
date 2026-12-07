@@ -13,7 +13,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Embedded Bluesky social media post. References a Bluesky post via AT Protocol strongRef."
 }

@@ -6,14 +6,8 @@ export default defineLexiconConfig({
 		command: 'oxfmt --lsp',
 		passes: 2,
 	},
-	generate: {
-		files: ['lexicons/**/*.json'],
-		outdir: 'lib/lexicons/',
-		modules: { importSuffix: '.ts' },
-		imports: ['@atcute/atproto', '@atcute/bluesky'],
-		clean: true,
-	},
-	// pull: {
+	lexicons: ['lexicons/**/*.json'],
+	// dependencies: {
 	// 	outdir: 'lexicons/',
 	// 	clean: true,
 	// 	sources: [
@@ -24,4 +18,10 @@ export default defineLexiconConfig({
 	// 		},
 	// 	],
 	// },
+	generate: {
+		outdir: 'lib/lexicons/',
+		modules: { importSuffix: '.ts' },
+		imports: ['@atcute/atproto', '@atcute/bluesky'],
+		clean: true,
+	},
 });

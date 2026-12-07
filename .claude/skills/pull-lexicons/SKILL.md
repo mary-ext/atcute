@@ -26,16 +26,17 @@ so those are the only ones that change.
 Then `git status` and handle **each changed definitions package independently** — classify its diff,
 then act:
 
-1. README only — only the `lexicons/README.md` regenerated → discard it (`git restore`). The README
-   regenerates on every pull; its churn alone carries no real change.
+1. Lockfile only — only `lex.lock.json` changed (e.g., an upstream git commit touched unrelated
+   files without changing any lexicon JSON) → discard it (`git restore`). Rev churn alone carries no
+   real change.
 2. Docs only — lexicon sources (the JSON under `lexicons/`) changed, generated code under `lib/` did
    not → commit, no changeset. Nothing in the published API surface moved, so there's no version to
    bump.
 3. Docs and code — both the lexicon sources and the generated code under `lib/` changed → add a
    changeset (unless one already exists — see below), then commit.
 
-Each package gets its own commit. The regenerated `lexicons/README.md` rides along in cases 2 and 3
-(only case 1 discards it).
+Each package gets its own commit. The updated `lex.lock.json` rides along in cases 2 and 3 (only
+case 1 discards it).
 
 ## Commit
 

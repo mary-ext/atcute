@@ -27,7 +27,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "One side of a two-column layout. Holds ordinary content blocks."
 }

@@ -43,6 +43,5 @@
 			"description": "Verify DNS for the publication's custom domain. Checks the CNAME (or A-record fallback for apex) and the TXT verification record, then requests an SSL certificate."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

@@ -21,7 +21,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Individual task item with checkbox state."
 }

@@ -16,7 +16,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Interactive task list with checkable items. Each item displays a checkbox that can be toggled between checked and unchecked states."
 }

@@ -33,6 +33,5 @@
 			"description": "A simplified theme definition for publications, providing basic color customization for content display across different platforms and applications."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

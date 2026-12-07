@@ -1,0 +1,47 @@
+{
+	"version": 1,
+	"dependencies": {
+		"com.whtwnd.blog.defs": {
+			"type": "git",
+			"remote": "https://github.com/whtwnd/whitewind-blog.git",
+			"rev": "047c8d44b5a13e5b8518823982c486e9e3df50c0",
+			"path": "lexicons/com/whtwnd/blog/defs.json",
+			"cid": "bafyreialanljhavydyvrscl5a6ots3lb6j42vvjom2ijenviemlmxaqy3m"
+		},
+		"com.whtwnd.blog.entry": {
+			"type": "git",
+			"remote": "https://github.com/whtwnd/whitewind-blog.git",
+			"rev": "047c8d44b5a13e5b8518823982c486e9e3df50c0",
+			"path": "lexicons/com/whtwnd/blog/entry.json",
+			"cid": "bafyreibv6gegtqb4rlln5owsn54e37pet3u3cabi3cjhfpo5idpaacetaq"
+		},
+		"com.whtwnd.blog.getAuthorPosts": {
+			"type": "git",
+			"remote": "https://github.com/whtwnd/whitewind-blog.git",
+			"rev": "047c8d44b5a13e5b8518823982c486e9e3df50c0",
+			"path": "lexicons/com/whtwnd/blog/getAuthorPosts.json",
+			"cid": "bafyreidkr53ee4drcvl4wgx43entagzipkp4ugdddcxi23ewse2khtb3c4"
+		},
+		"com.whtwnd.blog.getEntryMetadataByName": {
+			"type": "git",
+			"remote": "https://github.com/whtwnd/whitewind-blog.git",
+			"rev": "047c8d44b5a13e5b8518823982c486e9e3df50c0",
+			"path": "lexicons/com/whtwnd/blog/getEntryMetadataByName.json",
+			"cid": "bafyreidzt5atxbxgen5i2qfrt2oxwebecnbyeniuzh3qkddpphx33xuydi"
+		},
+		"com.whtwnd.blog.getMentionsByEntry": {
+			"type": "git",
+			"remote": "https://github.com/whtwnd/whitewind-blog.git",
+			"rev": "047c8d44b5a13e5b8518823982c486e9e3df50c0",
+			"path": "lexicons/com/whtwnd/blog/getMentionsByEntry.json",
+			"cid": "bafyreiannphw5egih7qhlhxfuu7tbdmjidmqfn3fty3tolv6wspx5w45na"
+		},
+		"com.whtwnd.blog.notifyOfNewEntry": {
+			"type": "git",
+			"remote": "https://github.com/whtwnd/whitewind-blog.git",
+			"rev": "047c8d44b5a13e5b8518823982c486e9e3df50c0",
+			"path": "lexicons/com/whtwnd/blog/notifyOfNewEntry.json",
+			"cid": "bafyreifblp7ifucsylr2glvkaff7m7fxnboz5edj53diubl5pngd4a2qam"
+		}
+	}
+}

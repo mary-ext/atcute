@@ -29,7 +29,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"pull": "lex-cli pull",
+		"pull": "lex-cli pull --update",
 		"test": "vitest",
 		"generate": "pnpm run generate:lexicons; pnpm run generate:limits",
 		"generate:lexicons": "lex-cli generate",

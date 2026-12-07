@@ -23,7 +23,7 @@
 	"scripts": {
 		"build": "tsrs",
 		"generate": "lex-cli generate",
-		"pull": "lex-cli pull",
+		"pull": "lex-cli pull --update",
 		"test": "vitest",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},

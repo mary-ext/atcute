@@ -1,0 +1,376 @@
+{
+	"version": 1,
+	"dependencies": {
+		"pub.leaflet.audience": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/audience.json",
+			"cid": "bafyreifu5bne6x3szc72bjfhhxyoh4jpr5hkhysa5pbq7tycdyirpxnd4a"
+		},
+		"pub.leaflet.authFullPermissions": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/authFullPermissions.json",
+			"cid": "bafyreihlfcty5xty4cll5wdz2nmi4o7nxgfhbqmtmo4elrq6qwxu74v6li"
+		},
+		"pub.leaflet.blocks.blockquote": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/blockquote.json",
+			"cid": "bafyreiawo5y65padr4vuk3esbkdwsct7ynsahzdeeeomwlxbklr5ybjr2i"
+		},
+		"pub.leaflet.blocks.bskyPost": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/bskyPost.json",
+			"cid": "bafyreiatum3csouo2lfrkozx3hr3s7rpgtdpokds6i6pm4odgi2czceuqu"
+		},
+		"pub.leaflet.blocks.button": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/button.json",
+			"cid": "bafyreigllpjoyx3higq3jsdz7qz5eldlnhn7mojz5ou7yu3mlg4q32eobq"
+		},
+		"pub.leaflet.blocks.code": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/code.json",
+			"cid": "bafyreigchosmyi4xi73j363nzxvim44s3gqnb3dy5b52ehw2ru3vfaoaa4"
+		},
+		"pub.leaflet.blocks.drawing": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/drawing.json",
+			"cid": "bafyreid4nqmo6f5bfhhoh5srtv5ukbtj5cpr2d67mqu36qjralddjxipea"
+		},
+		"pub.leaflet.blocks.embeddedCanvas": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/embeddedCanvas.json",
+			"cid": "bafyreifsvwx232qnnyujascabmhozt6dz465djx7c6bts5dv63pehnwwpa"
+		},
+		"pub.leaflet.blocks.header": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/header.json",
+			"cid": "bafyreieyhm4ddypdyy2q7ng63y4j3cutdsvuhlgqmf4v3wziyqgohw2vtu"
+		},
+		"pub.leaflet.blocks.horizontalRule": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/horizontalRule.json",
+			"cid": "bafyreidmfnje6eytfmln5nwacnsmx2pitcupxpaaf2ymqrezqtugmkpa4e"
+		},
+		"pub.leaflet.blocks.html": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/html.json",
+			"cid": "bafyreihhbfttzjixnmuw2vvmxle2nt7igetggpfcutlzaer65e7hluw5oe"
+		},
+		"pub.leaflet.blocks.iframe": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/iframe.json",
+			"cid": "bafyreicljl7rebovqtxv5ywq3nbqzaemmwsdkr7tlhbxlojiqzjga2q5be"
+		},
+		"pub.leaflet.blocks.image": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/image.json",
+			"cid": "bafyreifusjrn7uxkfqs24gx6jt2b7nki7ltsirjolreqoritx62hrhtmni"
+		},
+		"pub.leaflet.blocks.imageGallery": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/imageGallery.json",
+			"cid": "bafyreigbtmpnyzg2wuot36ttqcmky2q3ut7dv7ifqog45s63bhen4ua6li"
+		},
+		"pub.leaflet.blocks.math": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/math.json",
+			"cid": "bafyreidpc2udjlxj63idkhcjkf7cxszwozapxv3wwy37ga33vpaauhxjri"
+		},
+		"pub.leaflet.blocks.membersOnlyDelimiter": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/membersOnlyDelimiter.json",
+			"cid": "bafyreicax7e7dhek4hsqaul7ckinhv64jw2asmry3j37apnzh5odfvln3q"
+		},
+		"pub.leaflet.blocks.orderedList": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/orderedList.json",
+			"cid": "bafyreifp75aopxonmn3trt7srda5i4lkmz6zrzz2xlothrjzexmicjnlri"
+		},
+		"pub.leaflet.blocks.page": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/page.json",
+			"cid": "bafyreifcssmg3446bpm63plowvzp2ypsjo3s7rtk4co4gi33vlmctzolem"
+		},
+		"pub.leaflet.blocks.poll": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/poll.json",
+			"cid": "bafyreibp26fygnlkpwabzdzcor3kga62yl3tp52neodlh3anxouhq5ynvy"
+		},
+		"pub.leaflet.blocks.postHeader": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/postHeader.json",
+			"cid": "bafyreibyyowhdzyyxqyb5ghalpw5e2p4yq7ichydibnuzkwctrwhmoy4ki"
+		},
+		"pub.leaflet.blocks.postsList": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/postsList.json",
+			"cid": "bafyreicicfdxpykizatwfilcrjjrsjb2ixfibfemhdxahokd5zoyrd35hq"
+		},
+		"pub.leaflet.blocks.questions": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/questions.json",
+			"cid": "bafyreiakscmurjy7eyhkopg2tc7svdfpblq66pputnyyw6jklc4kowccbe"
+		},
+		"pub.leaflet.blocks.recommendedPubs": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/recommendedPubs.json",
+			"cid": "bafyreiarbjg55uglvs74hal6vbk7a6opj2dfw7w6kkopmxfrss4zn3tkxu"
+		},
+		"pub.leaflet.blocks.reply": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/reply.json",
+			"cid": "bafyreic5nqmzce4jb4v4z4r5oktyyak56mdgt3cpagvlcdsys54yhqznxi"
+		},
+		"pub.leaflet.blocks.signup": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/signup.json",
+			"cid": "bafyreiechhj5rmwf7fdwnlckuwax2kje4oc7zicg7zmt6yqoteua45a2ly"
+		},
+		"pub.leaflet.blocks.standardSitePost": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/standardSitePost.json",
+			"cid": "bafyreiemixz44bgk5k6u5ax26jlyah63dp5eeoasxoj6wyowtcwc5ugmua"
+		},
+		"pub.leaflet.blocks.standardSitePublication": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/standardSitePublication.json",
+			"cid": "bafyreiaod3xlhpgzvwggxd2ssacmef23t2frbexawm4svdmslg4amzetw4"
+		},
+		"pub.leaflet.blocks.text": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/text.json",
+			"cid": "bafyreidmntzxgvffmgjucgxcvv4yy6vcqswb65m7jz7b4i5mraqj6esyna"
+		},
+		"pub.leaflet.blocks.unorderedList": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/unorderedList.json",
+			"cid": "bafyreiaxn7p3ewn7fgudi4lkpuvlkwnmwmroj6hgx25o3z54bdcxvzmy4y"
+		},
+		"pub.leaflet.blocks.website": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/blocks/website.json",
+			"cid": "bafyreiej64ebmdqcmpzlrhd47zlacfxo77s5jnyw4pryfrf53rzvlsixyq"
+		},
+		"pub.leaflet.comment": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/comment.json",
+			"cid": "bafyreihabupg6jmfuq7zb3khffkoj7bnm5dhg5c5dghumd6r53axer4jsy"
+		},
+		"pub.leaflet.content": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/content.json",
+			"cid": "bafyreig2r4bvkxikaj6szdinlt37qhxbzixfwb2cmqnhqy3a6j2xxhou34"
+		},
+		"pub.leaflet.document": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/document.json",
+			"cid": "bafyreigv7foeoyogbdusaypsjd4ggc6fesyzd4lsca42lyjjqmhdwsa7fm"
+		},
+		"pub.leaflet.graph.recommendations": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/graph/recommendations.json",
+			"cid": "bafyreiclm3vcqj4rnrr36mhzkyc567fhy3um5czqneithph3riik37jise"
+		},
+		"pub.leaflet.graph.subscription": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/graph/subscription.json",
+			"cid": "bafyreifg24vs5xhrvmfmll77qha53tefhw6padrbaw5slokkancrdwhl5i"
+		},
+		"pub.leaflet.interactions.answer": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/answer.json",
+			"cid": "bafyreic25lnlie73cq6jw6dmbh6m4oim3yrispr72muj3vt32clvrn7wbm"
+		},
+		"pub.leaflet.interactions.commentAuthorModeration": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/commentAuthorModeration.json",
+			"cid": "bafyreia5plgcntrnd224tfoztnigtvkbeascfusthrf6kan63cvqkystfm"
+		},
+		"pub.leaflet.interactions.question": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/question.json",
+			"cid": "bafyreia5ffo6kw2af5ip7tvq6txn7spyfom2xogfeirpaep3jbwb4izzem"
+		},
+		"pub.leaflet.interactions.questionVisibility": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/questionVisibility.json",
+			"cid": "bafyreicjlsfm6fe67mmns6uh7ekssctsrs3l7khze4jbhhwo7fq3rysbwe"
+		},
+		"pub.leaflet.interactions.recommend": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/recommend.json",
+			"cid": "bafyreibtxhmrpo4covlxhbm7kxfkztldsfjs6lzrbs55smuhqv7uc4qz4y"
+		},
+		"pub.leaflet.interactions.reply": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/reply.json",
+			"cid": "bafyreia6e5iqteywrrzq3ffoth6eskim5gf2lt4vbu4uss4jro5bkyuj3m"
+		},
+		"pub.leaflet.interactions.replyVisibility": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/interactions/replyVisibility.json",
+			"cid": "bafyreie6waq5z4tcnoe7ygcpwffwqik2erek5gik4bld74de2aoi3n7q64"
+		},
+		"pub.leaflet.pages.canvas": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/pages/canvas.json",
+			"cid": "bafyreib3xrilwd65wvqqfe56nnvod7yfy3cv5ymsq2kmhhalxyoqhfzppq"
+		},
+		"pub.leaflet.pages.linearDocument": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/pages/linearDocument.json",
+			"cid": "bafyreibzzqrjrypkmcf3rbvemt6xvamijxaggjfuk2o7eej46gcvb4uw7i"
+		},
+		"pub.leaflet.poll.definition": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/poll/definition.json",
+			"cid": "bafyreihm5tzyu5c5mqtngbj3fikndczodtaoxdjqjg23mtdam2hovninpa"
+		},
+		"pub.leaflet.poll.vote": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/poll/vote.json",
+			"cid": "bafyreidmxxftgn7b7rbxfiqnhhywyn2gbmofxetzxgnawjba5k6fgxukiu"
+		},
+		"pub.leaflet.publication": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/publication.json",
+			"cid": "bafyreiduwg7h5xs2e4ymvj7jpkqrvjd4s7wkm6vczvr5m5gxhf6v2udxwy"
+		},
+		"pub.leaflet.publicationPage": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/publicationPage.json",
+			"cid": "bafyreidizdtvgt453zxnf4bk3mye4og6uf33njgevkpnqilr2ni3pr4fj4"
+		},
+		"pub.leaflet.richtext.facet": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/richtext/facet.json",
+			"cid": "bafyreidlbmufvolnwc6pxrj7yie7cir2ryepnv5bbz4obuo6mvlssxjdqy"
+		},
+		"pub.leaflet.theme.backgroundImage": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/theme/backgroundImage.json",
+			"cid": "bafyreif3fjjq3ntf7xc2vhfjjjqbqe7itw4r5yssyzevyyyize5pj43ipi"
+		},
+		"pub.leaflet.theme.color": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/theme/color.json",
+			"cid": "bafyreiag3xgawykxud6sf7iq6abr4uxfztffwie5nbxkbzwvgnc4jbstci"
+		},
+		"pub.leaflet.theme.page": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/theme/page.json",
+			"cid": "bafyreiaex5cajkfffmuya37llatvphgfnpucgxt4xnwvju27n4pvgwarey"
+		},
+		"pub.leaflet.theme.wordmark": {
+			"type": "git",
+			"remote": "https://github.com/hyperlink-academy/leaflet.git",
+			"rev": "a4566273d6867733028ba133417f7c372172de40",
+			"path": "lexicons/pub/leaflet/theme/wordmark.json",
+			"cid": "bafyreiexc6fgr2djclf74ueivdrsjdazghurpxilb32uldvxplxmb6i67e"
+		}
+	}
+}

@@ -17,7 +17,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "Blockquote for quoted text or citations. Contains text blocks."
 }

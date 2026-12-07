@@ -1,0 +1,957 @@
+{
+	"version": 1,
+	"dependencies": {
+		"com.atproto.admin.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/defs.json",
+			"cid": "bafyreibgouqsnw4bi4x2hozvfixsubsba5ldrrgx3zi6exofclaet26vtu"
+		},
+		"com.atproto.admin.deleteAccount": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/deleteAccount.json",
+			"cid": "bafyreiawxiwem24matzkumytylozh2fk7lfnwddmjuzo5p7g5ph3unduru"
+		},
+		"com.atproto.admin.disableAccountInvites": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/disableAccountInvites.json",
+			"cid": "bafyreiay3q67wp4cco6fvri23lbvwkn2ew52jc6ia3umco6hdotekxool4"
+		},
+		"com.atproto.admin.disableInviteCodes": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/disableInviteCodes.json",
+			"cid": "bafyreids2ptu2s36mtscnmgsaf3ocqsbrb63dbghryec7qigx3xly5wp2q"
+		},
+		"com.atproto.admin.enableAccountInvites": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/enableAccountInvites.json",
+			"cid": "bafyreihnbw4g4ba6xhxu64vdqee5xoacosurucuootksduysjpyestox5i"
+		},
+		"com.atproto.admin.getAccountInfo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/getAccountInfo.json",
+			"cid": "bafyreidfwekzlh2kvvctg2xt2iye3z5cohe332fadncvvbwuurt4dr4mhu"
+		},
+		"com.atproto.admin.getAccountInfos": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/getAccountInfos.json",
+			"cid": "bafyreicnusy7d4o6kebwhhvx7axe44i3pbnuobgcfpxpory77rfbyigkbm"
+		},
+		"com.atproto.admin.getInviteCodes": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/getInviteCodes.json",
+			"cid": "bafyreibpbpoimdliveavl5qhbfgmytwrm3ook3ltspsbducu7q3qkqspmy"
+		},
+		"com.atproto.admin.getSubjectStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/getSubjectStatus.json",
+			"cid": "bafyreiayi5ctaadjbbpijd2fgbb4crm2xqcqbdzmp3ihlop4vdcq2kksdu"
+		},
+		"com.atproto.admin.searchAccounts": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/searchAccounts.json",
+			"cid": "bafyreiagu7zctkpwgwm42cmtk4tigsin3sqiwfqfjl6fol5fq3wln4ufbu"
+		},
+		"com.atproto.admin.sendEmail": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/sendEmail.json",
+			"cid": "bafyreichrorl5bvkyqnkgb7dcgu3llfwmrvpujlwo2zhd7dzqun7e5t7ui"
+		},
+		"com.atproto.admin.updateAccountEmail": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/updateAccountEmail.json",
+			"cid": "bafyreidroywyplsfcvr6pw7otcgykeyjiefnay3pjbr56bnmsoqlog4qda"
+		},
+		"com.atproto.admin.updateAccountHandle": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/updateAccountHandle.json",
+			"cid": "bafyreiefitr6xj2xaxdskmxceyfchjh25x52cm6j7fm7jb7heqmtgitvoq"
+		},
+		"com.atproto.admin.updateAccountPassword": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/updateAccountPassword.json",
+			"cid": "bafyreihxzrpoonhqlmeqsvnw3hsdnzlr3kwfpgzxxll7bchemecakq3uwu"
+		},
+		"com.atproto.admin.updateAccountSigningKey": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/updateAccountSigningKey.json",
+			"cid": "bafyreifkuqbdhse6dmc4gnxwt67eyyezsni7kor2vhdycnq6vjlbrkwdda"
+		},
+		"com.atproto.admin.updateSubjectStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/admin/updateSubjectStatus.json",
+			"cid": "bafyreifomryye4tzjcwmax73rv3gavyvsfwtcgo3pep6spaogbt2ia2qi4"
+		},
+		"com.atproto.identity.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/defs.json",
+			"cid": "bafyreiggf3r5odvd3hlif6d5bgvw4kjrupt37d3glgnuypjshusbnb7mia"
+		},
+		"com.atproto.identity.getRecommendedDidCredentials": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/getRecommendedDidCredentials.json",
+			"cid": "bafyreiclshqo2uxjgzkiwjbhx4pwlg7su3otfbk4glirpxmcedfjiutchm"
+		},
+		"com.atproto.identity.refreshIdentity": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/refreshIdentity.json",
+			"cid": "bafyreiemujdf3yaqu3ogqdtcvqa2ciqy4lgfy5kv6nlseqsr7mbypufsli"
+		},
+		"com.atproto.identity.requestPlcOperationSignature": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/requestPlcOperationSignature.json",
+			"cid": "bafyreidg35oe7jdrb7q6g6zrh43u27xtttz4mzfofhfyngysxpvl5oouwi"
+		},
+		"com.atproto.identity.resolveDid": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/resolveDid.json",
+			"cid": "bafyreieuxzze4jnd3sxksxr2zd6uzllbfwsd734fvvdmb6f3cy6jwypcxu"
+		},
+		"com.atproto.identity.resolveHandle": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/resolveHandle.json",
+			"cid": "bafyreihmqiz5zcvbed5ydtu7souaqkmtphzjnzrii6qesczxpixzhy52gu"
+		},
+		"com.atproto.identity.resolveIdentity": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/resolveIdentity.json",
+			"cid": "bafyreihz7wvwklgclxen34fmmqdguxvx4pwhwp2u4jmasotpybrrcvocdm"
+		},
+		"com.atproto.identity.signPlcOperation": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/signPlcOperation.json",
+			"cid": "bafyreidss56f7mx6wf6dqi5zsei5ul36rt6tx4miionzrqodh33wcrefeu"
+		},
+		"com.atproto.identity.submitPlcOperation": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/submitPlcOperation.json",
+			"cid": "bafyreighyaq4f65yjl464nhasj7f5ibf5mpkfuxhr6nmn6skfuffvpv6vi"
+		},
+		"com.atproto.identity.updateHandle": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/identity/updateHandle.json",
+			"cid": "bafyreids3w5wqxqsklwn34m73jwokj2gc3lzv2um5ngfz2e7a5vnsz7joq"
+		},
+		"com.atproto.label.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/label/defs.json",
+			"cid": "bafyreifhyulektxdamqzf5qbbj2x3l3v327xzekv522jcvtugbet3epejy"
+		},
+		"com.atproto.label.queryLabels": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/label/queryLabels.json",
+			"cid": "bafyreiefwfo6dn5tsp5mstgvhcmdwweroa3bfhavr4ekbwm6rikcglsqve"
+		},
+		"com.atproto.label.record": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/label/record.json",
+			"cid": "bafyreibyiswlc3igvkjvtupm3zuxuqsfa6gtfcpzbtww76ap5oqqbjcoci"
+		},
+		"com.atproto.label.subscribeLabels": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/label/subscribeLabels.json",
+			"cid": "bafyreig2ghikjix3w42bqwfykvscz53b45dybm22bkt6vpen5jioxnaama"
+		},
+		"com.atproto.lexicon.resolveLexicon": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/lexicon/resolveLexicon.json",
+			"cid": "bafyreiduxcjm5jkxfhmurlqcrvvdrs6ehwjif5dkflhkwb52yda3gbboeu"
+		},
+		"com.atproto.lexicon.schema": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/lexicon/schema.json",
+			"cid": "bafyreibddpomwj65bmz3hl4he7payr46sditxqmuc3zw43cnev2s7wwa3i"
+		},
+		"com.atproto.managedspace.checkAccess": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/managedspace/checkAccess.json",
+			"cid": "bafyreifmycbtw43u2ivygm2iytavzj52ldn7a777fizzw7wklledg2t6la"
+		},
+		"com.atproto.managedspace.policy": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/managedspace/policy.json",
+			"cid": "bafyreibxc62arav6464xvkevkra2kkq2ffuk4rijrqv5jhmqe2qmn5dxiu"
+		},
+		"com.atproto.memberspace.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/memberspace/defs.json",
+			"cid": "bafyreibhc4m5u4wccikxsaadw7x2wosxbp75onb3ojq6rvjvtxandkfkmi"
+		},
+		"com.atproto.memberspace.listMembers": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/memberspace/listMembers.json",
+			"cid": "bafyreifpoqw3sqqzybtbl4lqqxgw5wy2u4274k74vueetsksgwclm3gi2e"
+		},
+		"com.atproto.memberspace.member": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/memberspace/member.json",
+			"cid": "bafyreigai25aolbvawkunkxm3hqoblb7lxaz4xdrpcalz7q3edwgdl7k6m"
+		},
+		"com.atproto.memberspace.policy": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/memberspace/policy.json",
+			"cid": "bafyreicee27qdtvxxegh45qg4jxb4dampdiej3h3ojpbxc2dojuwltmw3e"
+		},
+		"com.atproto.memberspace.putMembers": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/memberspace/putMembers.json",
+			"cid": "bafyreigj7kpj3epfash4o32jmf6xhrzdbuq4m7hhcbl6sdk6gismf3ntje"
+		},
+		"com.atproto.memberspace.removeMembers": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/memberspace/removeMembers.json",
+			"cid": "bafyreibok6bbnwwrnndmzj5bt2tgcih4lrjzkhtc6cyvilv6ixyarrybni"
+		},
+		"com.atproto.moderation.createReport": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/moderation/createReport.json",
+			"cid": "bafyreifivyeec7pxl6pputbythhor6ad7uuwfp7vu2wyh766e7qmeuyn74"
+		},
+		"com.atproto.moderation.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/moderation/defs.json",
+			"cid": "bafyreidyljjkpjaqjnlxq7ugvowmedfstdtuupwfsynbptnvu4s36urmmm"
+		},
+		"com.atproto.personalspace.policy": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/personalspace/policy.json",
+			"cid": "bafyreief7vtisztpiva4oonxiookp2y74uhrumflzanesgfmqmbqq5eduq"
+		},
+		"com.atproto.repo.applyWrites": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/applyWrites.json",
+			"cid": "bafyreigebz2zerwk7zbt7hkv2zzpebaejd3q3etugqpa5aajf7m3cqv3zq"
+		},
+		"com.atproto.repo.createRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/createRecord.json",
+			"cid": "bafyreigoqzhrffomjz3kd5vdxsuwdqoybfacvj6lblekbnvnb33bj2mngu"
+		},
+		"com.atproto.repo.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/defs.json",
+			"cid": "bafyreig6nmxec7j7ph2zx7shaljsugmndy7garsoi7td3x5bird6gllbpa"
+		},
+		"com.atproto.repo.deleteRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/deleteRecord.json",
+			"cid": "bafyreieavxrylsvjbbilhnxs67255fb3iijh36eeqgorf5fhagc2znoojm"
+		},
+		"com.atproto.repo.describeRepo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/describeRepo.json",
+			"cid": "bafyreidyarmr77rzcdsbuwygoprpqk64kyoupnijrxglbibzbxpg72f7ki"
+		},
+		"com.atproto.repo.getRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/getRecord.json",
+			"cid": "bafyreicezostopmymdjunvu46isspwhzj5ou77plkfk2etsvcoae6vat64"
+		},
+		"com.atproto.repo.importRepo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/importRepo.json",
+			"cid": "bafyreiaadqoawzgzxwmylpo3gm3qy5dvfyssjngk4kmc6xkb5h3wzkmvh4"
+		},
+		"com.atproto.repo.listMissingBlobs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/listMissingBlobs.json",
+			"cid": "bafyreihsb6zx2p7ujy6azcs5l5dvdsiad3d7zgft22vcfcqhpblxifvxje"
+		},
+		"com.atproto.repo.listRecords": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/listRecords.json",
+			"cid": "bafyreicgh6tctswr67olrnyib3sm7xmrxm3jsbdm6g77nm3m7djdko6qtu"
+		},
+		"com.atproto.repo.putRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/putRecord.json",
+			"cid": "bafyreidf3gc7y75tfyi7c6rljxsn45nzbpohnsmxnthnnwu5uplfdkxx3a"
+		},
+		"com.atproto.repo.strongRef": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/strongRef.json",
+			"cid": "bafyreibj7uxilqizxlmcrooruibgf3ahnq3p43il4pvyujoakil77u4i44"
+		},
+		"com.atproto.repo.uploadBlob": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/repo/uploadBlob.json",
+			"cid": "bafyreiewhhnp2wiprruttkzd7fu52c5wxzkjislb3trn7whhn33aplxdoi"
+		},
+		"com.atproto.server.activateAccount": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/activateAccount.json",
+			"cid": "bafyreigupkzx2bqbqstfh2okozujhmn34komj4t4dea4j3ty236ilmwgce"
+		},
+		"com.atproto.server.checkAccountStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/checkAccountStatus.json",
+			"cid": "bafyreibwvfhfhlqniamwq25ilhfe2kzz4ss53eruv7bx7azttjlsqloxiq"
+		},
+		"com.atproto.server.confirmEmail": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/confirmEmail.json",
+			"cid": "bafyreidgbfqpuefnlqjw252erprbuandysef3732kbp5g2porrjaaex5rq"
+		},
+		"com.atproto.server.createAccount": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/createAccount.json",
+			"cid": "bafyreiaqokyv5cah2qtu3fgx5rplq4gg7fudr4e2bep6w5drtpchyimh7u"
+		},
+		"com.atproto.server.createAppPassword": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/createAppPassword.json",
+			"cid": "bafyreideayb5gjmabqow2bt6vbgeswzpei6h2s7ttuv4cephmbqc4wdqfa"
+		},
+		"com.atproto.server.createInviteCode": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/createInviteCode.json",
+			"cid": "bafyreib4crdxdb3ymqdm5eggwgipb5t7tguxnufplpeav7pe43c5trl2ce"
+		},
+		"com.atproto.server.createInviteCodes": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/createInviteCodes.json",
+			"cid": "bafyreibbwaydg7lozghm6iiw7tmuy2ko4uqcyyji4nnpp4v6yylae65o7e"
+		},
+		"com.atproto.server.createSession": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/createSession.json",
+			"cid": "bafyreib5mwy2vcwc3z354eh5mtbi3d6t2ms37nkp32dvxu623c3fxp26vy"
+		},
+		"com.atproto.server.deactivateAccount": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/deactivateAccount.json",
+			"cid": "bafyreie3efb57y3cfncmsvp3u6medeimergdqndjbbnm6dhugcdgxdn67a"
+		},
+		"com.atproto.server.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/defs.json",
+			"cid": "bafyreihunmenk7lroy3wpa36psfqzlxn4b7i5ntiybectmsdwgv3flmfia"
+		},
+		"com.atproto.server.deleteAccount": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/deleteAccount.json",
+			"cid": "bafyreig6mjzc5l6doh6qasyps2hrw3lk56neoajjzvznnh7yfwdsek7ngy"
+		},
+		"com.atproto.server.deleteSession": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/deleteSession.json",
+			"cid": "bafyreihf7louq2vhkmswy6qeyrixk2fr52olshivc4mtjkm7v447oljfue"
+		},
+		"com.atproto.server.describeServer": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/describeServer.json",
+			"cid": "bafyreif5ypopsrojtswtyrfsjlgkllbfbviscqtnikhpdxx2hcpdmsjn2i"
+		},
+		"com.atproto.server.getAccountInviteCodes": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/getAccountInviteCodes.json",
+			"cid": "bafyreiasyd3ric6b4jb4u4v2khzmudhbds3qoo7ycluhglwu4qssfk4lte"
+		},
+		"com.atproto.server.getServiceAuth": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/getServiceAuth.json",
+			"cid": "bafyreig62bx32vrjvsllzrdmz53dgeck3ngjr2536u7jpp3wuh5zyulovy"
+		},
+		"com.atproto.server.getSession": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/getSession.json",
+			"cid": "bafyreieovlojoqy37vigdeuqqc7ifitps2p2iufxlhykvtqqoku2vqk2ym"
+		},
+		"com.atproto.server.listAppPasswords": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/listAppPasswords.json",
+			"cid": "bafyreidizjqr5e3vnflad43afmx33uenai3pdyrj667vsyxtyoaoxsw554"
+		},
+		"com.atproto.server.refreshSession": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/refreshSession.json",
+			"cid": "bafyreida3tm6qyger7v2vducojumhapyslj3kmtpdnm7e3f6ou2ncwfqgu"
+		},
+		"com.atproto.server.requestAccountDelete": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/requestAccountDelete.json",
+			"cid": "bafyreieirevzlc6hq43bplyw5o6posak5hmx3z2yzlchqu5rva7v7ctmvy"
+		},
+		"com.atproto.server.requestEmailConfirmation": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/requestEmailConfirmation.json",
+			"cid": "bafyreidkek3zwuwhyvs7ct4stvtjtsm3lwjj5q4c3tuf25x5e2d5w3xlx4"
+		},
+		"com.atproto.server.requestEmailUpdate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/requestEmailUpdate.json",
+			"cid": "bafyreifilj2jdzucss56mnu7ynoeeebovgm6qfnwfvy6a26atdbaft2lvq"
+		},
+		"com.atproto.server.requestPasswordReset": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/requestPasswordReset.json",
+			"cid": "bafyreibs4jk6ndisvztiqprofgm24rluzkotwqbzbqn6i26upcaxa4xr2y"
+		},
+		"com.atproto.server.reserveKemKey": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/reserveKemKey.json",
+			"cid": "bafyreifctrk262us4lkvxycv4o7onigvuqarup5ulcwf5qlwkwzudroehy"
+		},
+		"com.atproto.server.reserveSigningKey": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/reserveSigningKey.json",
+			"cid": "bafyreiamtsl3vm5js4f5verpzj7hd7v67e2zulrkc4nacalwzhq6mg7pae"
+		},
+		"com.atproto.server.resetPassword": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/resetPassword.json",
+			"cid": "bafyreiatpnarj77y3vyptel3jm3nnovsdwl2f4sajyt7eegwl4hvpr3g7a"
+		},
+		"com.atproto.server.revokeAppPassword": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/revokeAppPassword.json",
+			"cid": "bafyreifj4735dx72os6ro24btfqfofmi3p2di6p3efj2erzueksjzf4mnm"
+		},
+		"com.atproto.server.updateEmail": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/server/updateEmail.json",
+			"cid": "bafyreigzkpb72i2xqwfxhhmq6ri7reomep4h67it7r3vwlgdswdqg5aqau"
+		},
+		"com.atproto.space.applyWrites": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/applyWrites.json",
+			"cid": "bafyreih2j2nv6hj52zycgd3wgo4qgles7uv5duxok34hdi2abl6oxxldje"
+		},
+		"com.atproto.space.authorizeSpaceSync": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/authorizeSpaceSync.json",
+			"cid": "bafyreia4efzj67jlxfqwizv7ohs5z7drko5to4ygfao7bewjazqo7jjntm"
+		},
+		"com.atproto.space.clearRecords": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/clearRecords.json",
+			"cid": "bafyreie4tptimtdthhhmu3vznc6cdhqyp76qhhlsm4obaees7aqzz4plui"
+		},
+		"com.atproto.space.confirmRegistration": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/confirmRegistration.json",
+			"cid": "bafyreibw4ldqpqrrbnnqnzelfgnpyl2wlgvw4kb3p525hf7im7f36oyiqa"
+		},
+		"com.atproto.space.createRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/createRecord.json",
+			"cid": "bafyreibvlglwcpu53fhapxtfrg5hoahks52xpnopplvl2bubrhpondve24"
+		},
+		"com.atproto.space.createSpace": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/createSpace.json",
+			"cid": "bafyreigro2go4l5llyeaqkv4v3il2nhwpm3hehs6t6yy5okeq754a4ezh4"
+		},
+		"com.atproto.space.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/defs.json",
+			"cid": "bafyreidbp7lnjk3m2ul6oxsrdu5m27qcj5woiblujp5qhph7i3nj7obtjy"
+		},
+		"com.atproto.space.deleteRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/deleteRecord.json",
+			"cid": "bafyreidncgu3s7n4r5ysfe3rmzluyrwaakcncegbnpbfctwwmaejlzw2tq"
+		},
+		"com.atproto.space.deleteSpace": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/deleteSpace.json",
+			"cid": "bafyreiegxk2fe3be4ocnnxj4xfxuxgygwigmnzyekoqklzkvhki5e3llzi"
+		},
+		"com.atproto.space.exportSpaceMeta": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/exportSpaceMeta.json",
+			"cid": "bafyreihmsjosfmrdu2ivveibt26hikyzh6yrmzxfpsfcm7eq4vjs3vwwgm"
+		},
+		"com.atproto.space.getBlob": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/getBlob.json",
+			"cid": "bafyreihkyam3khhzebqkjku5rmmolpr5eb2vwu5x3nyhl3q5veisvvzfd4"
+		},
+		"com.atproto.space.getDelegationToken": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/getDelegationToken.json",
+			"cid": "bafyreia6rcr3nhm57bf27ixznrphvugkc7rmyy4yukwhyppphyqd7454fi"
+		},
+		"com.atproto.space.getLatestCommit": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/getLatestCommit.json",
+			"cid": "bafyreigd2frnfee7fx7sikprnh4jurw4hhwb3qxmzyaqjkg7suxxt6a3ma"
+		},
+		"com.atproto.space.getRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/getRecord.json",
+			"cid": "bafyreifbrzznyu7umvuc3ypmts5mjf37ky77dyt5bfyao2zj2halwnbyai"
+		},
+		"com.atproto.space.getRepo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/getRepo.json",
+			"cid": "bafyreicqkux52lefknl7z3bhx4jjmd4y2mmarngwf7cpxdm2xoah3hmb7i"
+		},
+		"com.atproto.space.getSpace": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/getSpace.json",
+			"cid": "bafyreidazy5mblcal5eyhcfcnmaa6ipizqzlcvg7bq4ck2jrpcn4ogbl2q"
+		},
+		"com.atproto.space.importRepo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/importRepo.json",
+			"cid": "bafyreia6wmqrtwd3k5gvff23bggzq47z3nuq2c4i2k5h2hpxp4lqh67654"
+		},
+		"com.atproto.space.importSpaceMeta": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/importSpaceMeta.json",
+			"cid": "bafyreib3qk4u3sowl3q6gtotg3voby5phcmdshh76qsoouwopqcuknp754"
+		},
+		"com.atproto.space.listBlobs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/listBlobs.json",
+			"cid": "bafyreihcs6455ywjpbmphdies7aqbbkdnpzsukmnihymtw74ffkj6ziiji"
+		},
+		"com.atproto.space.listRecords": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/listRecords.json",
+			"cid": "bafyreicvgg3gxk3lyjwlrw44x7xj27kidswl7p23tlso6rz4gycphp5dxm"
+		},
+		"com.atproto.space.listRepoOps": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/listRepoOps.json",
+			"cid": "bafyreicosrg3zka43bxmwqcrrkhd5wkmncyekan3p2hjdmgn6gebafdnva"
+		},
+		"com.atproto.space.listSpaces": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/listSpaces.json",
+			"cid": "bafyreifo4ompndojkin5mrf24sz7si625yignwt6uehv6kjsssm6az2qwm"
+		},
+		"com.atproto.space.listWriters": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/listWriters.json",
+			"cid": "bafyreihsuz76q4qfea6hvawwa7wsvmaqqdfg7dqyai2xdkgkqwzn4kahnq"
+		},
+		"com.atproto.space.notifyCredentialsRevoked": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/notifyCredentialsRevoked.json",
+			"cid": "bafyreieostlt4qbs6oovafzfypqw7eklc6vayqqgm6tpnjan7ygjskrqou"
+		},
+		"com.atproto.space.notifyRepoUpdate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/notifyRepoUpdate.json",
+			"cid": "bafyreifmltmqg4kymm3ck5ww6cnn6doembg4tws6qlmdxkf6zc3wkx7eki"
+		},
+		"com.atproto.space.notifySpaceUpdate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/notifySpaceUpdate.json",
+			"cid": "bafyreibzk6kernkdf5vqoxi5ndks7o6mwzxi4u2cqqfiqq5t2erdfatgze"
+		},
+		"com.atproto.space.policy": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/policy.json",
+			"cid": "bafyreic5kudlsopvg7ccyh4sinzaupcyeocwklbypsvfnh3cckck7yxw6e"
+		},
+		"com.atproto.space.putRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/putRecord.json",
+			"cid": "bafyreig3gn3o56g5pu32u7vy7sybso2x37ztdkz2hsmcq3ajwloeigmcam"
+		},
+		"com.atproto.space.removeWriter": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/removeWriter.json",
+			"cid": "bafyreifmps2lnfufg3adodp73etrffniyjmrb76tpn7lc4ygpvxqkhdabm"
+		},
+		"com.atproto.space.updateSpace": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/space/updateSpace.json",
+			"cid": "bafyreifraxwk6uzsz3awptlvigm5mg5bryhfzbeosk34i7o5f23w4b2kua"
+		},
+		"com.atproto.sync.defs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/defs.json",
+			"cid": "bafyreielkvl3myqtbs636c3rygyfwhcyeqq6sp5hcwax2wlt2nr5z3ebvq"
+		},
+		"com.atproto.sync.getBlob": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getBlob.json",
+			"cid": "bafyreibc346cgqj6m4motj6c62l3yycjdoaa6xhquxtrbqzkgf6ak2342m"
+		},
+		"com.atproto.sync.getBlocks": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getBlocks.json",
+			"cid": "bafyreibsthd6yejiid3owjqdrzpivwolyggx4p33q7nruke3p6utmv2hty"
+		},
+		"com.atproto.sync.getCheckout": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getCheckout.json",
+			"cid": "bafyreie5ryt55y5bmisyv5sd75g5rmr3rwbeg5lhlcmlchh3wxi6zghi2q"
+		},
+		"com.atproto.sync.getHead": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getHead.json",
+			"cid": "bafyreicsy6c4ds7bei6eswqzdguke5gvenb7iaoxubzstt75xzpjaibqdq"
+		},
+		"com.atproto.sync.getHostStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getHostStatus.json",
+			"cid": "bafyreif6qtt2mlvsfobbib3zbrb6pzovmeer7jqadfuewd32u2fag4f3xy"
+		},
+		"com.atproto.sync.getLatestCommit": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getLatestCommit.json",
+			"cid": "bafyreihapl53y44hsrfyqbxtv7ifodph2hmqhsylhd2q3alwl3awo5655i"
+		},
+		"com.atproto.sync.getRecord": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getRecord.json",
+			"cid": "bafyreigph5yih7p7f6gd7q2yjsoq7y2ciemjd2lzyp2s6mwmddlqvhxwm4"
+		},
+		"com.atproto.sync.getRepo": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getRepo.json",
+			"cid": "bafyreiasybkrbueat6mhm7syxspm3wdqs4mbed2vq47yt4awafdobnb2g4"
+		},
+		"com.atproto.sync.getRepoStatus": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/getRepoStatus.json",
+			"cid": "bafyreihbeadroucr245sjw6eza52ciccjwycvyt26yfxnnpeu6mko3du4m"
+		},
+		"com.atproto.sync.listBlobs": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/listBlobs.json",
+			"cid": "bafyreihqhkdaa5jx33466fjdbwzhylsv7qsxqzz4somnpbhcw5mt3777du"
+		},
+		"com.atproto.sync.listHosts": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/listHosts.json",
+			"cid": "bafyreiczdfusldizhqfqmmuznb2gu7m6uaidtipctj7fxvevdoesaezu5m"
+		},
+		"com.atproto.sync.listRepos": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/listRepos.json",
+			"cid": "bafyreihvtifsrlwkq5bprqnymuawgjds7nuj3syfkqpevvf7rlb72kd5wq"
+		},
+		"com.atproto.sync.listReposByCollection": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/listReposByCollection.json",
+			"cid": "bafyreierjdx6tuy5igybyz6drap6zlhvzrm36wnea5fvklrknygs6gk6my"
+		},
+		"com.atproto.sync.notifyOfUpdate": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/notifyOfUpdate.json",
+			"cid": "bafyreidyifkxvioxdgrvaa74rhuiywtotq4ofajceuhhf6g7ppvrm2kjku"
+		},
+		"com.atproto.sync.requestCrawl": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/requestCrawl.json",
+			"cid": "bafyreigwb4juy2ypv2xfx2p2pklqpv6andjrgh2pdgivjxddvymfzehxzu"
+		},
+		"com.atproto.sync.subscribeRepos": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/sync/subscribeRepos.json",
+			"cid": "bafyreifvbstr7swrp5vuisjw4dnvaxkt7oapjnj74isq5pxqi42pift7ia"
+		},
+		"com.atproto.temp.addReservedHandle": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/addReservedHandle.json",
+			"cid": "bafyreibe543zvwz3umqvoc7k4dwsbyg23pygwv2ndhzn6dmghuebkhqrey"
+		},
+		"com.atproto.temp.checkHandleAvailability": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/checkHandleAvailability.json",
+			"cid": "bafyreifanpe7ixmxampsbl3oaftbo24vzhe5pcunhf3xdsmrmgrgkq5ziq"
+		},
+		"com.atproto.temp.checkSignupQueue": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/checkSignupQueue.json",
+			"cid": "bafyreignao6slhwqr5kqdiey243oy5wmewfkz4vzseoypdxzoyakwen7bm"
+		},
+		"com.atproto.temp.dereferenceScope": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/dereferenceScope.json",
+			"cid": "bafyreiffd64ajl5rjf5v2cky4fyvatrmwrgzlu7ueiosfjvg4sacbyswki"
+		},
+		"com.atproto.temp.fetchLabels": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/fetchLabels.json",
+			"cid": "bafyreigfpztfhtmyicn6ck3qjp7goo5datsktxid3uqe7urjtkfmvdlggu"
+		},
+		"com.atproto.temp.requestPhoneVerification": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/requestPhoneVerification.json",
+			"cid": "bafyreidtcymb3xgpgdhyocrhjg2ip3rmx3sytt2vzj7btfjlal46icdel4"
+		},
+		"com.atproto.temp.revokeAccountCredentials": {
+			"type": "git",
+			"remote": "https://github.com/bluesky-social/atproto.git",
+			"rev": "25646b66e8589f8b39b9e03bb2bd03143132a44d",
+			"path": "lexicons/com/atproto/temp/revokeAccountCredentials.json",
+			"cid": "bafyreibspeagqwk57gin3zfxprgceqziootq5t7wogauo37avbrapr5ziy"
+		}
+	}
+}

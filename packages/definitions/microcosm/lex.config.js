@@ -6,8 +6,8 @@ export default defineLexiconConfig({
 		command: 'oxfmt --lsp',
 		passes: 2,
 	},
+	lexicons: ['lexicons-src/**/*.ts'],
 	generate: {
-		files: ['lexicons-src/**/*.ts'],
 		outdir: 'lib/lexicons/',
 		modules: { importSuffix: '.ts' },
 		clean: true,

@@ -22,6 +22,5 @@
 			"description": "Record declaring a subscription to a publication."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

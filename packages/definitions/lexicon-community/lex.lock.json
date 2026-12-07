@@ -1,0 +1,124 @@
+{
+	"version": 1,
+	"dependencies": {
+		"community.lexicon.app.defs": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/app/defs.json",
+			"cid": "bafyreihpebo53qq6x2pvumehwm6iotur6xwetmpqx35pytlmabh4adfvie"
+		},
+		"community.lexicon.app.entry": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/app/entry.json",
+			"cid": "bafyreifd5z3b47dvxt3tljsqe2ytrqlqjseer7lcl5323n2xuxjwd7a3qa"
+		},
+		"community.lexicon.app.profile": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/app/profile.json",
+			"cid": "bafyreifrwfn6pes5ezcmvcnmmcmpdpuiqibfmyec346k6n4mup5ewpokue"
+		},
+		"community.lexicon.app.profileLocalization": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/app/profileLocalization.json",
+			"cid": "bafyreiedwlzcfki22zdefm6pwpjli4uguwerswpjjz2dcmyk5xtmhk7o2i"
+		},
+		"community.lexicon.bookmarks.authManageBookmarks": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/bookmarks/authManageBookmarks.json",
+			"cid": "bafyreiddbv57yu2yhmaqm44n2adgdwklyjvbuxgisgz2wwymw2xe7zc43u"
+		},
+		"community.lexicon.bookmarks.authViewBookmarks": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/bookmarks/authViewBookmarks.json",
+			"cid": "bafyreie325vhdzku6pnhavajp65jaqccyua7z5bujeeyoaprr67hsg22ky"
+		},
+		"community.lexicon.bookmarks.bookmark": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/bookmarks/bookmark.json",
+			"cid": "bafyreicxgvwctwwgfhqahhfpzrnzz7spkk32z3nmoyr52ock7iefftst7q"
+		},
+		"community.lexicon.bookmarks.getActorBookmarks": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/bookmarks/getActorBookmarks.json",
+			"cid": "bafyreiet72776u6rih7thuqlo6c6b5boei36izfpbkfexnvjfwdtsuzck4"
+		},
+		"community.lexicon.calendar.event": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/calendar/event.json",
+			"cid": "bafyreihwr5i345nqx346emlqq4bz7p445doesrca2gwivdadylqkrreqfa"
+		},
+		"community.lexicon.calendar.rsvp": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/calendar/rsvp.json",
+			"cid": "bafyreihwidvn2ppzpk7p24xksmerjagaxybe3uv55cvg75jzoam76jit2e"
+		},
+		"community.lexicon.interaction.like": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/interaction/like.json",
+			"cid": "bafyreiegeg7ftcbigsvksqzordw3dhzbgaosimxcduhy4fuohjqaw3npqu"
+		},
+		"community.lexicon.location.address": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/location/address.json",
+			"cid": "bafyreibrs24zh45adckkvgj4dryuzmb5bspj7nsyy44nnhx6wzzopfx4e4"
+		},
+		"community.lexicon.location.fsq": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/location/fsq.json",
+			"cid": "bafyreidyijuya23vqlr5kbf5afm6dlwc3ofgjz7kwoeqrnmcn3hpe5naty"
+		},
+		"community.lexicon.location.geo": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/location/geo.json",
+			"cid": "bafyreiel5b7kxgapkkwmgq3nw35pyp5bd4x6wajlpieklg4ynwxv5t7sv4"
+		},
+		"community.lexicon.location.hthree": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/location/hthree.json",
+			"cid": "bafyreihlvxon2vsbiw4p26jedhkswgkdpbpdkedyttd7lrxpxstbxjjvx4"
+		},
+		"community.lexicon.payments.webMonetization": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/payments/webMonetization.json",
+			"cid": "bafyreifk2m3ds4uu7tr2jzw3fwexpu4lrcr3mninnpq3xwco3ruizskpbu"
+		},
+		"community.lexicon.preference.ai": {
+			"type": "git",
+			"remote": "https://github.com/lexicon-community/lexicon.git",
+			"rev": "b4a2b19613105ede6b43e1330d3831842278b073",
+			"path": "community/lexicon/preference/ai.json",
+			"cid": "bafyreiatljoasidkdr3erpft36ksmozkzatetgiaqojzeem3u4tk4mprky"
+		}
+	}
+}

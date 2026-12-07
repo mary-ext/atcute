@@ -22,6 +22,5 @@
 			"description": "Record declaring a recommendation of a document."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

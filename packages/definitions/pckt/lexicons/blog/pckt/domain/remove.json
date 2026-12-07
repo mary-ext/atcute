@@ -34,6 +34,5 @@
 			"description": "Remove the custom domain from a publication."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

@@ -65,6 +65,5 @@
 			"description": "Set or update the custom domain for a publication. Returns a verification token that must be installed as a TXT record before calling verify."
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1
 }

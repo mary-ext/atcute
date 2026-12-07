@@ -1,0 +1,75 @@
+{
+	"version": 1,
+	"dependencies": {
+		"fyi.frontpage.feed.comment": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/feed/comment.json",
+			"cid": "bafyreihwwugt7nsfdgxty7rejqlsg5pyugjjk5gpclbjbr7pl32eylbagy"
+		},
+		"fyi.frontpage.feed.describeFeedGenerator": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/feed/describeFeedGenerator.json",
+			"cid": "bafyreifz5hiju34dqudjxhpgykxyx5e22fwyxybo3cs46vrdf7rpjuevdy"
+		},
+		"fyi.frontpage.feed.generator": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/feed/generator.json",
+			"cid": "bafyreighd7tylu7rkbm5ibgnai7ep2uktce3mwcibae6c6m5q2mybj3kvi"
+		},
+		"fyi.frontpage.feed.getFeedSkeleton": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/feed/getFeedSkeleton.json",
+			"cid": "bafyreie6er643dpx7f7hh5al6dbdde6bchdmkq2mqkrfxipw2ptvsyxcdq"
+		},
+		"fyi.frontpage.feed.post": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/feed/post.json",
+			"cid": "bafyreialgwjhs32r2vzbgrfo6yyxvj4bf4g3ika2lbrgco74khrvf26ejm"
+		},
+		"fyi.frontpage.feed.vote": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/feed/vote.json",
+			"cid": "bafyreigyx5cmnwplmsjuzat5pyykvr5qpvolzmrpjyxjbiowdujio6zgjq"
+		},
+		"fyi.frontpage.richtext.block": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/frontpage/richtext/block.json",
+			"cid": "bafyreid7irlgbjskjtdcfwf2mzli23rbkirgnjgxy66chhrlvqzvyjdbbe"
+		},
+		"fyi.unravel.frontpage.comment": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/unravel/frontpage/comment.json",
+			"cid": "bafyreiciijne6d47ddysgkfjxg5js7h3bvhpdyixhb3fpixzgt5dau7wna"
+		},
+		"fyi.unravel.frontpage.post": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/unravel/frontpage/post.json",
+			"cid": "bafyreib6hw2r5n5mivczje5ntxg3lsbe5vx2kfrtlo7xfp6nhar24mctii"
+		},
+		"fyi.unravel.frontpage.vote": {
+			"type": "git",
+			"remote": "https://github.com/frontpagefyi/frontpage.git",
+			"rev": "750b2d6c69a2aca3aa44e18fdda4e019648aa1b3",
+			"path": "lexicons/fyi/unravel/frontpage/vote.json",
+			"cid": "bafyreiabuqy7bfp3wp55rnrv2pxp2uvi2knbbo5mtijpatpcpgzuskxjta"
+		}
+	}
+}

@@ -31,7 +31,6 @@
 			}
 		}
 	},
-	"$type": "com.atproto.lexicon.schema",
 	"lexicon": 1,
 	"description": "A heading block with hierarchical levels (1-6) for document structure."
 }
