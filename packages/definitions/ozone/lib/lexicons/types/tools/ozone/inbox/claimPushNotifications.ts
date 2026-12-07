@@ -12,6 +12,14 @@ const _itemSchema = /*#__PURE__*/ v.object({
 	leaseToken: /*#__PURE__*/ v.string(),
 	reason: /*#__PURE__*/ v.string(),
 	recipientDid: /*#__PURE__*/ v.didString(),
+	/**
+	 * Original duration of an account suspension, when available.
+	 *
+	 * @minimum 1
+	 */
+	suspensionDurationHours: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(1)]),
+	),
 	get target() {
 		return /*#__PURE__*/ v.variant([
 			ToolsOzoneInboxDefs.reportRefSchema,

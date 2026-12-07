@@ -55,6 +55,7 @@ export * as ToolsOzoneReportGetHistoricalStats from './types/tools/ozone/report/
 export * as ToolsOzoneReportGetLatestReport from './types/tools/ozone/report/getLatestReport.ts';
 export * as ToolsOzoneReportGetLiveStats from './types/tools/ozone/report/getLiveStats.ts';
 export * as ToolsOzoneReportGetReport from './types/tools/ozone/report/getReport.ts';
+export * as ToolsOzoneReportGetStatGroupDetails from './types/tools/ozone/report/getStatGroupDetails.ts';
 export * as ToolsOzoneReportListActivities from './types/tools/ozone/report/listActivities.ts';
 export * as ToolsOzoneReportQueryActivities from './types/tools/ozone/report/queryActivities.ts';
 export * as ToolsOzoneReportQueryModeratorActivity from './types/tools/ozone/report/queryModeratorActivity.ts';

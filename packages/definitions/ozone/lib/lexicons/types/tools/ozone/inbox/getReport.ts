@@ -5,6 +5,17 @@ import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
+const _accountStatusSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.inbox.getReport#accountStatus')),
+	/** Current enforcement by this moderation service. */
+	enforcement: /*#__PURE__*/ v.string<'none' | 'suspended' | 'takendown' | (string & {})>(),
+	/** Last known account hosting state, omitted when unknown. */
+	hosting: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.string<
+			'active' | 'deactivated' | 'deleted' | 'suspended' | 'takendown' | (string & {})
+		>(),
+	),
+});
 const _mainSchema = /*#__PURE__*/ v.query('tools.ozone.inbox.getReport', {
 	params: /*#__PURE__*/ v.object({
 		/**
@@ -28,8 +39,19 @@ const _mainSchema = /*#__PURE__*/ v.query('tools.ozone.inbox.getReport', {
 		}),
 	},
 });
+const _recordStatusSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.inbox.getReport#recordStatus')),
+	/** Whether the record has been deleted by its repository, omitted when unknown. */
+	deleted: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
+	/** Whether this moderation service has taken down the record. */
+	takendown: /*#__PURE__*/ v.boolean(),
+});
 const _reportViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.inbox.getReport#reportView')),
+	/** Current status of the reported account or record owner, independent of the report's resolution. */
+	get accountStatus() {
+		return /*#__PURE__*/ v.optional(accountStatusSchema);
+	},
 	createdAt: /*#__PURE__*/ v.datetimeString(),
 	/** Report ID (report table ID), used by Ozone's report detail page. */
 	id: /*#__PURE__*/ v.integer(),
@@ -58,6 +80,10 @@ const _reportViewSchema = /*#__PURE__*/ v.object({
 			ComAtprotoRepoStrongRef.mainSchema,
 		]);
 	},
+	/** Current status of a reported record, when known. */
+	get subjectStatus() {
+		return /*#__PURE__*/ v.optional(recordStatusSchema);
+	},
 	updatedAt: /*#__PURE__*/ v.datetimeString(),
 });
 const _resolutionViewSchema = /*#__PURE__*/ v.object({
@@ -69,18 +95,26 @@ const _resolutionViewSchema = /*#__PURE__*/ v.object({
 	scope: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'app' | 'labelOnly' | 'network' | (string & {})>()),
 });
 
+type accountStatus$schematype = typeof _accountStatusSchema;
 type main$schematype = typeof _mainSchema;
+type recordStatus$schematype = typeof _recordStatusSchema;
 type reportView$schematype = typeof _reportViewSchema;
 type resolutionView$schematype = typeof _resolutionViewSchema;
 
+export interface accountStatusSchema extends accountStatus$schematype {}
 export interface mainSchema extends main$schematype {}
+export interface recordStatusSchema extends recordStatus$schematype {}
 export interface reportViewSchema extends reportView$schematype {}
 export interface resolutionViewSchema extends resolutionView$schematype {}
 
+export const accountStatusSchema = _accountStatusSchema as accountStatusSchema;
 export const mainSchema = _mainSchema as mainSchema;
+export const recordStatusSchema = _recordStatusSchema as recordStatusSchema;
 export const reportViewSchema = _reportViewSchema as reportViewSchema;
 export const resolutionViewSchema = _resolutionViewSchema as resolutionViewSchema;
 
+export interface AccountStatus extends v.InferInput<typeof accountStatusSchema> {}
+export interface RecordStatus extends v.InferInput<typeof recordStatusSchema> {}
 export interface ReportView extends v.InferInput<typeof reportViewSchema> {}
 export interface ResolutionView extends v.InferInput<typeof resolutionViewSchema> {}
 

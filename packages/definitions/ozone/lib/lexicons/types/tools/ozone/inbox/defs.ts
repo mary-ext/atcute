@@ -29,9 +29,15 @@ const _actionViewSchema = /*#__PURE__*/ v.object({
 const _appealViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.inbox.defs#appealView')),
 	appealableUntil: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
+	/** The action linked when the appeal was filed, when known. */
+	appealedAction: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'label' | 'takedown' | (string & {})>()),
 	appealedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/** Decision on a resolved appeal. */
 	outcome: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'approved' | 'denied' | (string & {})>()),
+	/** The corrective action linked to an approved appeal, when known. */
+	resolutionAction: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.string<'labelRemoved' | 'takedownReversed' | (string & {})>(),
+	),
 	/** When the appeal's report was closed. */
 	resolvedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	state: /*#__PURE__*/ v.string<'expired' | 'none' | 'pending' | 'resolved' | 'superseded' | (string & {})>(),

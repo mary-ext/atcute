@@ -1,0 +1,112 @@
+{
+	"id": "tools.ozone.report.getStatGroupDetails",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "QueueNotFound",
+					"description": "Queue does not exist or is not accessible."
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["computedAt", "endDate", "reportTypeBreakdown", "startDate"],
+					"properties": {
+						"endDate": {
+							"type": "string",
+							"format": "datetime",
+							"description": "Last included UTC calendar day, at midnight."
+						},
+						"startDate": {
+							"type": "string",
+							"format": "datetime",
+							"description": "First included UTC calendar day, at midnight."
+						},
+						"computedAt": {
+							"type": "string",
+							"format": "datetime",
+							"description": "When the live query started."
+						},
+						"reportTypeBreakdown": {
+							"ref": "#reportTypeBreakdown",
+							"type": "ref"
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"endDate": {
+						"type": "string",
+						"format": "datetime",
+						"description": "Last UTC calendar day to include, inclusive. Defaults to today."
+					},
+					"queueId": {
+						"type": "integer",
+						"minimum": -1,
+						"description": "Queue stat group. Use -1 for unqueued reports; otherwise use a positive queue ID. Requires queue access."
+					},
+					"startDate": {
+						"type": "string",
+						"format": "datetime",
+						"description": "First UTC calendar day to include, inclusive. Defaults to today. The range must not exceed 120 calendar days."
+					},
+					"reportTypes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxLength": 100,
+						"minLength": 1,
+						"description": "Report-type stat group. Counts only the specified reasons."
+					},
+					"moderatorDid": {
+						"type": "string",
+						"format": "did",
+						"description": "Moderator stat group, based on current report assignment. Requires administrator access."
+					}
+				}
+			},
+			"description": "Get additional details for a stat group. Omit all group selectors for aggregate details."
+		},
+		"reportTypeStats": {
+			"type": "object",
+			"required": ["inboundCount", "reportType"],
+			"properties": {
+				"reportType": {
+					"type": "string",
+					"description": "Fully qualified report reason."
+				},
+				"inboundCount": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Unmuted reports received during the requested UTC calendar days."
+				}
+			}
+		},
+		"reportTypeBreakdown": {
+			"type": "object",
+			"required": ["stats", "totalCount"],
+			"properties": {
+				"stats": {
+					"type": "array",
+					"items": {
+						"ref": "#reportTypeStats",
+						"type": "ref"
+					}
+				},
+				"totalCount": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Total unmuted inbound reports in this breakdown."
+				}
+			},
+			"description": "Unmuted inbound reports by actual reason, across all statuses, within the selected stat group and UTC date range."
+		}
+	},
+	"lexicon": 1
+}
