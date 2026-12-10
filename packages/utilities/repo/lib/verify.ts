@@ -18,12 +18,7 @@ import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
 import { BlockMap, type SyncBlockSource, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, isCommit } from './types.ts';
-import { CAR_INDEX_MAX_BYTES, CarBlockIndex, toPlainUint8Array } from './utils/car-index.ts';
-import { CidMap } from './utils/cid-map.ts';
-
-interface VerifyLookup {
-	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
-}
+import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 
 /** result returned by {@link verifyRecord} */
 export interface VerifiedRecord {
@@ -162,38 +157,16 @@ export const verifyRecord = async ({
 }: VerifyRecordOptions): Promise<VerifiedRecord> => {
 	// index blocks without hashing them; the descent verifies each block it actually reads, so an unrelated
 	// bad block never costs work and partial proofs (with unlinked blocks omitted) are fine
-	const plain = toPlainUint8Array(carBytes);
-	const reader = CAR.fromUint8Array(plain, { verifyBlocks: false });
-	if (reader.header.data.roots.length < 1) {
+	const { roots, lookup, blockCount } = openCarLookup(carBytes, { verifyBlocks: false });
+	if (roots.length < 1) {
 		throw new InvalidProofError(`car must have at least one root`);
 	}
 
-	let lookup: VerifyLookup;
-	let count = 0;
-
-	if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
-		const index = new CarBlockIndex(plain);
-		for (const entry of reader) {
-			index.add(entry.entryStart, entry.cidStart, entry.bytesEnd);
-			count++;
-		}
-		lookup = index;
-	} else {
-		const map = new CidMap<CarEntry>();
-		for (const entry of reader) {
-			map.set(entry.cid.bytes, entry);
-			count++;
-		}
-		lookup = {
-			getCarEntry: (cidBytes) => map.get(cidBytes),
-		};
-	}
-
-	if (count < 1) {
+	if (blockCount < 1) {
 		throw new InvalidProofError(`car must have at least one block`);
 	}
 
-	const root = reader.header.data.roots[0]!;
+	const root = roots[0]!;
 	const commitEntry = loadVerified(lookup, root);
 	if (commitEntry === undefined) {
 		throw new MissingBlockError(root.$link, 'commit');
@@ -477,7 +450,7 @@ export const verifyInductiveCommit = async ({
 	};
 };
 
-const loadVerified = (lookup: VerifyLookup, link: CidLink): CarEntry | undefined => {
+const loadVerified = (lookup: CarBlockLookup, link: CidLink): CarEntry | undefined => {
 	const cidBytes = assertDagCborCid(link);
 	const entry = lookup.getCarEntry(cidBytes);
 	if (entry !== undefined) {
@@ -488,7 +461,7 @@ const loadVerified = (lookup: VerifyLookup, link: CidLink): CarEntry | undefined
 };
 
 const descend = (
-	lookup: VerifyLookup,
+	lookup: CarBlockLookup,
 	pointer: CidLink,
 	targetKey: string,
 ): { cid: string; record: unknown } | null => {
@@ -519,7 +492,7 @@ const descend = (
 	return null;
 };
 
-const loadRecord = (lookup: VerifyLookup, pointer: CidLink): { cid: string; record: unknown } | null => {
+const loadRecord = (lookup: CarBlockLookup, pointer: CidLink): { cid: string; record: unknown } | null => {
 	const block = loadVerified(lookup, pointer);
 	if (block === undefined) {
 		return null;

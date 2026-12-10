@@ -81,4 +81,93 @@ describe('CarBlockIndex', () => {
 		expect(() => index.getBytes(new Uint8Array(37))).toThrow(RangeError);
 		expect(() => index.getCarEntry(new Uint8Array(0))).toThrow(RangeError);
 	});
+
+	it('scans and verifies CAR v1 framing directly in CarBlockIndex.fromCar', () => {
+		const smallData = CBOR.encode({ s: 1 });
+		const largeData = CBOR.encode({ payload: 'a'.repeat(300) }); // forces 2-byte section length varint
+		const rawData = new Uint8Array([1, 2, 3, 4]);
+		const smallCid = CID.createSync(CID.CODEC_DCBOR, smallData).bytes;
+		const largeCid = CID.createSync(CID.CODEC_DCBOR, largeData).bytes;
+		const rawCid = CID.createSync(CID.CODEC_RAW, rawData).bytes;
+
+		const root = new CID.CidLinkWrapper(smallCid);
+		const carBytes = CAR.writeCar(
+			[root],
+			[
+				{ cid: smallCid, data: smallData },
+				{ cid: largeCid, data: largeData },
+				{ cid: rawCid, data: rawData },
+			],
+		);
+
+		const { roots, index, blockCount } = CarBlockIndex.fromCar(carBytes, { verifyBlocks: true });
+		expect(roots).toHaveLength(1);
+		expect(blockCount).toBe(3);
+		expect(index.size).toBe(3);
+		expect(index.getBytes(smallCid)).toEqual(smallData);
+		expect(index.getBytes(largeCid)).toEqual(largeData);
+		expect(index.getBytes(rawCid)).toEqual(rawData);
+
+		// tampering with a block payload throws CarBlockMismatchError when verifyBlocks is true
+		const tampered = carBytes.slice();
+		tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0xff;
+		expect(() => CarBlockIndex.fromCar(tampered, { verifyBlocks: true })).toThrow(CAR.CarBlockMismatchError);
+		expect(CarBlockIndex.fromCar(tampered, { verifyBlocks: false }).index.size).toBe(3);
+	});
+
+	it('rejects malformed CAR v1 block framing identically to @atcute/car', () => {
+		const data = CBOR.encode({ ok: true });
+		const cid = CID.createSync(CID.CODEC_DCBOR, data).bytes;
+		const root = new CID.CidLinkWrapper(cid);
+		const emptyCar = CAR.writeCar([root], []);
+
+		const append = (extra: number[]): Uint8Array => {
+			const out = new Uint8Array(emptyCar.length + extra.length);
+			out.set(emptyCar);
+			out.set(extra, emptyCar.length);
+			return out;
+		};
+
+		// non-minimal varint
+		expect(() => CarBlockIndex.fromCar(append([0x80, 0x00]), { verifyBlocks: false })).toThrow(RangeError);
+		// truncated varint
+		expect(() => CarBlockIndex.fromCar(append([0x80]), { verifyBlocks: false })).toThrow(RangeError);
+		// varint > 8 bytes
+		expect(() =>
+			CarBlockIndex.fromCar(append([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]), {
+				verifyBlocks: false,
+			}),
+		).toThrow(RangeError);
+		// varint > MAX_SAFE_INTEGER
+		expect(() =>
+			CarBlockIndex.fromCar(append([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]), {
+				verifyBlocks: false,
+			}),
+		).toThrow(RangeError);
+		// entryLength < 36
+		expect(() => CarBlockIndex.fromCar(append([10, 0, 0]), { verifyBlocks: false })).toThrow(RangeError);
+		// truncated CID
+		expect(() => CarBlockIndex.fromCar(append([36, 0x01, 0x71]), { verifyBlocks: false })).toThrow(
+			RangeError,
+		);
+
+		// invalid CID header fields (version, codec, digest type, digest size)
+		for (const [offset, bad] of [
+			[0, 0x00],
+			[1, 0x99],
+			[2, 0x13],
+			[3, 31],
+		] as const) {
+			const badCid = cid.slice();
+			badCid[offset] = bad;
+			expect(() =>
+				CarBlockIndex.fromCar(append([36 + data.length, ...badCid, ...data]), { verifyBlocks: false }),
+			).toThrow(RangeError);
+		}
+
+		// truncated payload
+		expect(() =>
+			CarBlockIndex.fromCar(append([36 + data.length + 5, ...cid, ...data]), { verifyBlocks: false }),
+		).toThrow(RangeError);
+	});
 });

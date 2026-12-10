@@ -129,20 +129,18 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 		options?: { verifyBlocks?: boolean },
 	): { roots: CidLink[]; blocks: BlockMap } {
 		const plain = toPlainUint8Array(carBytes);
-		const car = CAR.fromUint8Array(plain, options);
 		const blocks = new BlockMap();
 
 		if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
-			const index = new CarBlockIndex(plain);
-			for (const entry of car) {
-				index.add(entry.entryStart, entry.cidStart, entry.bytesEnd);
-			}
+			const { roots, index } = CarBlockIndex.fromCar(plain, options);
 			blocks.#base = index;
 			blocks.#size = index.size;
-		} else {
-			for (const entry of car) {
-				blocks.#setRaw(entry.cid.bytes, entry.bytes);
-			}
+			return { roots, blocks };
+		}
+
+		const car = CAR.fromUint8Array(plain, options);
+		for (const entry of car) {
+			blocks.#setRaw(entry.cid.bytes, entry.bytes);
 		}
 
 		return {

@@ -1,6 +1,10 @@
 import type { CarEntry } from '@atcute/car';
-import type * as CID from '@atcute/cid';
+import * as CAR from '@atcute/car';
+import type { CidLink } from '@atcute/cid';
+import * as CID from '@atcute/cid';
+import { toSha256Sync } from '@atcute/uint8array';
 
+import { CidMap } from './cid-map.ts';
 import { hashCidWords, readCidU32 } from './cid-set.ts';
 
 const INITIAL_CAPACITY = 32;
@@ -8,6 +12,12 @@ const thresholdFor = (capacity: number): number => ((capacity * 7) / 10) | 0;
 
 /** maximum CAR buffer length indexable with 32-bit offsets (`4 GiB - 1`) @internal */
 export const CAR_INDEX_MAX_BYTES = 0xffff_ffff;
+
+/** read-only block lookup over an indexed CAR archive @internal */
+export interface CarBlockLookup {
+	getBytes(cidBytes: Uint8Array): Uint8Array | null;
+	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
+}
 
 /**
  * unwraps a Node `Buffer` (or other `Uint8Array` subclass) to a plain `Uint8Array` view so `.subarray()`
@@ -19,6 +29,44 @@ export const CAR_INDEX_MAX_BYTES = 0xffff_ffff;
  */
 export const toPlainUint8Array = (buf: Uint8Array): Uint8Array => {
 	return buf.constructor === Uint8Array ? buf : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+};
+
+/**
+ * indexes a CAR v1 archive into a read-only {@link CarBlockLookup}, using {@link CarBlockIndex} for archives up
+ * to 4 GiB and falling back to {@link CidMap} above that limit
+ *
+ * @param buf CAR archive bytes
+ * @param options reader options
+ * @returns CAR root CIDs, block lookup, and total block count (including duplicates)
+ * @internal
+ */
+export const openCarLookup = (
+	buf: Uint8Array,
+	options?: { verifyBlocks?: boolean },
+): { roots: CidLink[]; lookup: CarBlockLookup; blockCount: number } => {
+	const plain = toPlainUint8Array(buf);
+	if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
+		const { roots, index, blockCount } = CarBlockIndex.fromCar(plain, options);
+		return { roots, lookup: index, blockCount };
+	}
+
+	const car = CAR.fromUint8Array(plain, options);
+	const map = new CidMap<CarEntry>();
+	let blockCount = 0;
+
+	for (const entry of car) {
+		map.set(entry.cid.bytes, entry);
+		blockCount++;
+	}
+
+	return {
+		roots: car.roots,
+		lookup: {
+			getBytes: (cidBytes) => map.get(cidBytes)?.bytes ?? null,
+			getCarEntry: (cidBytes) => map.get(cidBytes),
+		},
+		blockCount,
+	};
 };
 
 /**
@@ -55,6 +103,83 @@ export class CarBlockIndex {
 		this.#mask = cap - 1;
 		this.#threshold = thresholdFor(cap);
 		this.#table = new Uint32Array(cap * 3);
+	}
+
+	/**
+	 * parses and indexes a CAR v1 archive (`buf.byteLength <= CAR_INDEX_MAX_BYTES`) without allocating
+	 * per-block `CarEntry` or `Cid` objects during the scan
+	 *
+	 * @param buf CAR archive bytes
+	 * @param options verification options
+	 * @returns CAR roots, populated index, and total block count (including duplicates)
+	 * @throws {RangeError} if the buffer exceeds `CAR_INDEX_MAX_BYTES` or has malformed CAR/CID framing
+	 * @throws {CAR.CarBlockMismatchError} if `verifyBlocks` is true and a block fails hash verification
+	 */
+	static fromCar(
+		buf: Uint8Array,
+		options?: { verifyBlocks?: boolean },
+	): { roots: CidLink[]; index: CarBlockIndex; blockCount: number } {
+		const plain = toPlainUint8Array(buf);
+		if (plain.byteLength > CAR_INDEX_MAX_BYTES) {
+			throw new RangeError(`car archive exceeds 32-bit index limit; bytes=${plain.byteLength}`);
+		}
+
+		const verifyBlocks = options?.verifyBlocks ?? true;
+		const car = CAR.fromUint8Array(plain, { verifyBlocks: false });
+		const index = new CarBlockIndex(plain);
+
+		let pos = car.header.headerEnd;
+		const end = plain.length;
+		let blockCount = 0;
+
+		while (pos < end) {
+			const entryStart = pos;
+			const entryLength = readCarVarint(plain, pos, end);
+			pos = readVarintEnd;
+
+			if (entryLength < 36) {
+				throw new RangeError(`invalid car block; length=${entryLength}`);
+			}
+
+			const cidStart = pos;
+			const bytesStart = cidStart + 36;
+			if (bytesStart > end) {
+				throw new RangeError('unexpected end of data');
+			}
+
+			const version = plain[cidStart]!;
+			const codec = plain[cidStart + 1]!;
+			const digestType = plain[cidStart + 2]!;
+			const digestSize = plain[cidStart + 3]!;
+
+			if (version !== CID.CID_VERSION) {
+				throw new RangeError(`incorrect cid version (got v${version})`);
+			}
+			if (codec !== CID.CODEC_DCBOR && codec !== CID.CODEC_RAW) {
+				throw new RangeError(`incorrect cid codec (got 0x${codec.toString(16)})`);
+			}
+			if (digestType !== CID.HASH_SHA256) {
+				throw new RangeError(`incorrect cid digest type (got 0x${digestType.toString(16)})`);
+			}
+			if (digestSize !== 32) {
+				throw new RangeError(`incorrect cid digest size (got ${digestSize})`);
+			}
+
+			const bytesEnd = cidStart + entryLength;
+			if (bytesEnd > end) {
+				throw new RangeError('unexpected end of data');
+			}
+
+			if (verifyBlocks) {
+				verifyCarBlock(plain, cidStart, bytesStart, bytesEnd, codec);
+			}
+
+			index.add(entryStart, cidStart, bytesEnd);
+			blockCount++;
+			pos = bytesEnd;
+		}
+
+		return { roots: car.roots, index, blockCount };
 	}
 
 	/** number of distinct blocks indexed */
@@ -301,4 +426,61 @@ const cidEquals = (a: Uint8Array, offA: number, b: Uint8Array, offB: number): bo
 		a[offA + 2] === b[offB + 2] &&
 		a[offA + 3] === b[offB + 3]
 	);
+};
+
+// end offset set by `readCarVarint` to avoid allocating a `{ value, nextOffset }` object per block
+let readVarintEnd = 0;
+
+// minimal unsigned LEB128 varint up to 8 bytes (matching `@atcute/varint`)
+const readCarVarint = (buf: Uint8Array, pos: number, end: number): number => {
+	let b = buf[pos++]!;
+	if (b < 0x80) {
+		readVarintEnd = pos;
+		return b;
+	}
+
+	let value = b & 0x7f;
+	let mult = 128;
+
+	for (let count = 1; ; count++) {
+		if (pos >= end) {
+			throw new RangeError('unexpected end of data');
+		}
+
+		b = buf[pos++]!;
+		if (b < 0x80) {
+			if (b === 0) {
+				throw new RangeError('non-minimal varint');
+			}
+			if (count === 7 && b > 0x0f) {
+				throw new RangeError('varint exceeds maximum safe integer');
+			}
+			readVarintEnd = pos;
+			return value + b * mult;
+		}
+
+		if (count === 7) {
+			throw new RangeError(pos >= end ? 'unexpected end of data' : 'varint too long');
+		}
+
+		value += (b & 0x7f) * mult;
+		mult *= 128;
+	}
+};
+
+const verifyCarBlock = (
+	buf: Uint8Array,
+	cidStart: number,
+	bytesStart: number,
+	bytesEnd: number,
+	codec: typeof CID.CODEC_DCBOR | typeof CID.CODEC_RAW,
+): void => {
+	const actual = toSha256Sync(buf.subarray(bytesStart, bytesEnd));
+	for (let i = 0; i < 32; i++) {
+		if (actual[i] !== buf[cidStart + 4 + i]) {
+			const expectedStr = CID.toString(CID.decode(buf.subarray(cidStart, bytesStart)));
+			const actualStr = CID.toString(CID.fromDigest(codec, actual));
+			throw new CAR.CarBlockMismatchError(expectedStr, actualStr);
+		}
+	}
 };
