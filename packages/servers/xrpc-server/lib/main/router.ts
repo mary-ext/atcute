@@ -408,6 +408,10 @@ export class XRPCRouter {
 							if (drained) {
 								await drained;
 							}
+
+							if (signal.aborted) {
+								break;
+							}
 						}
 
 						ws.close(1000);

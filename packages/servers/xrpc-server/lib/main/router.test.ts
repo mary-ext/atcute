@@ -1294,6 +1294,68 @@ describe('XRPCRouter', () => {
 			]);
 		});
 
+		it('awaits async send() and drain() and stops before next yield if aborted during drain', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const events: string[] = [];
+			const drainGate = Promise.withResolvers<void>();
+			let drainCalls = 0;
+
+			const ws = createMockWebSocket({
+				send: async () => {
+					events.push('send:start');
+					await Promise.resolve();
+					events.push('send:end');
+				},
+				drain: async (signal) => {
+					events.push('drain:start');
+					if (++drainCalls === 2) {
+						await new Promise<void>((resolve) => {
+							signal.addEventListener('abort', () => resolve(), { once: true });
+							drainGate.resolve();
+						});
+					}
+					events.push('drain:end');
+				},
+			});
+
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			let yieldedThird = false;
+			router.addSubscription(subscriptionSchema, {
+				async *handler() {
+					events.push('yield:0');
+					yield { seq: 0 };
+					events.push('yield:1');
+					yield { seq: 1 };
+					yieldedThird = true;
+					yield { seq: 2 };
+				},
+			});
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			await drainGate.promise;
+			session.disconnect();
+			await session.closed;
+
+			expect(yieldedThird).toBe(false);
+			expect(events).toEqual([
+				'yield:0',
+				'send:start',
+				'send:end',
+				'drain:start',
+				'drain:end',
+				'yield:1',
+				'send:start',
+				'send:end',
+				'drain:start',
+				'drain:end',
+			]);
+		});
+
 		it('stops sending when client disconnects', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: null,
