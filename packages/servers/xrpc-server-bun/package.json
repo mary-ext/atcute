@@ -20,7 +20,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "bun test",
+		"test": "bun test lib",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"devDependencies": {
