@@ -520,6 +520,10 @@
 					"maxLength": 1000,
 					"description": "An array of tokens which identify nudges (modals, popups, tours, highlight dots) that should be shown to the user."
 				},
+				"hidePostViewCounts": {
+					"type": "boolean",
+					"description": "Hide post view counts in the app. Defaults to false."
+				},
 				"activeProgressGuide": {
 					"ref": "#bskyAppProgressGuide",
 					"type": "ref"
