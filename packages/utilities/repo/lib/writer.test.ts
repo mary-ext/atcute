@@ -1,0 +1,374 @@
+import * as CAR from '@atcute/car';
+import * as CBOR from '@atcute/cbor';
+import type { CidLink } from '@atcute/cid';
+import * as CID from '@atcute/cid';
+import { Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { encodeCommit, signCommit } from './commit.ts';
+import { InvalidSwapError, RepoError } from './errors.ts';
+import { EMPTY_NODE_CID } from './mst/node.ts';
+import { Mst } from './mst/sync.ts';
+import { type AsyncBlockSource, BlockMap } from './storage.ts';
+import { verifyExclusion, verifyInclusion, verifyInductiveCommit, verifyRecord } from './verify.ts';
+import {
+	buildRecordProofCar,
+	buildRecordProofCarAsync,
+	prepareCommit,
+	stageWrites,
+	stageWritesAsync,
+} from './writer.ts';
+
+const toAsyncSource = (map: BlockMap): AsyncBlockSource => ({
+	async get(cid) {
+		return map.get(cid);
+	},
+	async getMany(cids) {
+		return cids.map((cid) => map.get(cid));
+	},
+});
+
+const persistCommit = (
+	db: BlockMap,
+	newBlocks: BlockMap,
+	removedNodes: readonly CidLink[],
+	commitCid?: CidLink,
+	commitBytes?: Uint8Array,
+): void => {
+	if (commitCid !== undefined && commitBytes !== undefined) {
+		db.set(commitCid, commitBytes);
+	}
+	for (const [cid, bytes] of newBlocks.entries()) {
+		db.set(cid, bytes);
+	}
+	for (const oldCid of removedNodes) {
+		db.delete(oldCid);
+	}
+};
+
+describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProofCar)', () => {
+	it('runs a full sync PDS lifecycle (genesis -> multi-op -> no-op -> empty) verified via verifyInductiveCommit', async () => {
+		const keypair = await Secp256k1PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:syncpds1234567890abcdef';
+		const db = new BlockMap();
+
+		// 1. genesis empty commit (0 records)
+		const genesisStaged = stageWrites({ blocks: db, prevData: null, writes: [] });
+		expect(genesisStaged.data.$link).toBe(EMPTY_NODE_CID.$link);
+		expect(genesisStaged.ops).toEqual([]);
+		expect(genesisStaged.removedNodes).toEqual([]);
+		expect(genesisStaged.newBlocks.has(EMPTY_NODE_CID)).toBe(true);
+
+		const genesisCommit = await signCommit(
+			{ version: 3, did, data: genesisStaged.data, rev: '3l5q5fjentc2a', prev: null },
+			keypair,
+		);
+		const genesisEncoded = encodeCommit(genesisCommit);
+		persistCommit(
+			db,
+			genesisStaged.newBlocks,
+			genesisStaged.removedNodes,
+			genesisEncoded.cid,
+			genesisEncoded.bytes,
+		);
+
+		genesisStaged.relevantBlocks.set(genesisEncoded.cid, genesisEncoded.bytes);
+		const genesisCar = CAR.writeCar([genesisEncoded.cid], genesisStaged.relevantBlocks);
+		const verifiedGenesis = await verifyInductiveCommit({
+			blocks: genesisCar,
+			ops: genesisStaged.ops,
+			prevData: null,
+			did,
+			rev: genesisCommit.rev,
+			publicKey: keypair,
+		});
+		expect(verifiedGenesis.ops).toEqual([]);
+
+		// 2. create two posts with IDENTICAL record content (duplicate record CID!)
+		const postA = { $type: 'app.bsky.feed.post', text: 'duplicate content' };
+		const postB = { $type: 'app.bsky.feed.post', text: 'unique content' };
+
+		const s2 = stageWrites({
+			blocks: db,
+			prevData: genesisStaged.data,
+			writes: [
+				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '3k0001', record: postA },
+				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '3k0002', record: postA },
+				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '3k0003', record: postB },
+			],
+		});
+		expect(s2.ops).toHaveLength(3);
+		expect(s2.removedLeaves).toEqual([]);
+
+		const c2 = await signCommit(
+			{ version: 3, did, data: s2.data, rev: '3l5q5fjentc2b', prev: null },
+			keypair,
+		);
+		const e2 = encodeCommit(c2);
+		persistCommit(db, s2.newBlocks, s2.removedNodes, e2.cid, e2.bytes);
+
+		s2.relevantBlocks.set(e2.cid, e2.bytes);
+		const v2 = await verifyInductiveCommit({
+			blocks: CAR.writeCar([e2.cid], s2.relevantBlocks),
+			ops: s2.ops,
+			prevData: genesisStaged.data,
+			did,
+			rev: c2.rev,
+			publicKey: keypair,
+		});
+		expect(v2.ops.map((o) => [o.action, o.path, o.record])).toEqual([
+			['create', 'app.bsky.feed.post/3k0001', postA],
+			['create', 'app.bsky.feed.post/3k0002', postA],
+			['create', 'app.bsky.feed.post/3k0003', postB],
+		]);
+
+		// 3. multi-op: delete 3k0001 (shared CID with 3k0002!), update 3k0003, no-op update 3k0002
+		const postBUpdated = { $type: 'app.bsky.feed.post', text: 'updated content' };
+		const s3 = stageWrites({
+			blocks: db,
+			prevData: s2.data,
+			writes: [
+				{ type: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0001', swapRecord: s2.ops[0]!.cid! },
+				{ type: 'update', collection: 'app.bsky.feed.post', rkey: '3k0002', record: postA },
+				{
+					type: 'update',
+					collection: 'app.bsky.feed.post',
+					rkey: '3k0003',
+					record: postBUpdated,
+					swapRecord: s2.ops[2]!.cid!,
+				},
+			],
+		});
+		// no-op update on 3k0002 is omitted from ops
+		expect(s3.ops.map((o) => [o.action, o.path])).toEqual([
+			['delete', 'app.bsky.feed.post/3k0001'],
+			['update', 'app.bsky.feed.post/3k0003'],
+		]);
+		// removedLeaves kept separate from removedNodes so non-refcounting PDSes don't delete 3k0002's shared record!
+		expect(s3.removedLeaves.map((c) => c.$link).toSorted()).toEqual(
+			[s2.ops[0]!.cid!.$link, s2.ops[2]!.cid!.$link].toSorted(),
+		);
+
+		const c3 = await signCommit(
+			{ version: 3, did, data: s3.data, rev: '3l5q5fjentc2c', prev: null },
+			keypair,
+		);
+		const e3 = encodeCommit(c3);
+		persistCommit(db, s3.newBlocks, s3.removedNodes, e3.cid, e3.bytes);
+
+		s3.relevantBlocks.set(e3.cid, e3.bytes);
+		const v3 = await verifyInductiveCommit({
+			blocks: CAR.writeCar([e3.cid], s3.relevantBlocks),
+			ops: s3.ops,
+			prevData: s2.data,
+			did,
+			rev: c3.rev,
+			publicKey: keypair,
+		});
+		expect(v3.ops[0]!.action).toBe('delete');
+		expect(v3.ops[1]!.record).toEqual(postBUpdated);
+
+		// 4. buildRecordProofCar for existing record (inclusion) & deleted record (exclusion)
+		const inclusionCar = buildRecordProofCar({
+			blocks: db,
+			commitBytes: e3.bytes,
+			collection: 'app.bsky.feed.post',
+			rkey: '3k0003',
+		});
+		const verifiedInc = await verifyRecord({
+			did,
+			collection: 'app.bsky.feed.post',
+			rkey: '3k0003',
+			publicKey: keypair,
+			carBytes: inclusionCar,
+		});
+		expect(verifiedInc.record).toEqual(postBUpdated);
+		expect(verifiedInc.commit.rev).toBe(c3.rev);
+
+		const exclusionCar = buildRecordProofCar({
+			blocks: db,
+			commitBytes: e3.bytes,
+			collection: 'app.bsky.feed.post',
+			rkey: '3k0001',
+		});
+		const { blocks: excBlocks } = BlockMap.fromCar(exclusionCar);
+		expect(() => verifyExclusion(excBlocks, c3.data, 'app.bsky.feed.post/3k0001')).not.toThrow();
+
+		// 5. delete all remaining records -> tree returns to EMPTY_NODE_CID
+		const s4 = stageWrites({
+			blocks: db,
+			prevData: s3.data,
+			writes: [
+				{ type: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0002' },
+				{ type: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0003' },
+			],
+		});
+		expect(s4.data.$link).toBe(EMPTY_NODE_CID.$link);
+		expect(s4.newBlocks.has(EMPTY_NODE_CID)).toBe(true);
+	});
+
+	it('supports prepareCommit and stageWritesAsync with both sync and async block sources', async () => {
+		const keypair = await Secp256k1PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:asyncpds1234567890abcd';
+		const db = new BlockMap();
+
+		// genesis commit via prepareCommit over async source
+		const p1 = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			blocks: toAsyncSource(db),
+			signer: keypair,
+			writes: [
+				{
+					type: 'create',
+					collection: 'app.bsky.actor.profile',
+					rkey: 'self',
+					record: { $type: 'app.bsky.actor.profile', displayName: 'Alice' },
+				},
+			],
+		});
+		persistCommit(db, p1.newBlocks, p1.removedNodes);
+
+		const v1 = await verifyInductiveCommit({
+			blocks: CAR.writeCar([p1.cid], p1.relevantBlocks),
+			ops: p1.ops,
+			prevData: null,
+			did,
+			rev: p1.commit.rev,
+			publicKey: keypair,
+		});
+		expect(v1.ops).toHaveLength(1);
+		expect(v1.ops[0]!.record).toEqual({ $type: 'app.bsky.actor.profile', displayName: 'Alice' });
+
+		// follow-up commit via prepareCommit over sync BlockMap directly
+		const p2 = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2b',
+			prevData: p1.data,
+			blocks: db,
+			signer: keypair,
+			writes: [
+				{
+					type: 'update',
+					collection: 'app.bsky.actor.profile',
+					rkey: 'self',
+					record: { $type: 'app.bsky.actor.profile', displayName: 'Alice v2' },
+				},
+			],
+		});
+		persistCommit(db, p2.newBlocks, p2.removedNodes);
+
+		const asyncProofCar = await buildRecordProofCarAsync({
+			blocks: toAsyncSource(db),
+			commitBytes: p2.commitBytes,
+			collection: 'app.bsky.actor.profile',
+			rkey: 'self',
+		});
+		const verified = await verifyRecord({
+			did,
+			collection: 'app.bsky.actor.profile',
+			rkey: 'self',
+			publicKey: keypair,
+			carBytes: asyncProofCar,
+		});
+		expect(verified.record).toEqual({ $type: 'app.bsky.actor.profile', displayName: 'Alice v2' });
+
+		// direct stageWritesAsync check
+		const staged = await stageWritesAsync({
+			blocks: toAsyncSource(db),
+			prevData: p2.data,
+			writes: [{ type: 'delete', collection: 'app.bsky.actor.profile', rkey: 'self' }],
+		});
+		expect(staged.data.$link).toBe(EMPTY_NODE_CID.$link);
+		expect(Mst.open(staged.newBlocks, staged.data).get('app.bsky.actor.profile/self')).toBeNull();
+	});
+
+	it('enforces swapRecord, duplicate path, and existence preconditions in sync and async staging', async () => {
+		const db = new BlockMap();
+		const initial = stageWrites({
+			blocks: db,
+			prevData: null,
+			writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'hi' } }],
+		});
+		persistCommit(db, initial.newBlocks, initial.removedNodes);
+
+		const wrongCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ wrong: true })));
+
+		// create on existing key -> InvalidSwapError
+		expect(() =>
+			stageWrites({
+				blocks: db,
+				prevData: initial.data,
+				writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'dup' } }],
+			}),
+		).toThrow(InvalidSwapError);
+		await expect(
+			stageWritesAsync({
+				blocks: toAsyncSource(db),
+				prevData: initial.data,
+				writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'dup' } }],
+			}),
+		).rejects.toThrow(InvalidSwapError);
+
+		// update with wrong swapRecord -> InvalidSwapError
+		expect(() =>
+			stageWrites({
+				blocks: db,
+				prevData: initial.data,
+				writes: [
+					{
+						type: 'update',
+						collection: 'app.bsky.feed.post',
+						rkey: 'a',
+						record: { text: 'v2' },
+						swapRecord: wrongCid,
+					},
+				],
+			}),
+		).toThrow(InvalidSwapError);
+
+		// delete with wrong swapRecord -> InvalidSwapError
+		expect(() =>
+			stageWrites({
+				blocks: db,
+				prevData: initial.data,
+				writes: [{ type: 'delete', collection: 'app.bsky.feed.post', rkey: 'a', swapRecord: wrongCid }],
+			}),
+		).toThrow(InvalidSwapError);
+
+		// update/delete nonexistent record without swap -> RepoError
+		expect(() =>
+			stageWrites({
+				blocks: db,
+				prevData: initial.data,
+				writes: [
+					{ type: 'update', collection: 'app.bsky.feed.post', rkey: 'missing', record: { text: 'x' } },
+				],
+			}),
+		).toThrow(RepoError);
+		expect(() =>
+			stageWrites({
+				blocks: db,
+				prevData: initial.data,
+				writes: [{ type: 'delete', collection: 'app.bsky.feed.post', rkey: 'missing' }],
+			}),
+		).toThrow(RepoError);
+
+		// duplicate paths in a single batch -> RepoError
+		expect(() =>
+			stageWrites({
+				blocks: db,
+				prevData: initial.data,
+				writes: [
+					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '1' } },
+					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '2' } },
+				],
+			}),
+		).toThrow(RepoError);
+
+		// verifyInclusion confirms initial key still intact
+		expect(verifyInclusion(db, initial.data, 'app.bsky.feed.post/a').$link).toBe(initial.ops[0]!.cid!.$link);
+	});
+});
