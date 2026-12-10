@@ -270,7 +270,9 @@ describe('firehose subscription', () => {
 			service: url,
 			nsid: ComAtprotoSyncSubscribeRepos.mainSchema,
 			params: () => Promise.reject(failure),
-			onConnectionError: () => void errors++,
+			onConnectionError: () => {
+				errors++;
+			},
 			ws: { minReconnectionDelay: 10, maxReconnectionDelay: 20 },
 		});
 

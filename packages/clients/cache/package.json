@@ -29,7 +29,7 @@
 	},
 	"devDependencies": {
 		"@atcute/bluesky": "workspace:^",
-		"vitest": "^5.1.0"
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

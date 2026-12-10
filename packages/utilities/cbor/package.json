@@ -43,11 +43,11 @@
 		"@atcute/uint8array": "workspace:^"
 	},
 	"devDependencies": {
-		"@ipld/dag-cbor": "^10.0.2",
-		"@types/node": "^26.6.6",
-		"@vitest/coverage-v8": "^5.1.0",
+		"@ipld/dag-cbor": "^11.0.0",
+		"@types/node": "^26.6.11",
+		"@vitest/coverage-v8": "^5.1.2",
 		"cbor-x": "^1.6.9",
-		"vitest": "^5.1.0"
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"@atcute/cid": "^2.5.0"

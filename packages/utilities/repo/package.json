@@ -40,8 +40,8 @@
 	},
 	"devDependencies": {
 		"@atcute/multibase": "workspace:^",
-		"@vitest/coverage-v8": "^5.1.0",
-		"vitest": "^5.1.0"
+		"@vitest/coverage-v8": "^5.1.2",
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"@atcute/cbor": "^2.0.0",

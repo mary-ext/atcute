@@ -42,8 +42,8 @@
 	},
 	"devDependencies": {
 		"@atcute/lex-cli": "workspace:^",
-		"@atproto/api": "^0.28.1",
-		"vitest": "^5.1.0"
+		"@atproto/api": "^0.33.3",
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

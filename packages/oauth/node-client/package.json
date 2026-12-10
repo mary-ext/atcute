@@ -34,11 +34,11 @@
 		"@atcute/oauth-types": "workspace:^",
 		"@atcute/util-fetch": "workspace:^",
 		"nanoid": "^6.0.2",
-		"valibot": "^1.5.0"
+		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.6",
-		"vitest": "^5.1.0"
+		"@types/node": "^26.6.11",
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"@atcute/identity-resolver": "^3.0.0",

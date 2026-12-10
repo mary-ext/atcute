@@ -49,14 +49,14 @@
 	"dependencies": {
 		"@atcute/multibase": "workspace:^",
 		"@atcute/uint8array": "workspace:^",
-		"@noble/secp256k1": "^3.2.0"
+		"@noble/secp256k1": "^3.3.0"
 	},
 	"devDependencies": {
-		"@noble/curves": "^2.4.0",
-		"@types/node": "^26.6.6",
-		"@vitest/browser-playwright": "^5.1.0",
-		"@vitest/coverage-v8": "^5.1.0",
-		"playwright": "^1.65.1",
-		"vitest": "^5.1.0"
+		"@noble/curves": "^2.5.0",
+		"@types/node": "^26.6.11",
+		"@vitest/browser-playwright": "^5.1.2",
+		"@vitest/coverage-v8": "^5.1.2",
+		"playwright": "^1.65.2",
+		"vitest": "^5.1.2"
 	}
 }

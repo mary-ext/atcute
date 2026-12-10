@@ -7,14 +7,14 @@
 		"test": "pnpm -r run test --run"
 	},
 	"devDependencies": {
-		"@changesets/cli": "^3.0.3",
+		"@changesets/cli": "^3.1.0",
 		"@mary-ext/oxlint-rules": "^0.1.2",
 		"@mitata/counters": "^0.0.8",
-		"@pnpm/workspace.root-finder": "^1100.1.6",
+		"@pnpm/workspace.root-finder": "^1100.1.8",
 		"mitata": "^1.0.34",
-		"oxfmt": "^0.78.0",
-		"oxlint": "^1.93.0",
-		"tsrs": "7.1.0-beta.tsrs2",
+		"oxfmt": "^0.82.0",
+		"oxlint": "^1.97.0",
+		"tsrs": "7.1.0-rc.2",
 		"zig-build": "^0.3.0"
 	}
 }
