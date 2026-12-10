@@ -1,5 +1,5 @@
 import * as CBOR from '@atcute/cbor';
-import { encodeUtf8, toSha256Sync } from '@atcute/uint8array';
+import { decodeUtf8From, encodeUtf8, toSha256Sync } from '@atcute/uint8array';
 
 import { InvalidMstKeyError, InvalidMstNodeError } from '../errors.ts';
 
@@ -13,7 +13,30 @@ export const MAX_MST_DEPTH = 256;
 /** maximum number of entries in a single MST node */
 export const MAX_NODE_ENTRIES = 8192;
 
-const MST_KEY_RE = /^[a-zA-Z0-9_~.:-]+\/[a-zA-Z0-9_~.:-]+$/;
+// lookup table for valid ASCII MST key bytes: 0 = invalid, 1 = segment char, 2 = '/'
+/** @internal */
+export const KEY_CHAR_LUT = /* @__PURE__ */ (() => {
+	const lut = new Uint8Array(256);
+
+	for (let c = 0x30; c <= 0x39; c++) {
+		lut[c] = 1; // 0-9
+	}
+	for (let c = 0x41; c <= 0x5a; c++) {
+		lut[c] = 1; // A-Z
+	}
+	for (let c = 0x61; c <= 0x7a; c++) {
+		lut[c] = 1; // a-z
+	}
+
+	lut[0x2d] = 1; // -
+	lut[0x2e] = 1; // .
+	lut[0x3a] = 1; // :
+	lut[0x5f] = 1; // _
+	lut[0x7e] = 1; // ~
+	lut[0x2f] = 2; // /
+
+	return lut;
+})();
 
 /**
  * checks if a string is a valid MST key (`collection/rkey`)
@@ -22,7 +45,32 @@ const MST_KEY_RE = /^[a-zA-Z0-9_~.:-]+\/[a-zA-Z0-9_~.:-]+$/;
  * @returns true if valid
  */
 export const isMstKey = (str: string): boolean => {
-	return str.length >= 3 && str.length <= 1024 && MST_KEY_RE.test(str);
+	const len = str.length;
+	if (len < 3 || len > 1024) {
+		return false;
+	}
+
+	let slashIdx = -1;
+	for (let i = 0; i < len; i++) {
+		const code = str.charCodeAt(i);
+		if (code > 0x7f) {
+			return false;
+		}
+
+		const cls = KEY_CHAR_LUT[code]!;
+		if (cls === 0) {
+			return false;
+		}
+
+		if (cls === 2) {
+			if (slashIdx !== -1) {
+				return false;
+			}
+			slashIdx = i;
+		}
+	}
+
+	return slashIdx > 0 && slashIdx < len - 1;
 };
 
 /**
@@ -72,6 +120,140 @@ export const encodeKey = (key: string): Uint8Array<ArrayBuffer> => {
 	return bytes;
 };
 
+// FIPS 180-4 round constants and scratch message schedule for single-block ASCII key height
+const SHA256_K = /* @__PURE__ */ new Int32Array([
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+	0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+	0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+	0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+	0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+	0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+	0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+	0xc67178f2,
+]);
+const SHA256_W = /* @__PURE__ */ new Int32Array(64);
+
+// single-block SHA-256 for ASCII keys < 56 bytes (avoids key & digest allocations); returns -1 if non-ASCII
+const computeShortAsciiKeyHeight = (key: string): number => {
+	const len = key.length;
+	const w = SHA256_W;
+	let nonAscii = 0;
+	let i = 0;
+
+	for (; i + 3 < len; i += 4) {
+		const c0 = key.charCodeAt(i);
+		const c1 = key.charCodeAt(i + 1);
+		const c2 = key.charCodeAt(i + 2);
+		const c3 = key.charCodeAt(i + 3);
+		nonAscii |= c0 | c1 | c2 | c3;
+		w[i >>> 2] = (c0 << 24) | (c1 << 16) | (c2 << 8) | c3;
+	}
+
+	let tail: number;
+	switch (len & 3) {
+		case 0: {
+			tail = 0x80000000 | 0;
+			break;
+		}
+		case 1: {
+			const c0 = key.charCodeAt(i);
+			nonAscii |= c0;
+			tail = (c0 << 24) | 0x00800000;
+			break;
+		}
+		case 2: {
+			const c0 = key.charCodeAt(i);
+			const c1 = key.charCodeAt(i + 1);
+			nonAscii |= c0 | c1;
+			tail = (c0 << 24) | (c1 << 16) | 0x00008000;
+			break;
+		}
+		default: {
+			const c0 = key.charCodeAt(i);
+			const c1 = key.charCodeAt(i + 1);
+			const c2 = key.charCodeAt(i + 2);
+			nonAscii |= c0 | c1 | c2;
+			tail = (c0 << 24) | (c1 << 16) | (c2 << 8) | 0x80;
+			break;
+		}
+	}
+
+	if ((nonAscii & ~0x7f) !== 0) {
+		return -1;
+	}
+
+	const tailWord = i >>> 2;
+	w[tailWord] = tail;
+	for (let j = tailWord + 1; j < 15; j++) {
+		w[j] = 0;
+	}
+	w[15] = len << 3;
+
+	for (let t = 16; t < 64; t++) {
+		const x = w[t - 15]!;
+		const y = w[t - 2]!;
+		const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+		const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+		w[t] = (w[t - 16]! + s0 + w[t - 7]! + s1) | 0;
+	}
+
+	let a = 0x6a09e667 | 0;
+	let b = 0xbb67ae85 | 0;
+	let c = 0x3c6ef372 | 0;
+	let d = 0xa54ff53a | 0;
+	let e = 0x510e527f | 0;
+	let f = 0x9b05688c | 0;
+	let g = 0x1f83d9ab | 0;
+	let h = 0x5be0cd19 | 0;
+
+	for (let t = 0; t < 64; t++) {
+		const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+		const t1 = (h + S1 + (g ^ (e & (f ^ g))) + SHA256_K[t]! + w[t]!) | 0;
+		const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+		const t2 = (S0 + ((a & b) | (c & (a | b)))) | 0;
+
+		h = g;
+		g = f;
+		f = e;
+		e = (d + t1) | 0;
+		d = c;
+		c = b;
+		b = a;
+		a = (t1 + t2) | 0;
+	}
+
+	const h0 = (0x6a09e667 + a) | 0;
+	if (h0 !== 0) {
+		return Math.clz32(h0) >>> 1;
+	}
+	const h1 = (0xbb67ae85 + b) | 0;
+	if (h1 !== 0) {
+		return (32 + Math.clz32(h1)) >>> 1;
+	}
+	const h2 = (0x3c6ef372 + c) | 0;
+	if (h2 !== 0) {
+		return (64 + Math.clz32(h2)) >>> 1;
+	}
+	const h3 = (0xa54ff53a + d) | 0;
+	if (h3 !== 0) {
+		return (96 + Math.clz32(h3)) >>> 1;
+	}
+	const h4 = (0x510e527f + e) | 0;
+	if (h4 !== 0) {
+		return (128 + Math.clz32(h4)) >>> 1;
+	}
+	const h5 = (0x9b05688c + f) | 0;
+	if (h5 !== 0) {
+		return (160 + Math.clz32(h5)) >>> 1;
+	}
+	const h6 = (0x1f83d9ab + g) | 0;
+	if (h6 !== 0) {
+		return (192 + Math.clz32(h6)) >>> 1;
+	}
+	const h7 = (0x5be0cd19 + h) | 0;
+	return (224 + Math.clz32(h7)) >>> 1;
+};
+
 /**
  * computes the MST layer height for a key
  *
@@ -79,6 +261,13 @@ export const encodeKey = (key: string): Uint8Array<ArrayBuffer> => {
  * @returns layer height
  */
 export const getKeyHeight = (key: string): number => {
+	if (key.length < 56) {
+		const height = computeShortAsciiKeyHeight(key);
+		if (height >= 0) {
+			return height;
+		}
+	}
+
 	const hash = toSha256Sync(encodeKey(key));
 
 	let lz = 0;
@@ -109,23 +298,51 @@ export const decodeMstKey = (prevKey: string, entry: TreeEntry): string => {
 		throw new InvalidMstNodeError(`invalid mst node; key prefix length out of range; p=${prefixLen}`);
 	}
 
-	// the spec counts the shared prefix and sorts keys by raw bytes, and valid repo paths are ASCII. decode the
-	// suffix bytes 1:1 into code units so `p` (a byte count) is a valid string index and string comparison
-	// matches byte order; any non-ASCII byte yields a code unit `isMstKey` rejects
+	// valid repo paths are ASCII, so byte offsets match string indices and string order matches byte order.
+	// validate suffix bytes against the ASCII LUT before decoding so non-ASCII bytes are rejected consistently
 	const bytes = CBOR.fromBytes(entry.k);
-	let suffix = '';
-	for (let i = 0, il = bytes.length; i < il; i++) {
-		suffix += String.fromCharCode(bytes[i]!);
-	}
+	const kLen = bytes.length;
 
-	if (prevKey[prefixLen] === suffix[0]) {
+	if (prefixLen < prevKey.length && kLen > 0 && prevKey.charCodeAt(prefixLen) === bytes[0]) {
 		throw new InvalidMstNodeError(`invalid mst node; suboptimal key prefix length`);
 	}
 
-	const key = prevKey.slice(0, prefixLen) + suffix;
-	if (!isMstKey(key)) {
-		throw new InvalidMstKeyError(key);
+	const keyLen = prefixLen + kLen;
+	let slashIdx = -1;
+	let valid = keyLen >= 3 && keyLen <= 1024;
+
+	if (valid && prefixLen > 0) {
+		const prevSlash = prevKey.indexOf('/');
+		if (prevSlash !== -1 && prevSlash < prefixLen) {
+			slashIdx = prevSlash;
+		}
 	}
+
+	for (let i = 0; i < kLen; i++) {
+		const cls = KEY_CHAR_LUT[bytes[i]!]!;
+		if (cls === 0) {
+			valid = false;
+			break;
+		}
+		if (cls === 2) {
+			if (slashIdx !== -1) {
+				valid = false;
+				break;
+			}
+			slashIdx = prefixLen + i;
+		}
+	}
+
+	if (!valid || slashIdx <= 0 || slashIdx >= keyLen - 1) {
+		let suffix = '';
+		for (let i = 0; i < kLen; i++) {
+			suffix += String.fromCharCode(bytes[i]!);
+		}
+		throw new InvalidMstKeyError(prevKey.slice(0, prefixLen) + suffix);
+	}
+
+	const suffix = decodeUtf8From(bytes, 0, kLen);
+	const key = prefixLen === 0 ? suffix : prevKey.slice(0, prefixLen) + suffix;
 
 	if (key <= prevKey) {
 		throw new InvalidMstNodeError(`invalid mst node; keys are out of order`);

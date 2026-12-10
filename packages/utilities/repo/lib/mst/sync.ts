@@ -16,6 +16,7 @@ import {
 	isSameCidLink,
 	removeAt,
 	replaceAt,
+	validateNodeHeights,
 } from './internal.ts';
 import { MAX_MST_DEPTH, assertMstKey, getKeyHeight } from './key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
@@ -412,6 +413,10 @@ export class Mst {
 			return;
 		}
 
+		if (this.#trusted) {
+			validateNodeHeights(root);
+		}
+
 		const visited = new CidSet();
 		visited.add(CID.toLinkBytes(this.#root));
 
@@ -448,7 +453,10 @@ export class Mst {
 			throw new MissingBlockError(cid.$link, 'mst-node');
 		}
 
-		const node = decodeNodeBlock(cid, bytes, this.#verifyBlocks);
+		const node = decodeNodeBlock(cid, bytes, {
+			verifyBlocks: this.#verifyBlocks,
+			validateHeights: !this.#trusted,
+		});
 		this.#cache.put(rawCid, node);
 		return node;
 	}
@@ -1016,6 +1024,9 @@ export class Mst {
 			const childLpath = i === 0 ? lpath : keys[i - 1]!;
 			const childRpath = i === len ? rpath : keys[i]!;
 			const child = this.#loadChildVisited(sub, curHeight, childLpath, childRpath, depth, visited, false);
+			if (this.#trusted) {
+				validateNodeHeights(child);
+			}
 			this.#verifySubtree(child, curHeight - 1, childLpath, childRpath, depth + 1, visited);
 		}
 	}

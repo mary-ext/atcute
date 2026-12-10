@@ -13,8 +13,8 @@ import {
 	RepoError,
 	VisitedCidError,
 } from './errors.ts';
-import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, decodeMstKey, parseMstKey } from './mst/key.ts';
-import { isNodeData } from './mst/types.ts';
+import { MAX_MST_DEPTH, parseMstKey } from './mst/key.ts';
+import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
 import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
@@ -300,37 +300,22 @@ export const fromStream = (
 								break;
 							}
 							case 1: {
-								const node = CBOR.decode(entry.bytes);
-								if (!isNodeData(node)) {
-									throw new InvalidMstNodeError(`expected mst node block`, CID.toString(entry.cid));
-								}
-
-								const entries = node.e;
-								const left = node.l;
-
-								if (entries.length > MAX_NODE_ENTRIES) {
-									throw new InvalidMstNodeError(
-										`mst node has too many entries; count=${entries.length}`,
-										CID.toString(entry.cid),
-									);
-								}
+								const node = deserializeMstNode(entry.bytes, false, entry.cid);
+								const keys = node.keys;
+								const values = node.values;
+								const subtrees = node.subtrees;
+								const left = subtrees[0]!;
 
 								const nextDepth = meta.d + 1;
-								let lastKey = '';
 
 								if (left !== null) {
 									request(left, { t: 1, d: nextDepth });
 								}
 
-								for (let i = 0, il = entries.length; i < il; i++) {
-									const treeEntry = entries[i]!;
-									const next = treeEntry.t;
+								for (let i = 0, il = keys.length; i < il; i++) {
+									request(values[i]!, { t: 2, k: keys[i]! });
 
-									const key = decodeMstKey(lastKey, treeEntry);
-									lastKey = key;
-
-									request(treeEntry.v, { t: 2, k: key });
-
+									const next = subtrees[i + 1]!;
 									if (next !== null) {
 										request(next, { t: 1, d: nextDepth });
 									}

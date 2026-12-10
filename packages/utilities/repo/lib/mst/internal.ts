@@ -2,6 +2,7 @@ import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
 import { equals } from '@atcute/uint8array';
 
+import { InvalidMstNodeError } from '../errors.ts';
 import {
 	type AsyncBlockSource,
 	type SyncBlockSource,
@@ -10,7 +11,8 @@ import {
 } from '../storage.ts';
 import type { CidMap } from '../utils/cid-map.ts';
 
-import { MSTNode } from './node.ts';
+import { getKeyHeight } from './key.ts';
+import { type MSTNode, deserializeMstNode } from './node.ts';
 import type { RecordDelta } from './types.ts';
 
 /** @internal */
@@ -47,21 +49,47 @@ export const isSameCidLink = (a: CidLink, b: CidLink): boolean => {
  *
  * @param cid expected CID link
  * @param bytes raw block bytes
- * @param verifyBlocks whether to verify SHA-256 hash against `cid`
+ * @param options verification and height-validation flags
  * @returns decoded {@link MSTNode}
  * @internal
  */
-export const decodeNodeBlock = (cid: CidLink, bytes: Uint8Array, verifyBlocks: boolean): MSTNode => {
+export const decodeNodeBlock = (
+	cid: CidLink,
+	bytes: Uint8Array,
+	options: { verifyBlocks: boolean; validateHeights: boolean },
+): MSTNode => {
 	assertDagCborCid(cid);
 
-	if (verifyBlocks) {
+	if (options.verifyBlocks) {
 		verifyBlockBytes(cid, bytes);
 	}
 
-	const node = MSTNode.deserialize(bytes);
+	const node = deserializeMstNode(bytes, options.validateHeights, cid);
 	node._cid = cid;
 	node._bytes = bytes;
 	return node;
+};
+
+/**
+ * validates that all keys in a node share the same MST height
+ *
+ * @param node MST node to check
+ * @throws {InvalidMstNodeError} if key heights are inconsistent
+ * @internal
+ */
+export const validateNodeHeights = (node: MSTNode): void => {
+	const keys = node.keys;
+	const len = keys.length;
+	if (len <= 1) {
+		return;
+	}
+
+	const expected = node.height;
+	for (let i = 1; i < len; i++) {
+		if (getKeyHeight(keys[i]!) !== expected) {
+			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
+		}
+	}
 };
 
 /**
