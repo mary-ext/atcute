@@ -48,6 +48,53 @@ export const serializeCarEntry = (cid: Uint8Array, data: Uint8Array): Uint8Array
 };
 
 /**
+ * synchronously serializes a CAR v1 archive into a single buffer
+ *
+ * @param roots root CIDs for the CAR file
+ * @param blocks iterable of blocks to write
+ * @returns serialized CAR v1 bytes
+ */
+export const writeCar = (roots: readonly CidLink[], blocks: Iterable<CarBlock>): Uint8Array<ArrayBuffer> => {
+	const headerData = CBOR.encode({
+		version: 1,
+		roots: roots,
+	});
+	const headerPrefixSize = varint.encodingLength(headerData.length);
+
+	const items: CarBlock[] = [];
+	let totalSize = headerPrefixSize + headerData.length;
+
+	for (const block of blocks) {
+		const entrySize = block.cid.length + block.data.length;
+		totalSize += varint.encodingLength(entrySize) + entrySize;
+		items.push(block);
+	}
+
+	const result = allocUnsafe(totalSize);
+	let offset = 0;
+
+	varint.encode(headerData.length, result, offset);
+	offset += headerPrefixSize;
+	result.set(headerData, offset);
+	offset += headerData.length;
+
+	for (let i = 0, len = items.length; i < len; i++) {
+		const block = items[i]!;
+		const entrySize = block.cid.length + block.data.length;
+		const prefixSize = varint.encodingLength(entrySize);
+
+		varint.encode(entrySize, result, offset);
+		offset += prefixSize;
+		result.set(block.cid, offset);
+		offset += block.cid.length;
+		result.set(block.data, offset);
+		offset += block.data.length;
+	}
+
+	return result;
+};
+
+/**
  * creates an async generator that yields CAR file chunks
  *
  * @example
@@ -64,12 +111,12 @@ export const serializeCarEntry = (cid: Uint8Array, data: Uint8Array): Uint8Array
  * 	// Or collect into array (requires Array.fromAsync or polyfill)
  * 	const chunks = await Array.fromAsync(writeCarStream([rootCid], blocks()));
  *
- * @param root root CIDs for the CAR file
+ * @param roots root CIDs for the CAR file
  * @param blocks async iterable of blocks to write
  * @yields Uint8Array chunks of the CAR file (header, then entries)
  */
 export async function* writeCarStream(
-	roots: CidLink[],
+	roots: readonly CidLink[],
 	blocks: AsyncIterable<CarBlock> | Iterable<CarBlock>,
 ): AsyncGenerator<Uint8Array<ArrayBuffer>> {
 	// Emit header first

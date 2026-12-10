@@ -3,8 +3,9 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { fromUint8Array } from './reader.ts';
 import type { CarBlock } from './types.ts';
-import { serializeCarEntry, serializeCarHeader, writeCarStream } from './writer.ts';
+import { serializeCarEntry, serializeCarHeader, writeCar, writeCarStream } from './writer.ts';
 
 const multiBlockGenerator = async function* (): AsyncGenerator<CarBlock> {
 	for (let i = 0; i < 5; i++) {
@@ -104,5 +105,46 @@ describe('writeCarStream', () => {
 		const bytes2 = concat(chunks2);
 
 		expect(bytes1).toEqual(bytes2);
+	});
+});
+
+describe('writeCar', () => {
+	it('produces byte-identical output to writeCarStream and round-trips through fromUint8Array', async () => {
+		const data1 = encodeUtf8('hello world');
+		const cid1 = CID.createSync(0x55, data1);
+		const data2 = encodeUtf8('second block');
+		const cid2 = CID.createSync(0x55, data2);
+		const root = CID.toCidLink(cid1);
+
+		const blocks: CarBlock[] = [
+			{ cid: cid1.bytes, data: data1 },
+			{ cid: cid2.bytes, data: data2 },
+		];
+
+		const syncBytes = writeCar([root], blocks);
+		const streamBytes = concat(await Array.fromAsync(writeCarStream([root], blocks)));
+
+		expect(syncBytes).toEqual(streamBytes);
+
+		const reader = fromUint8Array(syncBytes);
+		expect(reader.roots.map((r) => r.$link)).toEqual([root.$link]);
+
+		const decoded = Array.from(reader, (entry) => ({
+			cid: CID.toString(entry.cid),
+			bytes: entry.bytes,
+		}));
+		expect(decoded).toEqual([
+			{ cid: CID.toString(cid1), bytes: data1 },
+			{ cid: CID.toString(cid2), bytes: data2 },
+		]);
+	});
+
+	it('handles empty block iterables', () => {
+		const root = CID.toCidLink(CID.createSync(0x55, encodeUtf8('empty')));
+		const carBytes = writeCar([root], []);
+		const reader = fromUint8Array(carBytes);
+
+		expect(reader.roots.map((r) => r.$link)).toEqual([root.$link]);
+		expect(Array.from(reader)).toEqual([]);
 	});
 });
