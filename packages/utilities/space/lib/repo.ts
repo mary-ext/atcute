@@ -19,7 +19,7 @@ import { LtHash, formatRecordPath, parseRecordPath } from './lthash.ts';
 
 export type { SpaceArchiveSource };
 
-/** current space repository commit version */
+/** space commit version */
 export const SPACE_COMMIT_VERSION = 1;
 
 /** STAR `$type` for space repository archives */
@@ -27,7 +27,7 @@ export const SPACE_REPO_STAR_TYPE = 'atproto-space-repo';
 
 const MAX_KEY_SIZE = 4 * 1024;
 
-/** maximum DAG-CBOR encoded record size in bytes (1 MiB) */
+/** maximum encoded record size in bytes (1 MiB) */
 export const MAX_RECORD_SIZE = 1024 * 1024;
 
 /** STAR reader limits for space repository archives */
@@ -37,58 +37,82 @@ export const SPACE_REPO_STAR_LIMITS: STAR.StarReaderOptions = {
 	maxValueLength: MAX_RECORD_SIZE,
 };
 
-/** space repository commit metadata */
+/** space repository commit */
 export interface SpaceRepoCommit {
+	/** commit version */
 	readonly ver: 1;
+	/** space ref */
 	readonly space: SpaceRef;
+	/** repo owner DID */
 	readonly repo: Did;
+	/** commit revision */
 	readonly rev: Tid;
+	/** 32-byte `LtHash` digest */
 	readonly data: Uint8Array;
 }
 
-/** a verified record yielded from a space repository STAR archive */
+/** record yielded from a space repository archive */
 export interface VerifiedSpaceRepoEntry<T = Record<string, unknown>> {
+	/** record collection */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
+	/** record CID */
 	readonly cid: CID.Cid;
+	/** raw DAG-CBOR bytes */
 	readonly rawValue: Uint8Array;
+	/** decoded record */
 	readonly value: T;
 }
 
-/** record input for writing a space repository archive */
+/** record input for {@link writeSpaceRepoArchive} */
 export interface SpaceRepoRecordInput {
+	/** record collection */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
+	/** record value */
 	readonly value: Record<string, unknown>;
 }
 
-/** pre-encoded record input for streaming a space repository archive */
+/** pre-encoded record for {@link writeSpaceRepoStream} */
 export interface SerializedSpaceRecord {
+	/** record collection */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
+	/** DAG-CBOR record bytes */
 	readonly bytes: Uint8Array;
 }
 
-/** expected commit constraints checked while reading a space repository archive */
+/** expected commit constraints for {@link readSpaceRepo} and {@link collectSpaceRepo} */
 export interface ExpectedSpaceRepoCommit {
+	/** expected space ref */
 	readonly space?: SpaceRef;
+	/** expected repo owner DID */
 	readonly repo?: Did;
+	/** expected commit revision */
 	readonly rev?: Tid;
+	/** expected 32-byte `LtHash` digest */
 	readonly data?: Uint8Array;
 }
 
-/** streaming verified reader for an `atproto-space-repo` STAR archive */
+/** streaming reader for a space repository STAR archive */
 export interface SpaceRepoReader {
+	/** parsed commit metadata */
 	readonly commit: SpaceRepoCommit;
+	/** async iterable of records */
 	readonly records: AsyncIterable<VerifiedSpaceRepoEntry>;
 	/**
-	 * returns the verified `LtHash` after `records` has been completely drained.
+	 * returns the computed `LtHash` after `records` has been drained
 	 *
-	 * @returns verified `LtHash` matching `commit.data`
-	 * @throws {SpaceRepoVerificationError} if called before `records` has finished verifying
+	 * @returns verified `LtHash`
+	 * @throws {SpaceRepoVerificationError} if called before `records` finishes
 	 */
 	lthash(): LtHash;
+	/** closes the underlying stream */
 	dispose(): Promise<void>;
+	/** closes the underlying stream */
 	[Symbol.asyncDispose](): Promise<void>;
 }
 
@@ -101,11 +125,11 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 /**
- * validates and extracts a `SpaceRepoCommit` from decoded STAR metadata.
+ * parses a {@link SpaceRepoCommit} from decoded STAR metadata
  *
- * @param meta decoded STAR metadata object
+ * @param meta decoded STAR metadata
  * @returns parsed commit
- * @throws {SpaceRepoVerificationError} if `meta` is not valid space repository metadata
+ * @throws {SpaceRepoVerificationError} if `meta` is invalid
  */
 export const parseSpaceRepoCommit = (meta: unknown): SpaceRepoCommit => {
 	if (!isPlainObject(meta)) {
@@ -204,18 +228,15 @@ const decodeVerifiedEntry = (
 };
 
 /**
- * reads and verifies a space repository STAR archive from bytes or a byte stream.
+ * opens a streaming reader for a space repository STAR archive.
  *
- * each record is folded into a running `LtHash` as `records` is iterated with `for await`, and the final
- * digest is checked against `commit.data` at the end of the archive. once `records` has finished iterating,
- * call `reader.lthash()` to retrieve the verified `LtHash` without re-hashing. callers must drain `records`
- * completely before trusting yielded entries, and dispose the reader if stopping early.
+ * `commit.data` is checked only when `records` finishes iterating; drain `records` completely before trusting
+ * yielded entries, and dispose the reader if stopping early.
  *
- * @param source STAR archive bytes or byte stream
- * @param expected optional expected commit fields to enforce before streaming records
- * @returns streaming reader exposing the parsed commit, verified record iterable, and final `LtHash`
- * @throws {SpaceRepoVerificationError} if the header, commit metadata, entry ordering/encoding, or final
- *   `LtHash` is invalid
+ * @param source archive bytes or stream
+ * @param expected expected commit fields
+ * @returns streaming repository reader
+ * @throws {SpaceRepoVerificationError} if the header, commit, entries, or final `LtHash` are invalid
  */
 export const readSpaceRepo = async (
 	source: SpaceArchiveSource,
@@ -289,12 +310,12 @@ export const readSpaceRepo = async (
 };
 
 /**
- * reads and verifies a complete space repository STAR archive into memory.
+ * reads a space repository STAR archive into memory
  *
- * @param source STAR archive bytes or byte stream
- * @param expected optional expected commit fields to enforce
- * @returns verified commit, `LtHash`, and records
- * @throws {SpaceRepoVerificationError} if the archive or any record fails verification
+ * @param source archive bytes or stream
+ * @param expected expected commit fields
+ * @returns commit, `LtHash`, and records
+ * @throws {SpaceRepoVerificationError} if the archive or any record is invalid
  */
 export const collectSpaceRepo = async (
 	source: SpaceArchiveSource,
@@ -322,12 +343,12 @@ export const collectSpaceRepo = async (
 };
 
 /**
- * encodes a single record to DAG-CBOR and computes its CIDv1.
+ * encodes a record to DAG-CBOR and computes its CID
  *
- * @param collection record collection NSID
+ * @param collection record collection
  * @param rkey record key
- * @param value record object to encode
- * @returns encoded record bytes and computed CID
+ * @param value record value
+ * @returns encoded record and CID
  */
 export const serializeSpaceRecord = (
 	collection: Nsid,
@@ -349,12 +370,12 @@ const assertEntrySize = (path: string, key: Uint8Array, value: Uint8Array): void
 };
 
 /**
- * streams a space repository as a STAR archive. records must be yielded in strict UTF-8 path order.
+ * streams a space repository as a STAR archive. records must be in strict UTF-8 path order.
  *
- * @param commit repository commit metadata
- * @param records pre-encoded records in strict UTF-8 `{collection}/{rkey}` order
- * @returns async generator yielding STAR archive chunks
- * @throws {SpaceRepoVerificationError} if records are duplicated, out of order, or exceed profile size limits
+ * @param commit repository commit
+ * @param records pre-encoded records in UTF-8 `{collection}/{rkey}` order
+ * @returns async generator of STAR archive chunks
+ * @throws {SpaceRepoVerificationError} if records are duplicated, out of order, or exceed size limits
  */
 export async function* writeSpaceRepoStream(
 	commit: SpaceRepoCommit,
@@ -391,17 +412,20 @@ export async function* writeSpaceRepoStream(
 }
 
 /**
- * encodes, sorts, hashes, and serializes a space repository into a complete STAR archive buffer.
+ * encodes, sorts, hashes, and serializes a space repository into a STAR archive
  *
- * @param options space, repo, rev, and records to include
- * @returns computed commit, 2048-byte `LtHash` state, and complete STAR archive bytes
- * @throws {SpaceRepoVerificationError} if two records share the same `{collection}/{rkey}` path or exceed
- *   profile size limits
+ * @param options archive options
+ * @returns commit, 2048-byte `LtHash` state, and STAR archive bytes
+ * @throws {SpaceRepoVerificationError} if paths are duplicated or exceed size limits
  */
 export const writeSpaceRepoArchive = async (options: {
+	/** space ref */
 	space: SpaceRef;
+	/** repo owner DID */
 	repo: Did;
+	/** commit revision */
 	rev: Tid;
+	/** records to include */
 	records: Iterable<SpaceRepoRecordInput>;
 }): Promise<{
 	commit: SpaceRepoCommit;

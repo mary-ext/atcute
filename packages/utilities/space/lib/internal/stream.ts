@@ -1,4 +1,4 @@
-/** byte source accepted by space STAR archive readers */
+/** byte source for space STAR archive readers */
 export type SpaceArchiveSource =
 	| Uint8Array
 	| ReadableStream<Uint8Array>

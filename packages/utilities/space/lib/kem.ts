@@ -13,11 +13,11 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 
 import { SpaceKemError } from './errors.ts';
 
-/** result of an HPKE encapsulation against a recipient's `#atproto_kem` key */
+/** result of {@link encapsulate} */
 export interface HpkeEncapsulation {
-	/** ephemeral P-256 public key as a `did:key:zDna...`, sent in `Accept-Signature` `keyid` */
+	/** ephemeral P-256 `did:key` for `Accept-Signature` */
 	readonly keyShare: DidKeyString;
-	/** 32-byte exported MAC shared secret */
+	/** 32-byte MAC shared secret */
 	readonly secret: Uint8Array<ArrayBuffer>;
 }
 
@@ -175,11 +175,10 @@ const extractUncompressedFromPrivateKey = async (privateKey: CryptoKey): Promise
 };
 
 /**
- * converts `#atproto_kem` DID document verification material (`Multikey` or
- * `EcdsaSecp256r1VerificationKey2019`) into a normalized P-256 `did:key`.
+ * converts `#atproto_kem` verification material into a P-256 `did:key`
  *
- * @param material DID verification material from `getAtprotoKemVerificationMaterial`
- * @returns P-256 `did:key` string
+ * @param material DID document verification material
+ * @returns P-256 `did:key`
  * @throws {SpaceKemError} if `material` is not a valid P-256 key
  */
 export const p256DidKeyFromVerificationMaterial = (material: {
@@ -203,11 +202,10 @@ export const p256DidKeyFromVerificationMaterial = (material: {
 };
 
 /**
- * syncer side: generates a fresh ephemeral P-256 keypair and derives a 32-byte MAC shared secret against the
- * author's `#atproto_kem` `did:key` using HPKE Export-only `DHKEM(P-256, HKDF-SHA256)`.
+ * encapsulates a 32-byte MAC shared secret against a recipient's `#atproto_kem` key
  *
- * @param recipientKemDidKey author's `#atproto_kem` P-256 `did:key`
- * @returns ephemeral `keyShare` `did:key` and 32-byte `secret`
+ * @param recipientKemDidKey recipient's `#atproto_kem` P-256 `did:key`
+ * @returns ephemeral key share and shared secret
  * @throws {SpaceKemError} if `recipientKemDidKey` is not a valid P-256 `did:key`
  */
 export const encapsulate = async (recipientKemDidKey: string): Promise<HpkeEncapsulation> => {
@@ -232,14 +230,13 @@ export const encapsulate = async (recipientKemDidKey: string): Promise<HpkeEncap
 };
 
 /**
- * repo host side: derives the same 32-byte MAC shared secret from the syncer's ephemeral `keyShare` using the
- * author's `#atproto_kem` private key.
+ * decapsulates a 32-byte MAC shared secret from an ephemeral key share
  *
- * @param recipientPrivateKey author's P-256 ECDH `CryptoKey` or raw 32-byte private scalar
- * @param senderKeyShare syncer's ephemeral P-256 `did:key` from `Accept-Signature` `keyid`
- * @param recipientKemDidKey optional author `#atproto_kem` `did:key`; required if `recipientPrivateKey` is a
- *   non-extractable `CryptoKey`
- * @returns 32-byte MAC shared secret
+ * @param recipientPrivateKey recipient's P-256 ECDH `CryptoKey` or raw 32-byte private key
+ * @param senderKeyShare sender's ephemeral P-256 `did:key`
+ * @param recipientKemDidKey recipient's `#atproto_kem` `did:key`; required if `recipientPrivateKey` is
+ *   non-extractable
+ * @returns 32-byte shared secret
  * @throws {SpaceKemError} if any key material is invalid or decapsulation fails
  */
 export const decapsulate = async (

@@ -1,100 +1,95 @@
 import type { Tid } from '@atcute/lexicons/syntax';
 
-/** minimum duration in milliseconds that a space host retains removed writers (72 hours) */
+/** minimum removal-retention window in milliseconds (72 hours) */
 export const SPACE_REMOVAL_RETENTION_MS = 72 * 60 * 60 * 1000;
 
 /** persisted sync position for a space's writer set */
 export interface SpaceCheckpoint {
-	/** highest `spaceRev` durably processed; omitted before the space's first update */
+	/** highest processed space revision, omitted before the first update */
 	readonly spaceRev?: Tid;
-	/** Unix epoch milliseconds when the syncer last confirmed it was in step at `spaceRev` */
+	/** timestamp in milliseconds when `spaceRev` was last confirmed current */
 	readonly seenAt: number;
 }
 
-/** how to query `com.atproto.space.listWriters` when catching up a space */
+/** catch-up strategy for `com.atproto.space.listWriters` */
 export type SpaceCatchUpMode =
 	| {
 			/** list writers updated after `cursor` */
 			readonly type: 'since';
-			/** space revision cursor to pass to `listWriters` */
+			/** space revision cursor */
 			readonly cursor: Tid;
 	  }
 	| {
-			/** list the whole writer set and drop any locally stored repo it does not name as active */
+			/** list the whole writer set */
 			readonly type: 'whole';
 	  };
 
-/** sequenced writer-set update (`repoWrite` or `repoRemoved`) carrying `spaceRev` and optional `prevSpaceRev` */
+/** sequenced writer-set update (`repoWrite` or `repoRemoved`) */
 export interface SpaceSequencedUpdate {
-	/** space revision assigned to this update */
+	/** update space revision */
 	readonly spaceRev: Tid;
-	/** space revision immediately preceding this update, omitted on the space's first update */
+	/** preceding space revision, omitted on the first update */
 	readonly prevSpaceRev?: Tid;
 }
 
-/** result of evaluating a sequenced writer-set update against a {@link SpaceCheckpoint} */
+/** result of {@link observeSpaceUpdate} */
 export type SpaceUpdateObservation =
 	| {
-			/** update directly follows the checkpoint; apply it, then persist `next` */
+			/** update follows the checkpoint */
 			readonly type: 'in_sequence';
-			/** next checkpoint to persist after durably applying the update */
+			/** checkpoint to persist after durably applying the update */
 			readonly next: SpaceCheckpoint;
 	  }
 	| {
-			/** update is at or before the checkpoint; ignore without moving the checkpoint */
+			/** update is at or before the checkpoint */
 			readonly type: 'stale';
 	  }
 	| {
-			/** one or more updates were missed; catch up via `listWriters` using `catchUp` */
+			/** one or more updates were missed */
 			readonly type: 'gap';
-			/** recommended catch-up listing mode */
+			/** catch-up mode */
 			readonly catchUp: SpaceCatchUpMode;
 	  };
 
-/** result of evaluating an `authorizeSpaceSync` `spaceRev` against a {@link SpaceCheckpoint} */
+/** result of {@link observeSpaceAuthorization} */
 export type SpaceAuthorizationObservation =
 	| {
-			/**
-			 * checkpoint matches the authority's revision (or the space has no updates yet); persist `next` to
-			 * refresh `seenAt`
-			 */
+			/** checkpoint matches the authority revision */
 			readonly type: 'up_to_date';
 			/** checkpoint with refreshed `seenAt` */
 			readonly next: SpaceCheckpoint;
 	  }
 	| {
-			/**
-			 * authority revision is behind the checkpoint (e.g. cached credential or concurrent update); keep the
-			 * existing checkpoint
-			 */
+			/** authority revision is behind the checkpoint */
 			readonly type: 'stale';
 	  }
 	| {
-			/** authority revision is ahead of the checkpoint; catch up via `listWriters` using `catchUp` */
+			/** authority revision is ahead of the checkpoint */
 			readonly type: 'behind';
-			/** recommended catch-up listing mode */
+			/** catch-up mode */
 			readonly catchUp: SpaceCatchUpMode;
 	  };
 
-/** clock and retention options for space checkpoint evaluation */
+/** clock and retention options for checkpoint evaluation */
 export interface SpaceCheckpointTimeOptions {
-	/** current time in Unix epoch milliseconds (defaults to `Date.now()`) */
+	/** current timestamp in milliseconds; defaults to `Date.now()` */
 	readonly now?: number;
 	/**
-	 * maximum checkpoint age in milliseconds before falling back to a full listing (defaults to
-	 * {@link SPACE_REMOVAL_RETENTION_MS})
+	 * maximum checkpoint age in milliseconds before requiring a full listing
+	 *
+	 * @default SPACE_REMOVAL_RETENTION_MS
 	 */
 	readonly retentionWindow?: number;
 }
 
 /**
- * decides whether catching up from `checkpoint` can resume incrementally with `listWriters(cursor)` or must
- * list the whole writer set because no revision is held or `seenAt` is older than the 72-hour
- * removal-retention window.
+ * plans whether catching up from `checkpoint` can resume incrementally or requires a full listing.
  *
- * @param checkpoint persisted space checkpoint, or `undefined` before initial sync
- * @param options optional clock and retention window overrides
- * @returns catch-up mode indicating either an incremental `since` cursor or a `whole` listing
+ * falls back to `'whole'` when no revision is held or `seenAt` is older than the retention window.
+ *
+ * @param checkpoint persisted checkpoint, or undefined before initial sync
+ * @param options clock and retention overrides
+ * @returns catch-up mode
  */
 export const planSpaceCatchUp = (
 	checkpoint: SpaceCheckpoint | undefined,
@@ -111,18 +106,15 @@ export const planSpaceCatchUp = (
 };
 
 /**
- * evaluates a sequenced writer-set update (`repoWrite` or `repoRemoved`) against `checkpoint`.
+ * evaluates a sequenced writer-set update against `checkpoint`.
  *
- * do not pass control events such as `registrationExpired` or `spaceDeleted`; handle those by reauthorizing
- * with the space authority and passing the returned `spaceRev` to {@link observeSpaceAuthorization}.
+ * only pass `repoWrite` and `repoRemoved` updates; handle control events with
+ * {@link observeSpaceAuthorization}.
  *
- * when `'in_sequence'` is returned, persist `next` only after durably applying the update so a failed pull or
- * crash does not skip it.
- *
- * @param checkpoint persisted space checkpoint, or `undefined` before initial sync
- * @param update sequenced writer-set update carrying `spaceRev` and optional `prevSpaceRev`
- * @param options optional clock and retention window overrides
- * @returns observation indicating whether the update is in sequence, stale, or follows a gap
+ * @param checkpoint persisted checkpoint, or undefined before initial sync
+ * @param update sequenced update
+ * @param options clock and retention overrides
+ * @returns update observation
  */
 export const observeSpaceUpdate = (
 	checkpoint: SpaceCheckpoint | undefined,
@@ -151,12 +143,12 @@ export const observeSpaceUpdate = (
 };
 
 /**
- * evaluates the `spaceRev` returned by `com.atproto.space.authorizeSpaceSync` against `checkpoint`.
+ * evaluates the `spaceRev` from `com.atproto.space.authorizeSpaceSync` against `checkpoint`
  *
- * @param checkpoint persisted space checkpoint, or `undefined` before initial sync
- * @param spaceRev current space revision returned by `authorizeSpaceSync`, or `undefined` if omitted
- * @param options optional clock and retention window overrides
- * @returns observation indicating whether the checkpoint is up to date, ahead of a stale response, or behind
+ * @param checkpoint persisted checkpoint, or undefined before initial sync
+ * @param spaceRev space revision from `authorizeSpaceSync`
+ * @param options clock and retention overrides
+ * @returns authorization observation
  */
 export const observeSpaceAuthorization = (
 	checkpoint: SpaceCheckpoint | undefined,
@@ -197,22 +189,22 @@ export const observeSpaceAuthorization = (
 };
 
 /**
- * produces an updated checkpoint after a listing or sync pass finishes.
+ * advances `checkpoint` monotonically after a listing or sync pass.
  *
- * `spaceRev` never moves backwards: the higher of `checkpoint.spaceRev` and `spaceRev` is kept (or omitted if
- * neither is present), and `seenAt` is refreshed to `now`. refreshing `seenAt` even when `spaceRev` is older
- * or omitted ensures a full listing after garbage collection does not remain stuck past the retention
- * window.
+ * keeps the higher of `checkpoint.spaceRev` and `spaceRev`, and refreshes `seenAt` to `now`.
  *
- * @param checkpoint persisted space checkpoint, or `undefined` before initial sync
- * @param spaceRev highest space revision observed, or `undefined` if no entries were returned
- * @param options optional clock override
- * @returns monotonic checkpoint to persist once the corresponding repo sync work is durable
+ * @param checkpoint persisted checkpoint, or undefined before initial sync
+ * @param spaceRev highest observed space revision
+ * @param options clock override
+ * @returns updated checkpoint
  */
 export const advanceSpaceCheckpoint = (
 	checkpoint: SpaceCheckpoint | undefined,
 	spaceRev: Tid | undefined,
-	options?: { readonly now?: number },
+	options?: {
+		/** current timestamp in milliseconds; defaults to `Date.now()` */
+		readonly now?: number;
+	},
 ): SpaceCheckpoint => {
 	const now = options?.now ?? Date.now();
 	const held = checkpoint?.spaceRev;

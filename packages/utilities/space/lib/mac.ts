@@ -26,13 +26,13 @@ import { SPACE_COMMIT_VERSION, type SpaceRepoCommit } from './repo.ts';
 
 export type { HttpHeadersLike };
 
-/** RFC 9421 MAC profile tag for space repository commits */
+/** MAC profile tag for space commits */
 export const COMMIT_MAC_PROFILE = 'atproto-space-commit';
 
-/** RFC 9421 MAC profile tag for space records */
+/** MAC profile tag for space records */
 export const RECORD_MAC_PROFILE = 'atproto-space-record';
 
-/** supported RFC 9421 response MAC profiles */
+/** supported response MAC profiles */
 export type SpaceMacProfile = typeof COMMIT_MAC_PROFILE | typeof RECORD_MAC_PROFILE;
 
 /** covered HTTP header name for each MAC profile */
@@ -41,16 +41,16 @@ export const MAC_COVERED_HEADER = {
 	[RECORD_MAC_PROFILE]: 'atproto-space-record',
 } as const;
 
-/** RFC 9421 signature tag for space credential proof-of-possession */
+/** RFC 9421 signature tag for space credential PoP */
 export const CREDENTIAL_SIGNATURE_TAG = 'atproto-space-credential';
 
-/** HTTP `Authorization` scheme for space credentials */
+/** `Authorization` scheme for space credentials */
 export const SPACE_CREDENTIAL_SCHEME = 'Atproto-Space-Credential';
 
-/** HTTP header naming the target DID of a space credential request */
+/** HTTP header naming the target DID for a space credential request */
 export const SPACE_AUDIENCE_HEADER = 'atproto-space-audience';
 
-/** HTTP request header used by syncers to request a response MAC */
+/** HTTP header used to request a response MAC */
 export const MAC_REQUEST_HEADER = 'accept-signature';
 
 const MAX_SIGNATURE_HEADER_LENGTH = 8 * 1024;
@@ -69,24 +69,33 @@ const CREDENTIAL_COMPONENTS: SfItem[] = [
 
 const HMAC_SHA256: HmacImportParams = { name: 'HMAC', hash: 'SHA-256' };
 
-/** parsed MAC request from an `Accept-Signature` header */
+/** parsed MAC request from `Accept-Signature` */
 export interface MacRequest {
+	/** signature label */
 	readonly label: string;
+	/** sender's ephemeral P-256 `did:key` */
 	readonly keyShare: DidKeyString;
+	/** serialized RFC 9421 signature parameters */
 	readonly signatureParams: string;
 }
 
-/** parameters for generating response MAC headers */
+/** parameters for creating response MAC headers */
 export interface CreateMacParams {
+	/** signature label */
 	readonly label: string;
+	/** serialized RFC 9421 signature parameters */
 	readonly signatureParams: string;
+	/** 32-byte shared secret */
 	readonly secret: Uint8Array;
 }
 
-/** parameters for verifying a response MAC */
+/** options for verifying a response MAC */
 export interface VerifyMacOptions {
+	/** response headers */
 	readonly headers: HttpHeadersLike;
+	/** ephemeral P-256 `did:key` sent in the request */
 	readonly keyShare: DidKeyString;
+	/** 32-byte shared secret */
 	readonly secret: Uint8Array;
 }
 
@@ -231,11 +240,10 @@ const parseMacDictionary = (value: string | string[] | null | undefined, name: s
 // #region response MACs (RFC 9421 hmac-sha256)
 
 /**
- * returns the response header names a host must expose via `Access-Control-Expose-Headers` so browser syncers
- * can verify a response MAC.
+ * returns the response header names to expose via `Access-Control-Expose-Headers` for browser syncers
  *
- * @param profile MAC profile (`'atproto-space-commit'` or `'atproto-space-record'`)
- * @returns tuple of covered header, `'signature-input'`, and `'signature'`
+ * @param profile MAC profile
+ * @returns header names to expose
  */
 export const macExposedHeaders = (
 	profile: SpaceMacProfile,
@@ -244,11 +252,11 @@ export const macExposedHeaders = (
 };
 
 /**
- * formats the `Accept-Signature` request header asking a repo host for a response MAC.
+ * formats an `Accept-Signature` header requesting a response MAC
  *
- * @param profile MAC profile (`'atproto-space-commit'` or `'atproto-space-record'`)
- * @param keyShare syncer's ephemeral P-256 `did:key` from `encapsulate`
- * @returns formatted `Accept-Signature` header value
+ * @param profile MAC profile
+ * @param keyShare ephemeral P-256 `did:key` from `encapsulate`
+ * @returns `Accept-Signature` header value
  */
 export const formatMacRequest = (profile: SpaceMacProfile, keyShare: DidKeyString): string => {
 	const signatureParams = serializeInnerList([
@@ -262,13 +270,12 @@ export const formatMacRequest = (profile: SpaceMacProfile, keyShare: DidKeyStrin
 };
 
 /**
- * parses a MAC request for `profile` from an `Accept-Signature` header. returns `undefined` when no request
- * with `profile`'s tag is present.
+ * parses a MAC request for `profile` from an `Accept-Signature` header
  *
- * @param value raw `Accept-Signature` header value
+ * @param value `Accept-Signature` header value
  * @param profile expected MAC profile
- * @returns parsed MAC request, or `undefined` if not requested
- * @throws {SpaceMacError} if the header is malformed or contains invalid MAC parameters
+ * @returns parsed MAC request, or undefined if not requested
+ * @throws {SpaceMacError} if the header is malformed or has invalid parameters
  */
 export const parseMacRequest = (
 	value: string | string[] | null | undefined,
@@ -334,11 +341,11 @@ const createMacHeaders = async (
 };
 
 /**
- * creates the `Atproto-Space-Commit`, `Signature-Input`, and `Signature` response headers for a commit.
+ * creates response MAC headers for a commit
  *
- * @param commit space repository commit
- * @param params MAC request parameters and decapsulated 32-byte shared secret
- * @returns response headers record
+ * @param commit repository commit
+ * @param params MAC parameters and shared secret
+ * @returns response headers
  */
 export const createCommitMacHeaders = (
 	commit: SpaceRepoCommit,
@@ -357,12 +364,12 @@ export const createCommitMacHeaders = (
 };
 
 /**
- * creates the `Atproto-Space-Record`, `Signature-Input`, and `Signature` response headers for a record.
+ * creates response MAC headers for a record
  *
  * @param uri space record URI
- * @param cid record CID or CID string
- * @param params MAC request parameters and decapsulated 32-byte shared secret
- * @returns response headers record
+ * @param cid record CID
+ * @param params MAC parameters and shared secret
+ * @returns response headers
  */
 export const createRecordMacHeaders = (
 	uri: SpaceRecordUri,
@@ -405,16 +412,21 @@ const verifyResponseMac = async (
 };
 
 /**
- * verifies a space repository commit's identity (`ver`, `space`, `repo`) and its response MAC.
+ * verifies a commit against expected identity fields and its response MAC
  *
  * @param commit commit to verify
- * @param options expected `space` and `repo`, plus response headers and encapsulation key share + secret
+ * @param options expected `space` and `repo`, response headers, and MAC material
  * @throws {SpaceRepoVerificationError} if `ver`, `space`, or `repo` does not match
- * @throws {SpaceMacError} if the response MAC is missing, invalid, or does not match `commit`
+ * @throws {SpaceMacError} if the response MAC is missing or invalid
  */
 export const verifyCommit = async (
 	commit: SpaceRepoCommit,
-	options: VerifyMacOptions & { space: SpaceRef; repo: Did },
+	options: VerifyMacOptions & {
+		/** expected space ref */
+		space: SpaceRef;
+		/** expected repo owner DID */
+		repo: Did;
+	},
 ): Promise<void> => {
 	if (commit.ver !== SPACE_COMMIT_VERSION) {
 		throw new SpaceRepoVerificationError(`unsupported commit version: ${String(commit.ver)}`);
@@ -444,16 +456,19 @@ export const verifyCommit = async (
 };
 
 /**
- * verifies a `getRecord` response against its MAC and re-hashes its value to verify the CID.
+ * verifies a record against its response MAC and CID
  *
- * @param record record response containing `uri`, `cid`, and `value`
- * @param options expected `uri`, response headers, and encapsulation key share + secret
- * @throws {SpaceRepoVerificationError} if the record URI, CID, or value hash is invalid
- * @throws {SpaceMacError} if the response MAC is missing, invalid, or does not match `record`
+ * @param record record response
+ * @param options expected `uri`, response headers, and MAC material
+ * @throws {SpaceRepoVerificationError} if the URI, CID, or encoded value hash is invalid
+ * @throws {SpaceMacError} if the response MAC is missing or invalid
  */
 export const verifyRecord = async (
 	record: { uri: string; cid: string; value: Record<string, unknown> },
-	options: VerifyMacOptions & { uri: SpaceRecordUri },
+	options: VerifyMacOptions & {
+		/** expected space record URI */
+		uri: SpaceRecordUri;
+	},
 ): Promise<void> => {
 	if (record.uri !== options.uri) {
 		throw new SpaceRepoVerificationError(`record is not the one requested: ${record.uri}`);
@@ -485,10 +500,10 @@ export const verifyRecord = async (
 // #region space credential PoP (RFC 9421 ecdsa-p256-sha256)
 
 /**
- * formats the `Authorization` header value for a space credential JWT.
+ * formats an `Authorization` header value for a space credential
  *
- * @param token compact JWS space credential
- * @returns `Atproto-Space-Credential <token>` header value
+ * @param token space credential JWT
+ * @returns `Authorization` header value
  */
 export const formatSpaceCredentialAuth = (token: string): string => {
 	return `${SPACE_CREDENTIAL_SCHEME} ${token}`;
@@ -497,11 +512,10 @@ export const formatSpaceCredentialAuth = (token: string): string => {
 const SPACE_CREDENTIAL_SCHEME_LOWER = SPACE_CREDENTIAL_SCHEME.toLowerCase();
 
 /**
- * parses an `Authorization` header using the `Atproto-Space-Credential` scheme (case-insensitive per RFC 9110)
- * and returns the raw credential JWT, or `undefined` if absent or another scheme.
+ * extracts the credential JWT from an `Atproto-Space-Credential` `Authorization` header
  *
- * @param authorization raw `Authorization` header value
- * @returns compact JWS token, or `undefined`
+ * @param authorization `Authorization` header value
+ * @returns credential JWT, or undefined if absent or another scheme
  */
 export const parseSpaceCredentialAuth = (authorization: string | null | undefined): string | undefined => {
 	if (typeof authorization !== 'string') {
@@ -527,10 +541,10 @@ export const parseSpaceCredentialAuth = (authorization: string | null | undefine
 };
 
 /**
- * checks whether `keyId` is a valid P-256 `did:key`.
+ * checks whether `keyId` is a valid P-256 `did:key`
  *
- * @param keyId key identifier string to check
- * @returns `true` if `keyId` is a P-256 `did:key`
+ * @param keyId key identifier
+ * @returns true if `keyId` is a P-256 `did:key`
  */
 export const isP256DidKey = (keyId: string): keyId is DidKeyString => {
 	try {
@@ -541,17 +555,18 @@ export const isP256DidKey = (keyId: string): keyId is DidKeyString => {
 };
 
 /**
- * creates the `Authorization`, `Atproto-Space-Audience`, `Signature-Input`, and `Signature`
- * proof-of-possession headers for a request authenticated with a space credential.
+ * creates proof-of-possession headers for a space credential request
  *
- * @param options `authorization` header value, target `audience` DID, and P-256 `keypair` bound to the
- *   credential
- * @returns headers record ready to attach to a request
+ * @param options signing options
+ * @returns request headers
  * @throws {SpaceSignatureError} if `keypair` is not a P-256 key
  */
 export const createCredentialPopHeaders = async (options: {
+	/** `Authorization` header value */
 	authorization: string;
+	/** target audience DID */
 	audience: Did;
+	/** P-256 keypair bound to the credential */
 	keypair: PrivateKey;
 }): Promise<{ headers: Record<string, string> }> => {
 	const didKey = await options.keypair.exportPublicKey('did');
@@ -581,11 +596,11 @@ export const createCredentialPopHeaders = async (options: {
 };
 
 /**
- * verifies the RFC 9421 proof-of-possession signature on a request authenticated with a space credential.
+ * verifies the proof-of-possession signature on a space credential request
  *
- * @param headers incoming request headers
- * @param keyId P-256 `did:key` from the verified credential's `cnf.kid`
- * @throws {SpaceSignatureError} if required headers are missing, malformed, or the signature is invalid
+ * @param headers request headers
+ * @param keyId bound P-256 `did:key` (`cnf.kid`)
+ * @throws {SpaceSignatureError} if headers are missing, malformed, or the signature is invalid
  */
 export const verifyCredentialPopHeaders = async (headers: HttpHeadersLike, keyId: string): Promise<void> => {
 	const authorization = getHeader(headers, 'authorization');

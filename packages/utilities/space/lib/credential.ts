@@ -23,34 +23,34 @@ export type { HttpHeadersLike, SpaceSigningKey };
 /** options for {@link verifySpaceCredential} */
 export interface VerifySpaceCredentialOptions {
 	/**
-	 * expected `Atproto-Space-Audience` DID for this request. pass `null` to skip audience validation and check
-	 * `result.audience` yourself (for example in generic middleware before route parameters are parsed).
+	 * expected `Atproto-Space-Audience` DID, or `null` to skip audience validation and check `result.audience`
+	 * yourself
 	 */
 	readonly audience: Did | null;
-	/** optional expected space ref; if provided, the credential's `sub` must exact-match it */
+	/** expected space ref */
 	readonly space?: SpaceRef;
 	/**
-	 * resolves the space authority's `#atproto` signing key (`did:key` string or parsed `@atcute/crypto`
-	 * `FoundPublicKey`); called a second time with `forceRefresh = true` if signature verification fails
+	 * resolves the space authority's `#atproto` signing key; retried once with `forceRefresh = true` on
+	 * signature failure
 	 */
 	readonly getSigningKey: (iss: Did, forceRefresh: boolean) => SpaceSigningKey | Promise<SpaceSigningKey>;
 }
 
-/** verified claims and request bindings from a space credential request */
+/** verified space credential claims and request bindings */
 export interface VerifiedSpaceCredential {
-	/** space ref from the credential's `sub` claim */
+	/** space ref (`sub`) */
 	readonly space: SpaceRef;
-	/** space authority DID from `iss` (guaranteed to match `space`'s authority) */
+	/** space authority DID (`iss`) */
 	readonly authority: Did;
-	/** signed `Atproto-Space-Audience` DID from the request */
+	/** signed `Atproto-Space-Audience` DID */
 	readonly audience: Did;
-	/** unique credential identifier (`jti`), used for revocation lookups */
+	/** credential ID (`jti`) */
 	readonly jti: string;
-	/** bound P-256 `did:key` (`cnf.kid`) that signed the request */
+	/** bound P-256 `did:key` (`cnf.kid`) */
 	readonly keyId: DidKeyString;
-	/** issuance timestamp in milliseconds since Unix epoch */
+	/** issuance timestamp in milliseconds */
 	readonly issuedAt: number;
-	/** expiration timestamp in milliseconds since Unix epoch */
+	/** expiration timestamp in milliseconds */
 	readonly expiresAt: number;
 }
 
@@ -59,22 +59,16 @@ const toCredentialErrorCode = (code: SpaceTokenErrorCode): SpaceCredentialErrorC
 };
 
 /**
- * verifies an incoming HTTP request authenticated with `Authorization: Atproto-Space-Credential`, checking
- * the credential JWT, authority binding, `Atproto-Space-Audience`, and RFC 9421 proof-of-possession
- * signature.
+ * verifies an incoming space credential request.
  *
- * all local checks (header syntax, expiration, authority binding, RFC 9421 PoP, and optional `audience` /
- * `space` checks) run before `getSigningKey` is called, so unauthenticated requests cannot trigger signing
- * key lookups. callers that honor `com.atproto.space.notifyCredentialsRevoked` should check revocation for
- * `(result.space, result.jti)` after this function resolves.
+ * local checks (headers, expiry, authority binding, PoP signature) run before `getSigningKey` is called.
+ * revocation must be checked separately against `(space, jti)`.
  *
- * @param headers incoming request headers
- * @param options expected audience DID (or `null`), optional expected space ref, and signing key resolver
- * @returns verified space credential claims and request bindings
- * @throws {TypeError} if `options.audience` is non-null and not a valid DID, or `options.space` is not a
- *   valid space ref
- * @throws {SpaceCredentialError} if the credential, audience, or proof-of-possession signature is missing or
- *   invalid
+ * @param headers request headers
+ * @param options verification options
+ * @returns verified credential claims and bindings
+ * @throws {TypeError} if `options.audience` or `options.space` is invalid
+ * @throws {SpaceCredentialError} if the credential, audience, or PoP signature is invalid
  */
 export const verifySpaceCredential = async (
 	headers: HttpHeadersLike,

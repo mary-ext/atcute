@@ -8,19 +8,19 @@ import { type SpaceSigningKey, verifyTokenSignatureWithRetry } from './internal/
 
 export type { SpaceSigningKey };
 
-/** JWT `typ` header for space delegation tokens */
+/** JWT `typ` for delegation tokens */
 export const DELEGATION_TOKEN_TYP = 'atproto-space-delegation+jwt';
 
-/** JWT `typ` header for space credentials */
+/** JWT `typ` for space credentials */
 export const SPACE_CREDENTIAL_TYP = 'atproto-space-credential+jwt';
 
-/** JWT `typ` header for OAuth client attestations */
+/** JWT `typ` for client attestations */
 export const CLIENT_ATTESTATION_TYP = 'atproto-client-attestation+jwt';
 
-/** allowed clock skew in seconds when validating `iat` and `exp` */
+/** allowed clock skew in seconds for `iat` and `exp` */
 export const CLOCK_SKEW_SEC = 5;
 
-/** maximum lifetime in seconds for a space credential (60 minutes) */
+/** maximum space credential lifetime in seconds (60 minutes) */
 export const SPACE_CREDENTIAL_MAX_AGE_SEC = 3600;
 
 const SPACE_TOKEN_SPECS = {
@@ -47,7 +47,7 @@ const SPACE_TOKEN_SPECS = {
 	},
 } as const;
 
-/** supported AT Protocol space token categories */
+/** space token type */
 export type SpaceTokenType = keyof typeof SPACE_TOKEN_SPECS;
 
 /** JWT `typ` header values for space tokens */
@@ -55,46 +55,67 @@ export type SpaceTokenHeaderTyp = (typeof SPACE_TOKEN_SPECS)[SpaceTokenType]['ty
 
 /** decoded JWS header for a space token */
 export interface SpaceTokenHeader {
+	/** signing algorithm */
 	readonly alg: string;
+	/** token type */
 	readonly typ: SpaceTokenHeaderTyp;
+	/** key ID */
 	readonly kid?: string;
 }
 
 /** decoded JWT claims for a space token */
 export type SpaceTokenPayload<T extends SpaceTokenType = SpaceTokenType> = {
+	/** issuer */
 	readonly iss: string;
+	/** subject */
 	readonly sub: string;
+	/** audience */
 	readonly aud?: string;
+	/** issued-at timestamp in seconds */
 	readonly iat: number;
+	/** expiration timestamp in seconds */
 	readonly exp: number;
+	/** token ID */
 	readonly jti: string;
 } & ((typeof SPACE_TOKEN_SPECS)[T]['requireCnf'] extends true
-	? { readonly cnf: { readonly kid: Did } }
-	: { readonly cnf?: { readonly kid: Did } });
+	? {
+			/** bound confirmation key */
+			readonly cnf: { readonly kid: Did };
+		}
+	: {
+			/** bound confirmation key */
+			readonly cnf?: { readonly kid: Did };
+		});
 
-/** verified or parsed space token header and payload */
+/** space token header and payload */
 export interface SpaceToken<T extends SpaceTokenType = SpaceTokenType> {
+	/** JWS header */
 	readonly header: SpaceTokenHeader;
+	/** JWT claims */
 	readonly payload: SpaceTokenPayload<T>;
 }
 
-/** parsed space token with its raw signing input and signature bytes */
+/** parsed space token with raw signing input and signature */
 export interface ParsedSpaceToken<T extends SpaceTokenType = SpaceTokenType> extends SpaceToken<T> {
+	/** ASCII signing input bytes */
 	readonly signingInput: Uint8Array<ArrayBuffer>;
+	/** raw signature bytes */
 	readonly signature: Uint8Array<ArrayBuffer>;
 }
 
-/** unsigned token header (without `alg`) and payload, ready for an external JWT signer */
+/** unsigned token header and payload for an external JWT signer */
 export interface UnsignedSpaceToken<T extends SpaceTokenType = SpaceTokenType> {
+	/** JWS header without `alg` */
 	readonly header: Omit<SpaceTokenHeader, 'alg'>;
+	/** JWT claims */
 	readonly payload: SpaceTokenPayload<T>;
 }
 
 /**
- * formats the audience identifier for a space authority's PDS (`${spaceDid}#atproto_pds`).
+ * formats a space authority's PDS audience (`${spaceDid}#atproto_pds`)
  *
  * @param spaceDid space authority DID
- * @returns service audience string
+ * @returns service audience
  */
 export const spaceHostAud = (spaceDid: Did): `${Did}#atproto_pds` => {
 	return `${spaceDid}#atproto_pds`;
@@ -145,15 +166,19 @@ const signSpaceToken = async (token: UnsignedSpaceToken, keypair: PrivateKey): P
 };
 
 /**
- * creates a signed space delegation token authorizing an app to request a space credential.
+ * creates a signed delegation token
  *
- * @param options issuer DID, target space ref, space host audience, signing keypair, and optional lifetime
- * @returns compact JWS string
+ * @param options token options
+ * @returns compact JWS
  */
 export const createDelegationToken = (options: {
+	/** issuer DID */
 	iss: Did;
+	/** target space ref */
 	sub: SpaceRef;
+	/** space host audience */
 	aud: string;
+	/** signing keypair */
 	keypair: PrivateKey;
 	/**
 	 * token lifetime in seconds
@@ -176,17 +201,20 @@ export const createDelegationToken = (options: {
 };
 
 /**
- * creates a signed space credential bound to a holder's P-256 `did:key`.
+ * creates a signed space credential
  *
- * @param options space authority DID, space ref, holder P-256 `keyId`, authority signing keypair, and
- *   optional lifetime
- * @returns compact JWS string
+ * @param options credential options
+ * @returns compact JWS
  * @throws {SpaceTokenError} if `expiresIn` is not in `(0, 3600]`
  */
 export const createSpaceCredential = (options: {
+	/** space authority DID */
 	iss: Did;
+	/** space ref */
 	sub: SpaceRef;
+	/** holder P-256 `did:key` */
 	keyId: DidKeyString;
+	/** authority signing keypair */
 	keypair: PrivateKey;
 	/**
 	 * credential lifetime in seconds (max 3600)
@@ -213,10 +241,13 @@ export const createSpaceCredential = (options: {
 	return signSpaceToken(token, options.keypair);
 };
 
-/** options for building a client attestation token */
+/** options for {@link buildClientAttestation} and {@link createClientAttestation} */
 export interface ClientAttestationOptions {
+	/** OAuth client ID */
 	readonly clientId: string;
+	/** target space host audience */
 	readonly aud: string;
+	/** key ID in the client's JWKS */
 	readonly kid?: string;
 	/**
 	 * attestation lifetime in seconds
@@ -227,11 +258,10 @@ export interface ClientAttestationOptions {
 }
 
 /**
- * builds an unsigned client attestation header and payload for signing with an external JWT signer (such as
- * `@atcute/oauth-keyset`).
+ * builds an unsigned client attestation for an external JWT signer
  *
- * @param options client ID, audience, optional JWKS `kid`, and optional lifetime
- * @returns unsigned header and payload
+ * @param options attestation options
+ * @returns unsigned token header and payload
  */
 export const buildClientAttestation = (
 	options: ClientAttestationOptions,
@@ -252,24 +282,27 @@ export const buildClientAttestation = (
 };
 
 /**
- * creates a signed OAuth client attestation JWT.
+ * creates a signed client attestation
  *
- * @param options client attestation options plus signing `keypair`
- * @returns compact JWS string
+ * @param options attestation options and signing keypair
+ * @returns compact JWS
  */
 export const createClientAttestation = (
-	options: ClientAttestationOptions & { keypair: PrivateKey },
+	options: ClientAttestationOptions & {
+		/** client signing keypair */
+		keypair: PrivateKey;
+	},
 ): Promise<string> => {
 	return signSpaceToken(buildClientAttestation(options), options.keypair);
 };
 
 /**
- * parses and structurally validates a compact JWS space token without checking its signature or expiration.
+ * parses and structurally validates a space token without checking its signature or expiration
  *
- * @param type expected space token type
- * @param jwt compact JWS string
- * @returns parsed header, payload, signing input, and signature bytes
- * @throws {SpaceTokenError} if the JWT is malformed or fails structural validation
+ * @param type expected token type
+ * @param jwt compact JWS
+ * @returns parsed token
+ * @throws {SpaceTokenError} if the JWT is malformed or invalid
  */
 export const parseSpaceToken = <T extends SpaceTokenType>(type: T, jwt: string): ParsedSpaceToken<T> => {
 	const spec = SPACE_TOKEN_SPECS[type];
@@ -374,29 +407,26 @@ export const parseSpaceToken = <T extends SpaceTokenType>(type: T, jwt: string):
 	};
 };
 
-/** options for verifying a space token */
+/** options for {@link verifySpaceToken} */
 export interface VerifySpaceTokenOptions {
-	/**
-	 * resolves the issuer's signing key (`did:key` string or parsed `@atcute/crypto` `FoundPublicKey`); called
-	 * a second time with `forceRefresh = true` if verification fails
-	 */
+	/** resolves the issuer's signing key; retried once with `forceRefresh = true` on signature failure */
 	readonly getSigningKey: (iss: string, forceRefresh: boolean) => SpaceSigningKey | Promise<SpaceSigningKey>;
+	/** expected audience */
 	readonly aud?: string;
+	/** expected subject */
 	readonly sub?: string;
-	/** optional maximum token lifetime (`exp - iat`) in seconds, useful for bounding single-use `jti` caches */
+	/** maximum token lifetime (`exp - iat`) in seconds */
 	readonly maxAge?: number;
 }
 
 /**
- * parses, checks claims/expiration, and cryptographically verifies a space token, retrying once with a
- * freshly resolved signing key on key rotation.
+ * verifies a space token's structure, claims, expiration, and signature
  *
- * @param type expected space token type
- * @param jwt compact JWS string
- * @param options key resolver and optional expected `aud` / `sub`
- * @returns verified header and payload
- * @throws {SpaceTokenError} if the token is malformed, expired, has invalid claims, or fails signature
- *   verification
+ * @param type expected token type
+ * @param jwt compact JWS
+ * @param options verification options
+ * @returns verified token
+ * @throws {SpaceTokenError} if the token is malformed, expired, or invalid
  */
 export const verifySpaceToken = async <T extends SpaceTokenType>(
 	type: T,

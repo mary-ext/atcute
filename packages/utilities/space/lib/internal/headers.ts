@@ -1,4 +1,4 @@
-/** HTTP header map accepted by verification helpers (Fetch `Headers` or Node-style record) */
+/** HTTP headers map (`Headers` or Node-style record) */
 export type HttpHeadersLike = Headers | Record<string, string | string[] | undefined>;
 
 export const getHeader = (headers: HttpHeadersLike, name: string): string | string[] | null | undefined => {

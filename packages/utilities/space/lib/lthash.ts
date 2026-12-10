@@ -8,40 +8,44 @@ import { blake3Xof } from './internal/blake3.ts';
 const LANES = 1024;
 const LANE_BYTES = 2;
 
-/** byte length of an `LtHash` state (1024 little-endian u16 lanes) */
+/** byte length of an `LtHash` state (2048 bytes) */
 export const LTHASH_STATE_BYTES = LANES * LANE_BYTES;
 
-/** 32-byte SHA-256 digest of an empty space repository (`LtHash` of 2048 zero bytes) */
+/** 32-byte SHA-256 digest of an empty `LtHash` */
 export const EMPTY_SPACE_REPO_HASH: Uint8Array<ArrayBuffer> = toSha256Sync(
 	new Uint8Array(LTHASH_STATE_BYTES),
 );
 
-/** parsed collection and record key components of a space record path */
+/** parsed record path components */
 export interface RecordPathParts {
+	/** record collection */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
 }
 
-/** string form of a space record path (`{collection}/{rkey}`) */
+/** record path string (`{collection}/{rkey}`) */
 export type RecordPathString<
 	TCollection extends Nsid = Nsid,
 	TRkey extends RecordKey = RecordKey,
 > = `${TCollection}/${TRkey}`;
 
-/** a single repository mutation applied to an `LtHash` */
+/** repository mutation for {@link LtHash.applyOp} */
 export interface SpaceRepoOp {
+	/** record collection */
 	readonly collection: Nsid;
+	/** record key */
 	readonly rkey: RecordKey;
-	/** new record CID, or `null` for a delete */
+	/** new record CID, or null for deletes */
 	readonly cid: CID.Cid | string | null;
-	/** previous record CID, or `null` for a create */
+	/** previous record CID, or null for creates */
 	readonly prev: CID.Cid | string | null;
 }
 
 /**
- * formats a collection NSID and record key into a `{collection}/{rkey}` path.
+ * formats a `{collection}/{rkey}` record path
  *
- * @param collection record collection NSID
+ * @param collection record collection
  * @param rkey record key
  * @returns formatted record path
  */
@@ -53,11 +57,11 @@ export const formatRecordPath = <TCollection extends Nsid, TRkey extends RecordK
 };
 
 /**
- * parses a `{collection}/{rkey}` record path.
+ * parses a `{collection}/{rkey}` record path
  *
- * @param path record path string to parse
- * @returns parsed collection and rkey
- * @throws {SpaceRepoVerificationError} if `path` is not a valid `{collection}/{rkey}` path
+ * @param path record path
+ * @returns parsed collection and record key
+ * @throws {SpaceRepoVerificationError} if `path` is invalid
  */
 export const parseRecordPath = (path: string): RecordPathParts => {
 	const slash = path.indexOf('/');
@@ -80,12 +84,12 @@ export const parseRecordPath = (path: string): RecordPathParts => {
 };
 
 /**
- * formats the element string a record contributes to a space repository's `LtHash`.
+ * formats a `{collection}/{rkey}/{cid}` element for `LtHash`
  *
- * @param collection record collection NSID
+ * @param collection record collection
  * @param rkey record key
- * @param cid record CID or CID string
- * @returns formatted `{collection}/{rkey}/{cid}` element
+ * @param cid record CID
+ * @returns formatted element string
  */
 export const formatSetHashElement = (
 	collection: Nsid,
@@ -96,20 +100,15 @@ export const formatSetHashElement = (
 	return `${collection}/${rkey}/${cidStr}`;
 };
 
-/**
- * homomorphic set hash (`LtHash`) for AT Protocol space repositories.
- *
- * each element expands via BLAKE3 XOF to 1024 little-endian `u16` lanes summed modulo `2^16`. addition and
- * subtraction commute, so the state depends only on the current multiset of elements.
- */
+/** homomorphic set hash (`LtHash`) for space repositories */
 export class LtHash {
 	readonly #bytes: Uint8Array<ArrayBuffer>;
 
 	/**
-	 * creates an `LtHash`, optionally initialized from an existing 2048-byte state copy.
+	 * creates an `LtHash`, copying `state` if provided
 	 *
-	 * @param state optional 2048-byte state buffer (copied, not aliased)
-	 * @throws {TypeError} if `state` is provided and not 2048 bytes long
+	 * @param state 2048-byte state buffer
+	 * @throws {TypeError} if `state` is not 2048 bytes
 	 */
 	constructor(state?: Uint8Array | null) {
 		if (state !== undefined && state !== null && state.length !== LTHASH_STATE_BYTES) {
@@ -123,27 +122,27 @@ export class LtHash {
 	}
 
 	/**
-	 * creates an empty (all-zero) `LtHash`.
+	 * creates an empty `LtHash`
 	 *
-	 * @returns new empty `LtHash`
+	 * @returns empty `LtHash`
 	 */
 	static empty(): LtHash {
 		return new LtHash();
 	}
 
 	/**
-	 * creates an `LtHash` from a persisted 2048-byte state, or an empty hash if `state` is nullish.
+	 * creates an `LtHash` by copying a persisted state, or an empty hash if nullish
 	 *
-	 * @param state optional 2048-byte state buffer (copied, not aliased)
+	 * @param state 2048-byte state buffer
 	 * @returns new `LtHash`
-	 * @throws {TypeError} if `state` is provided and not 2048 bytes long
+	 * @throws {TypeError} if `state` is not 2048 bytes
 	 */
 	static fromState(state: Uint8Array | null | undefined): LtHash {
 		return new LtHash(state);
 	}
 
 	/**
-	 * returns an independent copy of this `LtHash`.
+	 * clones this `LtHash`
 	 *
 	 * @returns cloned `LtHash`
 	 */
@@ -152,10 +151,10 @@ export class LtHash {
 	}
 
 	/**
-	 * adds an arbitrary element string to the set hash.
+	 * adds an element string
 	 *
-	 * @param element UTF-8 element string
-	 * @returns `this` for chaining
+	 * @param element element string
+	 * @returns this `LtHash`
 	 */
 	add(element: string): this {
 		const expanded = blake3Xof(encodeUtf8(element), LTHASH_STATE_BYTES);
@@ -173,10 +172,10 @@ export class LtHash {
 	}
 
 	/**
-	 * removes an arbitrary element string from the set hash.
+	 * removes an element string
 	 *
-	 * @param element UTF-8 element string
-	 * @returns `this` for chaining
+	 * @param element element string
+	 * @returns this `LtHash`
 	 */
 	remove(element: string): this {
 		const expanded = blake3Xof(encodeUtf8(element), LTHASH_STATE_BYTES);
@@ -194,34 +193,34 @@ export class LtHash {
 	}
 
 	/**
-	 * adds a record entry (`{collection}/{rkey}/{cid}`) to the set hash.
+	 * adds a record entry
 	 *
-	 * @param collection record collection NSID
+	 * @param collection record collection
 	 * @param rkey record key
-	 * @param cid record CID or CID string
-	 * @returns `this` for chaining
+	 * @param cid record CID
+	 * @returns this `LtHash`
 	 */
 	addRecord(collection: Nsid, rkey: RecordKey, cid: CID.Cid | string): this {
 		return this.add(formatSetHashElement(collection, rkey, cid));
 	}
 
 	/**
-	 * removes a record entry (`{collection}/{rkey}/{cid}`) from the set hash.
+	 * removes a record entry
 	 *
-	 * @param collection record collection NSID
+	 * @param collection record collection
 	 * @param rkey record key
-	 * @param cid record CID or CID string
-	 * @returns `this` for chaining
+	 * @param cid record CID
+	 * @returns this `LtHash`
 	 */
 	removeRecord(collection: Nsid, rkey: RecordKey, cid: CID.Cid | string): this {
 		return this.remove(formatSetHashElement(collection, rkey, cid));
 	}
 
 	/**
-	 * applies a create, update, or delete operation to the set hash.
+	 * applies a repository operation
 	 *
 	 * @param op repository operation
-	 * @returns `this` for chaining
+	 * @returns this `LtHash`
 	 */
 	applyOp(op: SpaceRepoOp): this {
 		if (op.prev !== null) {
@@ -234,10 +233,10 @@ export class LtHash {
 	}
 
 	/**
-	 * applies an iterable of repository operations to the set hash.
+	 * applies an iterable of repository operations
 	 *
 	 * @param ops repository operations
-	 * @returns `this` for chaining
+	 * @returns this `LtHash`
 	 */
 	applyOps(ops: Iterable<SpaceRepoOp>): this {
 		for (const op of ops) {
@@ -247,7 +246,7 @@ export class LtHash {
 	}
 
 	/**
-	 * returns a fresh 2048-byte copy of the internal state for persistence.
+	 * returns a 2048-byte copy of the state
 	 *
 	 * @returns 2048-byte state copy
 	 */
@@ -256,7 +255,7 @@ export class LtHash {
 	}
 
 	/**
-	 * computes the 32-byte SHA-256 digest of the current state asynchronously via WebCrypto.
+	 * computes the 32-byte SHA-256 digest asynchronously
 	 *
 	 * @returns 32-byte SHA-256 digest
 	 */
@@ -265,7 +264,7 @@ export class LtHash {
 	}
 
 	/**
-	 * computes the 32-byte SHA-256 digest of the current state synchronously.
+	 * computes the 32-byte SHA-256 digest synchronously
 	 *
 	 * @returns 32-byte SHA-256 digest
 	 */
@@ -274,9 +273,9 @@ export class LtHash {
 	}
 
 	/**
-	 * checks whether the state is all zeroes (empty set).
+	 * checks whether the state is empty
 	 *
-	 * @returns `true` if all 2048 state bytes are zero
+	 * @returns true if all state bytes are zero
 	 */
 	isEmpty(): boolean {
 		const bytes = this.#bytes;
@@ -289,20 +288,20 @@ export class LtHash {
 	}
 
 	/**
-	 * checks whether another `LtHash` has the exact same 2048-byte state.
+	 * checks whether another `LtHash` has the same state
 	 *
-	 * @param other `LtHash` to compare against
-	 * @returns `true` if states are byte-for-byte equal
+	 * @param other `LtHash` to compare
+	 * @returns true if states match
 	 */
 	equals(other: LtHash): boolean {
 		return equals(this.#bytes, other.#bytes);
 	}
 
 	/**
-	 * checks whether this `LtHash`'s SHA-256 digest matches `digest` (e.g. a commit's `data` field).
+	 * checks whether this `LtHash`'s digest matches `digest`
 	 *
-	 * @param digest 32-byte SHA-256 digest to compare against
-	 * @returns `true` if the digests are byte-for-byte equal
+	 * @param digest 32-byte SHA-256 digest
+	 * @returns true if digests match
 	 */
 	matchesDigest(digest: Uint8Array): boolean {
 		return equals(this.digestSync(), digest);

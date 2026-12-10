@@ -11,7 +11,7 @@ export type { SpaceArchiveSource };
 /** STAR `$type` for space metadata archives */
 export const SPACE_META_STAR_TYPE = 'atproto-space-meta';
 
-/** current space metadata archive version */
+/** space metadata archive version */
 export const SPACE_META_VERSION = 1;
 
 const MAX_KEY_SIZE = 4 * 1024;
@@ -24,25 +24,35 @@ export const SPACE_META_STAR_LIMITS: STAR.StarReaderOptions = {
 	maxValueLength: MAX_VALUE_SIZE,
 };
 
-/** an opaque policy-state entry in a space metadata archive */
+/** policy state entry in a space metadata archive */
 export interface SpaceMetaPolicyStateEntry {
+	/** entry key */
 	readonly key: string;
+	/** decoded entry value */
 	readonly value: Record<string, unknown>;
 }
 
-/** a writer entry in a space metadata archive */
+/** writer entry in a space metadata archive */
 export interface SpaceMetaWriter {
+	/** writer DID */
 	readonly did: Did;
+	/** writer's latest repo revision */
 	readonly repoRev: Tid;
+	/** 32-byte `LtHash` digest */
 	readonly data: Uint8Array;
+	/** space revision */
 	readonly spaceRev: Tid;
 }
 
-/** a space authority's host-side state for one space, carried across host migrations */
+/** space metadata archive contents */
 export interface SpaceMetaArchive {
+	/** space ref */
 	readonly space: SpaceRef;
+	/** space policy */
 	readonly policy: Record<string, unknown>;
+	/** policy state entries */
 	readonly policyState: SpaceMetaPolicyStateEntry[];
+	/** writer entries */
 	readonly writers: SpaceMetaWriter[];
 }
 
@@ -137,10 +147,10 @@ const decodeMap = (key: string, bytes: Uint8Array): Record<string, unknown> => {
 };
 
 /**
- * reads and validates a space metadata STAR archive from bytes or a byte stream.
+ * reads a space metadata STAR archive
  *
- * @param source STAR archive bytes or byte stream
- * @returns parsed space metadata archive
+ * @param source archive bytes or stream
+ * @returns parsed metadata archive
  * @throws {SpaceMetaArchiveError} if the archive is malformed, out of order, or missing required fields
  */
 export const readSpaceMeta = async (source: SpaceArchiveSource): Promise<SpaceMetaArchive> => {
@@ -245,11 +255,11 @@ const encodeMetaPair = (key: string, value: unknown): STAR.StarPair => {
 };
 
 /**
- * serializes a space metadata archive into a complete STAR `Uint8Array`, sorting each section by key.
+ * serializes a space metadata archive to STAR bytes, sorting each section by key
  *
- * @param archive space metadata archive to serialize
- * @returns complete STAR archive bytes
- * @throws {SpaceMetaArchiveError} if any entry key or encoded value exceeds profile size limits
+ * @param archive metadata archive
+ * @returns STAR archive bytes
+ * @throws {SpaceMetaArchiveError} if an entry exceeds profile size limits
  */
 export const writeSpaceMeta = async (archive: SpaceMetaArchive): Promise<Uint8Array<ArrayBuffer>> => {
 	const meta: STAR.StarMeta = {

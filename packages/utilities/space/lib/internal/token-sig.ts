@@ -3,7 +3,7 @@ import { equals } from '@atcute/uint8array';
 
 import { SpaceTokenError } from '../errors.ts';
 
-/** public signing key accepted by token verification helpers (`did:key` string or parsed `@atcute/crypto` key) */
+/** public signing key (`did:key` or parsed `@atcute/crypto` key) */
 export type SpaceSigningKey = string | FoundPublicKey;
 
 const sameSigningKey = (a: SpaceSigningKey, b: SpaceSigningKey): boolean => {
