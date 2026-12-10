@@ -9,16 +9,24 @@ import { CidLruCache } from '../utils/lru.ts';
 
 import {
 	DEFAULT_CACHE_SIZE,
+	EMPTY_CIDS,
+	EMPTY_STRINGS,
+	EMPTY_SUBTREES,
 	EMPTY_SYNC_SOURCE,
 	type NodeFrame,
+	type PreparedMstOp,
 	type RangeFrame,
+	advanceToOpAtHeight,
 	computeRecordDeltas,
 	decodeNodeBlock,
 	hasChildSubtree,
+	hasOpAtOrBelow,
 	initialForwardIdx,
 	initialReverseIdx,
 	insertAt,
 	isSameCidLink,
+	isSameNullableCidLink,
+	prepareBatchOps,
 	removeAt,
 	replaceAt,
 	validateNodeHeights,
@@ -184,22 +192,55 @@ export class Mst {
 	 * @returns updated handle
 	 */
 	apply(ops: Iterable<MstWriteOp>): Mst {
-		let current: Mst | undefined;
-		for (const op of ops) {
-			const base = current ?? this;
-			switch (op.type) {
-				case 'set': {
-					current = base.set(op.key, op.value);
-					break;
-				}
-				case 'delete': {
-					current = base.delete(op.key);
-					break;
-				}
+		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
+		const len = list.length;
+		if (len === 0) {
+			return this;
+		}
+
+		if (len === 1) {
+			const op = list[0]!;
+			return op.type === 'set' ? this.set(op.key, op.value) : this.delete(op.key);
+		}
+
+		const { sorted, maxSetHeight } = prepareBatchOps(list);
+		const root = this.#load(this.#root);
+
+		if (root.isEmpty) {
+			if (maxSetHeight < 0) {
+				return this;
+			}
+
+			// at least one `set` lands at `maxSetHeight`, so the resulting root is non-empty and already squashed
+			const builtCid = this.#applyAt(null, maxSetHeight, sorted, 0, sorted.length, 0)!;
+			return this.#withRoot(builtCid);
+		}
+
+		let curNode: MSTNode = root;
+		let curHeight = root.requireHeight();
+
+		if (maxSetHeight > curHeight) {
+			if (maxSetHeight - curHeight > MAX_MST_DEPTH) {
+				throw new InvalidMstNodeError(`mst is too deep; height=${maxSetHeight}`);
+			}
+
+			while (curHeight < maxSetHeight) {
+				const childCid = curNode === root ? root.cid : this.#stage(curNode).cid;
+				curNode = MSTNode._trusted([], [], [childCid], null);
+				curHeight++;
 			}
 		}
 
-		return current ?? this;
+		const updatedCid = this.#applyAt(curNode, curHeight, sorted, 0, sorted.length, 0);
+		const finalNode =
+			updatedCid === null ? this.#stage(MSTNode.empty()) : this.#squashTop(this.#load(updatedCid), 0);
+
+		const newCid = finalNode.cid;
+		if (isSameCidLink(newCid, this.#root)) {
+			return this;
+		}
+
+		return this.#withRoot(newCid);
 	}
 
 	/**
@@ -1027,6 +1068,147 @@ export class Mst {
 		);
 
 		return merged.isEmpty ? null : this.#stage(merged).cid;
+	}
+
+	#applyAt(
+		node: MSTNode | null,
+		height: number,
+		sorted: readonly PreparedMstOp[],
+		lo: number,
+		hi: number,
+		depth: number,
+	): CidLink | null {
+		if (depth > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+		}
+
+		if (node !== null && node.keys.length > 0 && node.height !== height) {
+			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
+		}
+
+		const oldKeys = node !== null ? node.keys : EMPTY_STRINGS;
+		const oldVals = node !== null ? node.values : EMPTY_CIDS;
+		const oldSubs = node !== null ? node.subtrees : EMPTY_SUBTREES;
+		const oldLen = oldKeys.length;
+
+		const newKeys: string[] = [];
+		const newVals: CidLink[] = [];
+		const newSubs: (CidLink | null)[] = [];
+
+		let oi = 0;
+		let opi = lo;
+		let nextAtLevel = lo;
+		let curSub: CidLink | null = oldSubs[0]!;
+		let changed = node === null;
+
+		const applyToSub = (subCid: CidLink | null, subLo: number, subHi: number): CidLink | null => {
+			if (
+				subLo >= subHi ||
+				height <= 0 ||
+				!hasOpAtOrBelow(sorted, subLo, subHi, height - 1, subCid === null)
+			) {
+				return subCid;
+			}
+
+			const subNode = subCid !== null ? this.#load(subCid) : null;
+			return this.#applyAt(subNode, height - 1, sorted, subLo, subHi, depth + 1);
+		};
+
+		while (opi < hi) {
+			const oldKey = oi < oldLen ? oldKeys[oi]! : null;
+
+			// advance monotonically so total scanning across the loop is O(oldLen + ops)
+			if (nextAtLevel < opi) {
+				nextAtLevel = opi;
+			}
+			nextAtLevel = advanceToOpAtHeight(sorted, nextAtLevel, hi, height, oldKey);
+
+			const hasOpAtLevel = nextAtLevel < hi;
+			const opKey = hasOpAtLevel ? sorted[nextAtLevel]!.key : '';
+
+			if (oldKey !== null && (!hasOpAtLevel || oldKey < opKey)) {
+				let splitIdx = opi;
+				while (splitIdx < nextAtLevel && sorted[splitIdx]!.key < oldKey) {
+					splitIdx++;
+				}
+
+				const updatedSub = applyToSub(curSub, opi, splitIdx);
+				if (!isSameNullableCidLink(updatedSub, curSub)) {
+					changed = true;
+				}
+				opi = splitIdx;
+
+				newSubs.push(updatedSub);
+				newKeys.push(oldKey);
+				newVals.push(oldVals[oi]!);
+				curSub = oldSubs[oi + 1]!;
+				oi++;
+			} else if (oldKey !== null && hasOpAtLevel && oldKey === opKey) {
+				const op = sorted[nextAtLevel]!;
+				const updatedLeft = applyToSub(curSub, opi, nextAtLevel);
+				if (!isSameNullableCidLink(updatedLeft, curSub)) {
+					changed = true;
+				}
+				opi = nextAtLevel + 1;
+
+				if (op.type === 'set') {
+					if (!isSameCidLink(oldVals[oi]!, op.value)) {
+						changed = true;
+					}
+
+					newSubs.push(updatedLeft);
+					newKeys.push(oldKey);
+					newVals.push(op.value);
+					curSub = oldSubs[oi + 1]!;
+				} else {
+					changed = true;
+					curSub = this.#merge(updatedLeft, oldSubs[oi + 1]!, depth);
+				}
+				oi++;
+			} else if (hasOpAtLevel) {
+				// guaranteed `type === 'set'` because nonexistent deletes at `height` are skipped above
+				const op = sorted[nextAtLevel]!;
+				if (op.type !== 'set') {
+					continue;
+				}
+				changed = true;
+
+				const [lHalf, rHalf] = this.#splitOnKey(curSub, op.key, depth);
+				const updatedLeft = applyToSub(lHalf, opi, nextAtLevel);
+				opi = nextAtLevel + 1;
+
+				newSubs.push(updatedLeft);
+				newKeys.push(op.key);
+				newVals.push(op.value);
+				curSub = rHalf;
+			} else {
+				const updatedLast = applyToSub(curSub, opi, hi);
+				if (!isSameNullableCidLink(updatedLast, curSub)) {
+					changed = true;
+				}
+				curSub = updatedLast;
+				opi = hi;
+			}
+		}
+
+		if (!changed && node !== null) {
+			return node.cid;
+		}
+
+		while (oi < oldLen) {
+			newSubs.push(curSub);
+			newKeys.push(oldKeys[oi]!);
+			newVals.push(oldVals[oi]!);
+			curSub = oldSubs[oi + 1]!;
+			oi++;
+		}
+		newSubs.push(curSub);
+
+		if (newKeys.length === 0 && newSubs[0] === null) {
+			return null;
+		}
+
+		return this.#stage(MSTNode._trusted(newKeys, newVals, newSubs, newKeys.length > 0 ? height : null)).cid;
 	}
 
 	// #endregion

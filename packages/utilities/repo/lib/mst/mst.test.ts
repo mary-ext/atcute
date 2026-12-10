@@ -983,6 +983,88 @@ describe.each(FACTORIES)('$name', (factory) => {
 			expect(updateOp.type === 'update' && updateOp.prev.$link).toBe(VALUE_CID.$link);
 			expect(updateOp.type === 'update' && updateOp.value.$link).toBe(VALUE_CID_2.$link);
 		});
+
+		it('matches sequential set/delete across randomized multi-round batches', async () => {
+			// deterministic PRNG so failures are reproducible
+			let state = 0x5eed1234;
+			const nextRand = (): number => {
+				state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+				return state;
+			};
+
+			const keyPool = Array.from(
+				{ length: 180 },
+				(_, i) => `app.bsky.feed.post/${String(i).padStart(4, '0')}`,
+			);
+
+			let seqTree = factory.empty();
+			let batchTree = factory.empty();
+
+			const emptyNoop = await batchTree.apply([
+				{ type: 'delete', key: keyPool[0]! },
+				{ type: 'delete', key: keyPool[1]! },
+			]);
+			expect(emptyNoop.raw).toBe(batchTree.raw);
+
+			for (let round = 0; round < 20; round++) {
+				const ops: MstWriteOp[] = [];
+				const batchSize = 5 + (nextRand() % 35);
+
+				for (let j = 0; j < batchSize; j++) {
+					const key = keyPool[nextRand() % keyPool.length]!;
+					const roll = nextRand() % 3;
+					if (roll === 0) {
+						ops.push({ type: 'delete', key });
+					} else {
+						ops.push({ type: 'set', key, value: roll === 1 ? VALUE_CID : VALUE_CID_2 });
+					}
+				}
+
+				for (const op of ops) {
+					seqTree = op.type === 'set' ? await seqTree.set(op.key, op.value) : await seqTree.delete(op.key);
+				}
+
+				batchTree = await batchTree.apply(ops);
+
+				expect(batchTree.root.$link).toBe(seqTree.root.$link);
+				await batchTree.verify();
+			}
+
+			const present = await batchTree.entries();
+			const noopOps: MstWriteOp[] = [
+				...present.slice(0, 5).map(([key, value]) => ({ type: 'set' as const, key, value })),
+				{ type: 'delete', key: 'app.bsky.feed.post/nonexistent1' },
+				{ type: 'delete', key: 'app.bsky.feed.post/nonexistent2' },
+			];
+			const unchanged = await batchTree.apply(noopOps);
+			expect(unchanged.raw).toBe(batchTree.raw);
+
+			const cleared = await batchTree.apply(present.map(([key]) => ({ type: 'delete' as const, key })));
+			expect(cleared.root.$link).toBe(EMPTY_NODE_CID.$link);
+		});
+
+		it('does not fetch unreferenced subtrees on partial stores with nonexistent deletes or one-sided merges', async () => {
+			const kLeft = keyAtHeight('a.col', 1);
+			const kMidAbsent = keyAtHeight('b.col', 1);
+			const kRight = keyAtHeight('c.col', 1);
+			const missingCid1 = CID.toCidLink(CID.createSync(0x71, CBOR.encode({ missing: 1 })));
+			const missingCid2 = CID.toCidLink(CID.createSync(0x71, CBOR.encode({ missing: 2 })));
+
+			// root has [kLeft, kRight] with subtrees [missingCid1, missingCid2, null]:
+			// - deleting nonexistent kMidAbsent (height 1) must not touch missingCid2
+			// - deleting kRight (height 1) is a one-sided merge(missingCid2, null) and must not load missingCid2
+			const root = MSTNode.create([kLeft, kRight], [VALUE_CID, VALUE_CID], [missingCid1, missingCid2, null]);
+			const blocks = new BlockMap([[root.cid, root.bytes]]);
+			const tree = factory.open(blocks, root.cid, { cacheSize: 0 });
+
+			const updated = await tree.apply([
+				{ type: 'delete', key: kMidAbsent },
+				{ type: 'delete', key: kRight },
+			]);
+
+			const expected = MSTNode.create([kLeft], [VALUE_CID], [missingCid1, missingCid2]);
+			expect(updated.root.$link).toBe(expected.cid.$link);
+		});
 	});
 
 	// #endregion

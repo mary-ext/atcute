@@ -10,7 +10,7 @@ import { isSameCidLink } from './mst/internal.ts';
 import { assertMstKey } from './mst/key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
-import type { MstOptions } from './mst/types.ts';
+import type { MstOptions, MstWriteOp } from './mst/types.ts';
 import { type AsyncBlockSource, BlockMap, type SyncBlockSource, verifyBlockBytes } from './storage.ts';
 import type { Commit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
@@ -185,8 +185,8 @@ export const stageWrites = ({
 	const mstOptions: MstOptions = { verifyBlocks, trusted, cacheSize };
 	const base = prevData !== null ? Mst.open(blocks, prevData, mstOptions) : Mst.empty(blocks, mstOptions);
 
-	let next = base;
 	const ops: PreparedRepoOp[] = [];
+	const mstOps: MstWriteOp[] = [];
 	const recordBlocks = new BlockMap();
 	const removedLeavesMap = new CidMap<CidLink>();
 	const seenPaths = new Set<string>();
@@ -201,15 +201,16 @@ export const stageWrites = ({
 		}
 		seenPaths.add(path);
 
-		const resolved = resolveWriteOp(op, path, next.get(path), recordBlocks, removedLeavesMap);
+		const currentCid = prevData !== null ? base.get(path) : null;
+		const resolved = resolveWriteOp(op, path, currentCid, recordBlocks, removedLeavesMap);
 		switch (resolved.kind) {
 			case 'set': {
-				next = next.set(path, resolved.cid);
+				mstOps.push({ type: 'set', key: path, value: resolved.cid });
 				ops.push(resolved.op);
 				break;
 			}
 			case 'delete': {
-				next = next.delete(path);
+				mstOps.push({ type: 'delete', key: path });
 				ops.push(resolved.op);
 				break;
 			}
@@ -218,6 +219,8 @@ export const stageWrites = ({
 			}
 		}
 	}
+
+	const next = base.apply(mstOps);
 
 	const diff = base.diff(next);
 	const relevantBlocks = new BlockMap();
@@ -264,8 +267,8 @@ export const stageWritesAsync = async ({
 	const base =
 		prevData !== null ? AsyncMst.open(blocks, prevData, mstOptions) : AsyncMst.empty(blocks, mstOptions);
 
-	let next = base;
 	const ops: PreparedRepoOp[] = [];
+	const mstOps: MstWriteOp[] = [];
 	const recordBlocks = new BlockMap();
 	const removedLeavesMap = new CidMap<CidLink>();
 	const seenPaths = new Set<string>();
@@ -280,15 +283,16 @@ export const stageWritesAsync = async ({
 		}
 		seenPaths.add(path);
 
-		const resolved = resolveWriteOp(op, path, await next.get(path), recordBlocks, removedLeavesMap);
+		const currentCid = prevData !== null ? await base.get(path) : null;
+		const resolved = resolveWriteOp(op, path, currentCid, recordBlocks, removedLeavesMap);
 		switch (resolved.kind) {
 			case 'set': {
-				next = await next.set(path, resolved.cid);
+				mstOps.push({ type: 'set', key: path, value: resolved.cid });
 				ops.push(resolved.op);
 				break;
 			}
 			case 'delete': {
-				next = await next.delete(path);
+				mstOps.push({ type: 'delete', key: path });
 				ops.push(resolved.op);
 				break;
 			}
@@ -297,6 +301,8 @@ export const stageWritesAsync = async ({
 			}
 		}
 	}
+
+	const next = await base.apply(mstOps);
 
 	const diff = await base.diff(next);
 	const relevantBlocks = new BlockMap();

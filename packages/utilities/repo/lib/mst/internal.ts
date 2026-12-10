@@ -11,13 +11,22 @@ import {
 } from '../storage.ts';
 import type { CidMap } from '../utils/cid-map.ts';
 
-import { getKeyHeight } from './key.ts';
+import { assertMstKey, getKeyHeight } from './key.ts';
 import { type MSTNode, deserializeMstNode } from './node.ts';
-import type { RecordDelta } from './types.ts';
+import type { MstWriteOp, RecordDelta } from './types.ts';
 import type { RangeBound } from './walker.ts';
 
 /** @internal */
 export const DEFAULT_CACHE_SIZE = 1024;
+
+/** @internal */
+export const EMPTY_STRINGS: readonly string[] = [];
+
+/** @internal */
+export const EMPTY_CIDS: readonly CidLink[] = [];
+
+/** @internal */
+export const EMPTY_SUBTREES: readonly (CidLink | null)[] = [null];
 
 /** @internal */
 export const EMPTY_SYNC_SOURCE: SyncBlockSource = {
@@ -43,6 +52,24 @@ export const EMPTY_ASYNC_SOURCE: AsyncBlockSource = {
  */
 export const isSameCidLink = (a: CidLink, b: CidLink): boolean => {
 	return a === b || equals(CID.toLinkBytes(a), CID.toLinkBytes(b));
+};
+
+/**
+ * compares two nullable CID links by their raw bytes
+ *
+ * @param a first CID link or null
+ * @param b second CID link or null
+ * @returns true if both are null or have identical bytes
+ * @internal
+ */
+export const isSameNullableCidLink = (a: CidLink | null, b: CidLink | null): boolean => {
+	if (a === b) {
+		return true;
+	}
+	if (a === null || b === null) {
+		return false;
+	}
+	return equals(CID.toLinkBytes(a), CID.toLinkBytes(b));
 };
 
 /**
@@ -209,6 +236,106 @@ export const computeRecordDeltas = (created: CidMap<MSTNode>, deleted: CidMap<MS
 
 	ops.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 	return ops;
+};
+
+/** @internal */
+export type PreparedMstOp =
+	| { type: 'set'; key: string; value: CidLink; height: number }
+	| { type: 'delete'; key: string; height: number };
+
+/**
+ * validates, deduplicates (last write wins), computes heights, and sorts a batch of MST write ops
+ *
+ * @param ops input write operations
+ * @returns deduplicated ascending ops and highest `set` key height (-1 if no `set` ops)
+ * @internal
+ */
+export const prepareBatchOps = (
+	ops: readonly MstWriteOp[],
+): { sorted: PreparedMstOp[]; maxSetHeight: number } => {
+	const dedup = new Map<string, MstWriteOp>();
+	for (let i = 0, len = ops.length; i < len; i++) {
+		const op = ops[i]!;
+		assertMstKey(op.key);
+		dedup.set(op.key, op);
+	}
+
+	const sorted: PreparedMstOp[] = [];
+	let maxSetHeight = -1;
+
+	for (const op of dedup.values()) {
+		const height = getKeyHeight(op.key);
+		if (op.type === 'set') {
+			if (height > maxSetHeight) {
+				maxSetHeight = height;
+			}
+			sorted.push({ type: 'set', key: op.key, value: op.value, height });
+		} else {
+			sorted.push({ type: 'delete', key: op.key, height });
+		}
+	}
+
+	sorted.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+	return { sorted, maxSetHeight };
+};
+
+/**
+ * checks if a slice of sorted ops contains any op that can affect a subtree at `maxHeight`
+ *
+ * @param sorted sorted prepared ops
+ * @param lo start index (inclusive)
+ * @param hi end index (exclusive)
+ * @param maxHeight maximum op height to match
+ * @param emptySubtree whether the target subtree is empty (deletes are no-ops)
+ * @returns true if at least one op applies at or below `maxHeight`
+ * @internal
+ */
+export const hasOpAtOrBelow = (
+	sorted: readonly PreparedMstOp[],
+	lo: number,
+	hi: number,
+	maxHeight: number,
+	emptySubtree: boolean,
+): boolean => {
+	for (let i = lo; i < hi; i++) {
+		const op = sorted[i]!;
+		if (op.height <= maxHeight && (!emptySubtree || op.type === 'set')) {
+			return true;
+		}
+	}
+	return false;
+};
+
+/**
+ * advances `cursor` to the next op at `height` that is either a `set` or a `delete` at or past `minKey`
+ *
+ * @param sorted sorted prepared ops
+ * @param cursor current search index
+ * @param hi end index (exclusive)
+ * @param height target MST node height
+ * @param minKey current existing node key, or null when no existing keys remain
+ * @returns index of the next active op at `height`, or `hi` if none
+ * @internal
+ */
+export const advanceToOpAtHeight = (
+	sorted: readonly PreparedMstOp[],
+	cursor: number,
+	hi: number,
+	height: number,
+	minKey: string | null,
+): number => {
+	let idx = cursor;
+	while (idx < hi) {
+		const candidate = sorted[idx]!;
+		if (
+			candidate.height === height &&
+			(candidate.type === 'set' || (minKey !== null && candidate.key >= minKey))
+		) {
+			break;
+		}
+		idx++;
+	}
+	return idx;
 };
 
 /** @internal */

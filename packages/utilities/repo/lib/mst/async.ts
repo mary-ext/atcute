@@ -10,15 +10,23 @@ import { CidLruCache } from '../utils/lru.ts';
 import {
 	DEFAULT_CACHE_SIZE,
 	EMPTY_ASYNC_SOURCE,
+	EMPTY_CIDS,
+	EMPTY_STRINGS,
+	EMPTY_SUBTREES,
 	type NodeFrame,
+	type PreparedMstOp,
 	type RangeFrame,
+	advanceToOpAtHeight,
 	computeRecordDeltas,
 	decodeNodeBlock,
 	hasChildSubtree,
+	hasOpAtOrBelow,
 	initialForwardIdx,
 	initialReverseIdx,
 	insertAt,
 	isSameCidLink,
+	isSameNullableCidLink,
+	prepareBatchOps,
 	removeAt,
 	replaceAt,
 	validateNodeHeights,
@@ -191,22 +199,57 @@ export class AsyncMst {
 	 * @returns updated handle
 	 */
 	async apply(ops: Iterable<MstWriteOp>): Promise<AsyncMst> {
-		let current: AsyncMst | undefined;
-		for (const op of ops) {
-			const base = current ?? this;
-			switch (op.type) {
-				case 'set': {
-					current = await base.set(op.key, op.value);
-					break;
-				}
-				case 'delete': {
-					current = await base.delete(op.key);
-					break;
-				}
+		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
+		const len = list.length;
+		if (len === 0) {
+			return this;
+		}
+
+		if (len === 1) {
+			const op = list[0]!;
+			return op.type === 'set' ? await this.set(op.key, op.value) : await this.delete(op.key);
+		}
+
+		const { sorted, maxSetHeight } = prepareBatchOps(list);
+		const root = await this.#load(this.#root);
+
+		if (root.isEmpty) {
+			if (maxSetHeight < 0) {
+				return this;
+			}
+
+			// at least one `set` lands at `maxSetHeight`, so the resulting root is non-empty and already squashed
+			const builtCid = (await this.#applyAt(null, maxSetHeight, sorted, 0, sorted.length, 0))!;
+			return this.#withRoot(builtCid);
+		}
+
+		let curNode: MSTNode = root;
+		let curHeight = root.requireHeight();
+
+		if (maxSetHeight > curHeight) {
+			if (maxSetHeight - curHeight > MAX_MST_DEPTH) {
+				throw new InvalidMstNodeError(`mst is too deep; height=${maxSetHeight}`);
+			}
+
+			while (curHeight < maxSetHeight) {
+				const childCid = curNode === root ? root.cid : this.#stage(curNode).cid;
+				curNode = MSTNode._trusted([], [], [childCid], null);
+				curHeight++;
 			}
 		}
 
-		return current ?? this;
+		const updatedCid = await this.#applyAt(curNode, curHeight, sorted, 0, sorted.length, 0);
+		const finalNode =
+			updatedCid === null
+				? this.#stage(MSTNode.empty())
+				: await this.#squashTop(await this.#load(updatedCid), 0);
+
+		const newCid = finalNode.cid;
+		if (isSameCidLink(newCid, this.#root)) {
+			return this;
+		}
+
+		return this.#withRoot(newCid);
 	}
 
 	/**
@@ -1126,6 +1169,234 @@ export class AsyncMst {
 		);
 
 		return merged.isEmpty ? null : this.#stage(merged).cid;
+	}
+
+	async #applyAt(
+		node: MSTNode | null,
+		height: number,
+		sorted: readonly PreparedMstOp[],
+		lo: number,
+		hi: number,
+		depth: number,
+	): Promise<CidLink | null> {
+		if (depth > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+		}
+
+		if (node !== null && node.keys.length > 0 && node.height !== height) {
+			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
+		}
+
+		const oldKeys = node !== null ? node.keys : EMPTY_STRINGS;
+		const oldVals = node !== null ? node.values : EMPTY_CIDS;
+		const oldSubs = node !== null ? node.subtrees : EMPTY_SUBTREES;
+		const oldLen = oldKeys.length;
+
+		// prefetch only child subtrees that will definitely be loaded (avoids MissingBlockError on partial proof stores)
+		let prefetched: CidMap<MSTNode> | null = null;
+		if (node !== null && height > 0) {
+			const prefetch: CidLink[] = [];
+			let pi = lo;
+			let lastPushed = -1;
+
+			for (let idx = 0; idx <= oldLen && pi < hi; idx++) {
+				const bound = idx < oldLen ? oldKeys[idx]! : null;
+				let touched = false;
+
+				if (bound !== null) {
+					while (pi < hi && sorted[pi]!.key < bound) {
+						const op = sorted[pi]!;
+						if (op.height < height || (op.height === height && op.type === 'set')) {
+							touched = true;
+						}
+						pi++;
+					}
+				} else {
+					while (pi < hi) {
+						const op = sorted[pi]!;
+						if (op.height < height || (op.height === height && op.type === 'set')) {
+							touched = true;
+						}
+						pi++;
+					}
+				}
+
+				const matchDelete =
+					bound !== null &&
+					pi < hi &&
+					sorted[pi]!.key === bound &&
+					sorted[pi]!.height === height &&
+					sorted[pi]!.type === 'delete';
+
+				if (bound !== null && pi < hi && sorted[pi]!.key === bound) {
+					pi++;
+				}
+
+				const leftSub = oldSubs[idx]!;
+				const rightSub = matchDelete ? oldSubs[idx + 1]! : null;
+				// `#merge` only loads children when both sides are non-null
+				const mergeLoadsBoth = matchDelete && leftSub !== null && rightSub !== null;
+
+				if ((touched || mergeLoadsBoth) && leftSub !== null && idx !== lastPushed) {
+					prefetch.push(leftSub);
+					lastPushed = idx;
+				}
+
+				if (mergeLoadsBoth && rightSub !== null) {
+					prefetch.push(rightSub);
+					lastPushed = idx + 1;
+				}
+			}
+
+			if (prefetch.length > 1) {
+				const loaded = await this.#loadMany(prefetch);
+				prefetched = new CidMap();
+				for (let i = 0, len = prefetch.length; i < len; i++) {
+					prefetched.set(CID.toLinkBytes(prefetch[i]!), loaded[i]!);
+				}
+			}
+		}
+
+		const newKeys: string[] = [];
+		const newVals: CidLink[] = [];
+		const newSubs: (CidLink | null)[] = [];
+
+		let oi = 0;
+		let opi = lo;
+		let nextAtLevel = lo;
+		let curSub: CidLink | null = oldSubs[0]!;
+		let changed = node === null;
+
+		const applySubIfNeeded = (
+			subCid: CidLink | null,
+			subLo: number,
+			subHi: number,
+		): Promise<CidLink | null> | null => {
+			if (
+				subLo >= subHi ||
+				height <= 0 ||
+				!hasOpAtOrBelow(sorted, subLo, subHi, height - 1, subCid === null)
+			) {
+				return null;
+			}
+
+			const subNode = subCid === null ? null : (prefetched?.get(CID.toLinkBytes(subCid)) ?? null);
+			return subNode !== null
+				? this.#applyAt(subNode, height - 1, sorted, subLo, subHi, depth + 1)
+				: this.#loadAndApplyAt(subCid, height - 1, sorted, subLo, subHi, depth + 1);
+		};
+
+		while (opi < hi) {
+			const oldKey = oi < oldLen ? oldKeys[oi]! : null;
+
+			// advance monotonically so total scanning across the loop is O(oldLen + ops)
+			if (nextAtLevel < opi) {
+				nextAtLevel = opi;
+			}
+			nextAtLevel = advanceToOpAtHeight(sorted, nextAtLevel, hi, height, oldKey);
+
+			const hasOpAtLevel = nextAtLevel < hi;
+			const opKey = hasOpAtLevel ? sorted[nextAtLevel]!.key : '';
+
+			if (oldKey !== null && (!hasOpAtLevel || oldKey < opKey)) {
+				let splitIdx = opi;
+				while (splitIdx < nextAtLevel && sorted[splitIdx]!.key < oldKey) {
+					splitIdx++;
+				}
+
+				const pending = applySubIfNeeded(curSub, opi, splitIdx);
+				const updatedSub = pending !== null ? await pending : curSub;
+				if (!isSameNullableCidLink(updatedSub, curSub)) {
+					changed = true;
+				}
+				opi = splitIdx;
+
+				newSubs.push(updatedSub);
+				newKeys.push(oldKey);
+				newVals.push(oldVals[oi]!);
+				curSub = oldSubs[oi + 1]!;
+				oi++;
+			} else if (oldKey !== null && hasOpAtLevel && oldKey === opKey) {
+				const op = sorted[nextAtLevel]!;
+				const pending = applySubIfNeeded(curSub, opi, nextAtLevel);
+				const updatedLeft = pending !== null ? await pending : curSub;
+				if (!isSameNullableCidLink(updatedLeft, curSub)) {
+					changed = true;
+				}
+				opi = nextAtLevel + 1;
+
+				if (op.type === 'set') {
+					if (!isSameCidLink(oldVals[oi]!, op.value)) {
+						changed = true;
+					}
+
+					newSubs.push(updatedLeft);
+					newKeys.push(oldKey);
+					newVals.push(op.value);
+					curSub = oldSubs[oi + 1]!;
+				} else {
+					changed = true;
+					curSub = await this.#merge(updatedLeft, oldSubs[oi + 1]!, depth);
+				}
+				oi++;
+			} else if (hasOpAtLevel) {
+				// guaranteed `type === 'set'` because nonexistent deletes at `height` are skipped above
+				const op = sorted[nextAtLevel]!;
+				if (op.type !== 'set') {
+					continue;
+				}
+				changed = true;
+
+				const [lHalf, rHalf] = await this.#splitOnKey(curSub, op.key, depth);
+				const pending = applySubIfNeeded(lHalf, opi, nextAtLevel);
+				const updatedLeft = pending !== null ? await pending : lHalf;
+				opi = nextAtLevel + 1;
+
+				newSubs.push(updatedLeft);
+				newKeys.push(op.key);
+				newVals.push(op.value);
+				curSub = rHalf;
+			} else {
+				const pending = applySubIfNeeded(curSub, opi, hi);
+				const updatedLast: CidLink | null = pending !== null ? await pending : curSub;
+				if (!isSameNullableCidLink(updatedLast, curSub)) {
+					changed = true;
+				}
+				curSub = updatedLast;
+				opi = hi;
+			}
+		}
+
+		if (!changed && node !== null) {
+			return node.cid;
+		}
+
+		while (oi < oldLen) {
+			newSubs.push(curSub);
+			newKeys.push(oldKeys[oi]!);
+			newVals.push(oldVals[oi]!);
+			curSub = oldSubs[oi + 1]!;
+			oi++;
+		}
+		newSubs.push(curSub);
+
+		if (newKeys.length === 0 && newSubs[0] === null) {
+			return null;
+		}
+
+		return this.#stage(MSTNode._trusted(newKeys, newVals, newSubs, newKeys.length > 0 ? height : null)).cid;
+	}
+
+	async #loadAndApplyAt(
+		subCid: CidLink | null,
+		height: number,
+		sorted: readonly PreparedMstOp[],
+		lo: number,
+		hi: number,
+		depth: number,
+	): Promise<CidLink | null> {
+		const subNode = subCid !== null ? await this.#load(subCid) : null;
+		return await this.#applyAt(subNode, height, sorted, lo, hi, depth);
 	}
 
 	// #endregion
