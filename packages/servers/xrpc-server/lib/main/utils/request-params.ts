@@ -1,6 +1,8 @@
 import {
 	type ArraySchema,
 	type BaseSchema,
+	type LiteralEnumSchema,
+	type LiteralSchema,
 	type ObjectSchema,
 	type OptionalSchema,
 	type ValidationResult,
@@ -17,6 +19,14 @@ const isArraySchema = (schema: BaseSchema): schema is ArraySchema => {
 
 const isOptionalSchema = (schema: BaseSchema): schema is OptionalSchema => {
 	return schema.type === 'optional';
+};
+
+const isLiteralSchema = (schema: BaseSchema): schema is LiteralSchema => {
+	return schema.type === 'literal';
+};
+
+const isLiteralEnumSchema = (schema: BaseSchema): schema is LiteralEnumSchema => {
+	return schema.type === 'literal_enum';
 };
 
 const unwrapOptional = (schema: BaseSchema): BaseSchema => {
@@ -47,7 +57,52 @@ const coerceInteger = (str: string): number | null => {
 		return null;
 	}
 
-	return Number(str);
+	// `+ 0` normalizes `-0` to `0`
+	return Number(str) + 0;
+};
+
+const buildLiteralEnumCoercer = (
+	expected: readonly Literal[],
+): ((x: string) => Literal | null) | undefined => {
+	let hasBoolean = false;
+	let hasNumber = false;
+	let hasString = false;
+
+	for (let idx = 0, len = expected.length; idx < len; idx++) {
+		const value = expected[idx];
+		switch (typeof value) {
+			case 'boolean': {
+				hasBoolean = true;
+				break;
+			}
+			case 'number': {
+				hasNumber = true;
+				break;
+			}
+			case 'string': {
+				hasString = true;
+				break;
+			}
+		}
+	}
+
+	if (!hasBoolean && !hasNumber) {
+		return undefined;
+	}
+	if (hasBoolean && !hasNumber && !hasString) {
+		return coerceBoolean;
+	}
+	if (hasNumber && !hasBoolean && !hasString) {
+		return coerceInteger;
+	}
+
+	const map = new Map<string, Literal>();
+	for (let idx = 0, len = expected.length; idx < len; idx++) {
+		const value = expected[idx]!;
+		map.set(String(value), value);
+	}
+
+	return (str) => map.get(str) ?? null;
 };
 
 const isNonEmpty = (str: string): boolean => {
@@ -69,13 +124,29 @@ export const constructParamsHandler = (schema: ObjectSchema) => {
 				coerce = coerceInteger;
 				break;
 			}
+			case 'literal': {
+				if (isLiteralSchema(singular)) {
+					const expected = singular.expected;
+					if (typeof expected === 'boolean') {
+						coerce = coerceBoolean;
+					} else if (typeof expected === 'number') {
+						coerce = coerceInteger;
+					}
+				}
+				break;
+			}
+			case 'literal_enum': {
+				if (isLiteralEnumSchema(singular)) {
+					coerce = buildLiteralEnumCoercer(singular.expected);
+				}
+				break;
+			}
 		}
 
 		return {
 			key: key,
 			coerce: coerce,
 			multiple: isArraySchema(nonnullable),
-			optional: isOptionalSchema(schema) && schema.default === undefined,
 		};
 	});
 

@@ -39,6 +39,7 @@ describe('constructParamsHandler', () => {
 		expect(parseOk('repo=a&limit=100')).toMatchObject({ limit: 100 });
 		expect(parseOk('repo=a&limit=-5')).toMatchObject({ limit: -5 });
 		expect(parseOk('repo=a&limit=007')).toMatchObject({ limit: 7 });
+		expect(Object.is(parseOk('repo=a&limit=-0').limit, 0)).toBe(true);
 	});
 
 	it('rejects integers that are not decimal notation', () => {
@@ -79,5 +80,64 @@ describe('constructParamsHandler', () => {
 
 	it('rejects a repeated value for a scalar parameter', () => {
 		expect(parseErr('repo=a&limit=1&limit=2')).toEqual(['invalid_type']);
+	});
+
+	it('coerces constrained integer and array parameters', () => {
+		const constrained = constructParamsHandler(
+			v.object({
+				limit: v.optional(v.constrain(v.integer(), [v.integerRange(1, 100)]), 50),
+				ids: v.optional(v.constrain(v.array(v.integer()), [v.arrayLength(1, 5)])),
+			}),
+		);
+
+		expect(constrained(new URLSearchParams('limit=25&ids=1&ids=2'))).toEqual({
+			ok: true,
+			value: { limit: 25, ids: [1, 2] },
+		});
+		expect(constrained(new URLSearchParams('limit=200')).ok).toBe(false);
+	});
+
+	it('coerces literal and literalEnum parameters', () => {
+		const literals = constructParamsHandler(
+			v.object({
+				flag: v.optional(v.literal(true)),
+				version: v.optional(v.literal(2)),
+				mode: v.optional(v.literal('fast')),
+				tier: v.optional(v.literalEnum([1, 2, 3])),
+				tiers: v.optional(v.array(v.literalEnum([1, 2, 3]))),
+				kind: v.optional(v.literalEnum(['a', 'b'])),
+				bools: v.optional(v.literalEnum([true, false])),
+				mixed: v.optional(v.literalEnum([1, 'auto', true])),
+			}),
+		);
+
+		expect(
+			literals(
+				new URLSearchParams(
+					'flag=true&version=2&mode=fast&tier=3&tiers=1&tiers=2&kind=a&bools=false&mixed=1',
+				),
+			),
+		).toEqual({
+			ok: true,
+			value: {
+				flag: true,
+				version: 2,
+				mode: 'fast',
+				tier: 3,
+				tiers: [1, 2],
+				kind: 'a',
+				bools: false,
+				mixed: 1,
+			},
+		});
+
+		expect(literals(new URLSearchParams('mixed=auto'))).toEqual({ ok: true, value: { mixed: 'auto' } });
+		expect(literals(new URLSearchParams('mixed=true'))).toEqual({ ok: true, value: { mixed: true } });
+
+		expect(literals(new URLSearchParams('flag=false')).ok).toBe(false);
+		expect(literals(new URLSearchParams('version=3')).ok).toBe(false);
+		expect(literals(new URLSearchParams('tier=99')).ok).toBe(false);
+		expect(literals(new URLSearchParams('tier=abc')).ok).toBe(false);
+		expect(literals(new URLSearchParams('mixed=other')).ok).toBe(false);
 	});
 });
