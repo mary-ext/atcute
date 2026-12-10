@@ -1437,7 +1437,7 @@ describe('XRPCRouter', () => {
 			]);
 		});
 
-		it('rejects non-WebSocket upgrade requests', async () => {
+		it('accepts multi-token Connection headers and rejects non-WebSocket upgrades', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: null,
 				message: v.object({ seq: v.integer() }),
@@ -1452,12 +1452,34 @@ describe('XRPCRouter', () => {
 				},
 			});
 
-			const request = new Request('http://localhost/xrpc/com.example.subscription');
-			const response = await router.fetch(request);
-			const body = await response.json();
+			// multi-token Connection header (e.g. Firefox / reverse proxies)
+			{
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+					connectionHeader: 'keep-alive, Upgrade',
+				});
+				await session.closed;
 
-			expect(response.status).toBe(400);
-			expect(body).toEqual(expect.objectContaining({ error: 'InvalidRequest' }));
+				expect(decodeFrames(session.frames)).toEqual([{ header: { op: 1 }, body: { seq: 1 } }]);
+			}
+
+			// missing upgrade headers
+			{
+				const request = new Request('http://localhost/xrpc/com.example.subscription');
+				const response = await router.fetch(request);
+				const body = await response.json();
+
+				expect(response.status).toBe(400);
+				expect(body).toEqual(expect.objectContaining({ error: 'InvalidRequest' }));
+			}
+
+			// Connection header without the upgrade token (e.g. substring "upgraded")
+			{
+				const request = new Request('http://localhost/xrpc/com.example.subscription', {
+					headers: { connection: 'keep-alive, upgraded', upgrade: 'websocket' },
+				});
+				const response = await router.fetch(request);
+				expect(response.status).toBe(400);
+			}
 		});
 
 		it('returns 400 when WebSocket adapter declines the upgrade', async () => {
@@ -1597,6 +1619,7 @@ const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 		router: XRPCRouter,
 		url: string,
 		subscribeOptions: {
+			connectionHeader?: string;
 			signal?: AbortSignal;
 			onMessage?: (data: Uint8Array, disconnect: () => void) => void;
 		} = {},
@@ -1606,7 +1629,7 @@ const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 		const request = new Request(new URL(url, 'http://localhost'), {
 			headers: {
 				upgrade: 'websocket',
-				connection: 'upgrade',
+				connection: subscribeOptions.connectionHeader ?? 'upgrade',
 			},
 			signal: subscribeOptions.signal,
 		});

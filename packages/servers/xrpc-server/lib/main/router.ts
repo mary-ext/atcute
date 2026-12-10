@@ -361,7 +361,7 @@ export class XRPCRouter {
 					if (
 						con === null ||
 						req === null ||
-						con.toLowerCase() !== 'upgrade' ||
+						!hasUpgradeConnection(con) ||
 						req.toLowerCase() !== 'websocket'
 					) {
 						return invalidRequest(`invalid WebSocket upgrade`);
@@ -443,3 +443,38 @@ export class XRPCRouter {
 		});
 	}
 }
+
+const hasUpgradeConnection = (value: string): boolean => {
+	// fast path: exact match (most clients send "Upgrade" or "upgrade")
+	if (value.length === 7) {
+		return value.toLowerCase() === 'upgrade';
+	}
+
+	// RFC 6455 §4.2.1: Connection is a comma-separated token list (e.g. "keep-alive, Upgrade")
+	let start = 0;
+	const len = value.length;
+
+	while (start < len) {
+		let end = value.indexOf(',', start);
+		if (end === -1) {
+			end = len;
+		}
+
+		let s = start;
+		let e = end;
+		while (s < e && (value.charCodeAt(s) === 0x20 || value.charCodeAt(s) === 0x09)) {
+			s++;
+		}
+		while (e > s && (value.charCodeAt(e - 1) === 0x20 || value.charCodeAt(e - 1) === 0x09)) {
+			e--;
+		}
+
+		if (e - s === 7 && value.slice(s, e).toLowerCase() === 'upgrade') {
+			return true;
+		}
+
+		start = end + 1;
+	}
+
+	return false;
+};
