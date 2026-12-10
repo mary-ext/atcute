@@ -10,6 +10,7 @@ import {
 	verifyBlockBytes,
 } from '../storage.ts';
 import type { CidMap } from '../utils/cid-map.ts';
+import { CidLruCache } from '../utils/lru.ts';
 
 import { assertMstKey, getKeyHeight } from './key.ts';
 import { type MSTNode, deserializeMstNode } from './node.ts';
@@ -128,6 +129,7 @@ export interface RangeFrame {
 	depth: number;
 	idx: number;
 	descended: boolean;
+	parent: RangeFrame | null;
 }
 
 /** @internal */
@@ -137,6 +139,103 @@ export interface NodeFrame {
 	rpath: string;
 	depth: number;
 	idx: number;
+	parent: NodeFrame | null;
+}
+
+/**
+ * LRU cache of decoded MST nodes paired with a scaled Bloom doorkeeper for low-level nodes (`height <= 1`).
+ *
+ * once full, one-shot leaf and height-1 misses are recorded in the doorkeeper rather than evicting hot
+ * upper-level interior nodes; repeated accesses pass the doorkeeper and enter the LRU.
+ *
+ * @internal
+ */
+export class MstNodeCache {
+	readonly #lru: CidLruCache<MSTNode>;
+	readonly #bitMask: number;
+	readonly #wordCount: number;
+	readonly #resetAt: number;
+	#bits: Uint32Array | null = null;
+	#inserts = 0;
+
+	constructor(capacity: number) {
+		this.#lru = new CidLruCache(capacity);
+
+		// allocate ~8 bits per cache slot (capped at 1M bits = 128 KiB) and reset at 25% fill so the filter
+		// never saturates regardless of `capacity`
+		let bitCount = 1024;
+		const targetBits = Math.min(1 << 20, Math.max(1024, capacity * 8));
+		while (bitCount < targetBits) {
+			bitCount <<= 1;
+		}
+
+		this.#bitMask = bitCount - 1;
+		this.#wordCount = bitCount >>> 5;
+		this.#resetAt = bitCount >>> 2;
+	}
+
+	/**
+	 * retrieves a cached MST node by raw 36-byte CID
+	 *
+	 * @param rawCid raw 36-byte CID bytes
+	 * @returns cached node, or undefined on miss
+	 */
+	get(rawCid: Uint8Array): MSTNode | undefined {
+		return this.#lru.get(rawCid);
+	}
+
+	/**
+	 * admits an MST node into the cache, gating low-level nodes behind the doorkeeper once full
+	 *
+	 * @param rawCid raw 36-byte CID bytes
+	 * @param node decoded MST node
+	 */
+	put(rawCid: Uint8Array, node: MSTNode): void {
+		const lru = this.#lru;
+		if (lru.capacity <= 0) {
+			return;
+		}
+
+		if (lru.size >= lru.capacity) {
+			const height = node._height;
+			const isLow = height !== undefined ? height !== null && height <= 1 : !hasChildSubtree(node);
+			if (isLow && !this.#admit(rawCid)) {
+				return;
+			}
+		}
+
+		lru.put(rawCid, node);
+	}
+
+	#admit(rawCid: Uint8Array): boolean {
+		let bits = this.#bits;
+		if (bits === null) {
+			bits = new Uint32Array(this.#wordCount);
+			this.#bits = bits;
+		}
+
+		// bytes 4..9 are SHA-256 digest bytes, giving two independent probes up to 24 bits wide
+		const mask = this.#bitMask;
+		const h1 = (rawCid[4]! | (rawCid[5]! << 8) | (rawCid[6]! << 16)) & mask;
+		const h2 = (rawCid[7]! | (rawCid[8]! << 8) | (rawCid[9]! << 16)) & mask;
+		const w1 = h1 >>> 5;
+		const b1 = 1 << (h1 & 31);
+		const w2 = h2 >>> 5;
+		const b2 = 1 << (h2 & 31);
+
+		if ((bits[w1]! & b1) !== 0 && (bits[w2]! & b2) !== 0) {
+			return true;
+		}
+
+		if (++this.#inserts > this.#resetAt) {
+			bits.fill(0);
+			this.#inserts = 1;
+		}
+
+		bits[w1] = bits[w1]! | b1;
+		bits[w2] = bits[w2]! | b2;
+		return false;
+	}
 }
 
 /**
@@ -199,15 +298,6 @@ export const hasChildSubtree = (node: MSTNode): boolean => {
  * @internal
  */
 export const computeRecordDeltas = (created: CidMap<MSTNode>, deleted: CidMap<MSTNode>): RecordDelta[] => {
-	const createdKv = new Map<string, CidLink>();
-	for (const [, node] of created.rawEntries()) {
-		const keys = node.keys;
-		const values = node.values;
-		for (let i = 0, len = keys.length; i < len; i++) {
-			createdKv.set(keys[i]!, values[i]!);
-		}
-	}
-
 	const deletedKv = new Map<string, CidLink>();
 	for (const [, node] of deleted.rawEntries()) {
 		const keys = node.keys;
@@ -219,19 +309,26 @@ export const computeRecordDeltas = (created: CidMap<MSTNode>, deleted: CidMap<MS
 
 	const ops: RecordDelta[] = [];
 
-	for (const [key, value] of createdKv) {
-		const prev = deletedKv.get(key);
-		if (prev === undefined) {
-			ops.push({ type: 'create', key, value });
-		} else if (!isSameCidLink(prev, value)) {
-			ops.push({ type: 'update', key, prev, value });
+	for (const [, node] of created.rawEntries()) {
+		const keys = node.keys;
+		const values = node.values;
+		for (let i = 0, len = keys.length; i < len; i++) {
+			const key = keys[i]!;
+			const value = values[i]!;
+			const prev = deletedKv.get(key);
+			if (prev === undefined) {
+				ops.push({ type: 'create', key, value });
+			} else {
+				deletedKv.delete(key);
+				if (!isSameCidLink(prev, value)) {
+					ops.push({ type: 'update', key, prev, value });
+				}
+			}
 		}
 	}
 
 	for (const [key, prev] of deletedKv) {
-		if (!createdKv.has(key)) {
-			ops.push({ type: 'delete', key, prev });
-		}
+		ops.push({ type: 'delete', key, prev });
 	}
 
 	ops.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));

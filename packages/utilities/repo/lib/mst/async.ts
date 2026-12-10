@@ -1,11 +1,11 @@
 import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
+import { equals } from '@atcute/uint8array';
 
 import { InvalidMstNodeError, MissingBlockError, VisitedCidError } from '../errors.ts';
 import { type AsyncBlockSource, BlockMap, assertDagCborCid } from '../storage.ts';
 import { CidMap } from '../utils/cid-map.ts';
 import { CidSet } from '../utils/cid-set.ts';
-import { CidLruCache } from '../utils/lru.ts';
 
 import {
 	DEFAULT_CACHE_SIZE,
@@ -13,6 +13,7 @@ import {
 	EMPTY_CIDS,
 	EMPTY_STRINGS,
 	EMPTY_SUBTREES,
+	MstNodeCache,
 	type NodeFrame,
 	type PreparedMstOp,
 	type RangeFrame,
@@ -49,7 +50,7 @@ export class AsyncMst {
 	readonly #root: CidLink;
 	readonly #verifyBlocks: boolean;
 	readonly #trusted: boolean;
-	readonly #cache: CidLruCache<MSTNode>;
+	readonly #cache: MstNodeCache;
 	readonly #staged: CidMap<MSTNode>;
 
 	private constructor(
@@ -57,7 +58,7 @@ export class AsyncMst {
 		root: CidLink,
 		verifyBlocks: boolean,
 		trusted: boolean,
-		cache: CidLruCache<MSTNode>,
+		cache: MstNodeCache,
 		staged: CidMap<MSTNode>,
 	) {
 		this.#source = source;
@@ -83,7 +84,7 @@ export class AsyncMst {
 		const trusted = options?.trusted ?? false;
 		const cacheSize = options?.cacheSize ?? DEFAULT_CACHE_SIZE;
 
-		return new AsyncMst(source, root, verifyBlocks, trusted, new CidLruCache(cacheSize), new CidMap());
+		return new AsyncMst(source, root, verifyBlocks, trusted, new MstNodeCache(cacheSize), new CidMap());
 	}
 
 	/**
@@ -102,7 +103,7 @@ export class AsyncMst {
 		const staged = new CidMap<MSTNode>();
 		staged.set(CID.toLinkBytes(EMPTY_NODE_CID), emptyNode);
 
-		return new AsyncMst(source, EMPTY_NODE_CID, verifyBlocks, trusted, new CidLruCache(cacheSize), staged);
+		return new AsyncMst(source, EMPTY_NODE_CID, verifyBlocks, trusted, new MstNodeCache(cacheSize), staged);
 	}
 
 	/** root MST node CID */
@@ -276,22 +277,110 @@ export class AsyncMst {
 		visited.add(CID.toLinkBytes(this.#root));
 
 		const { lower, upper, limit } = range;
+		const unbounded = lower === null && upper === null && limit === Number.POSITIVE_INFINITY;
 		let yielded = 0;
 
-		if (range.reverse) {
-			const stack: RangeFrame[] = [
-				{
-					node: root,
-					lpath: NodeWalker.PATH_MIN,
-					rpath: NodeWalker.PATH_MAX,
-					depth: 0,
-					idx: initialReverseIdx(root, NodeWalker.PATH_MAX, upper),
-					descended: false,
-				},
-			];
+		// unbounded full forward scan: skip range checks, cache writes, and frame allocation for leaves
+		if (!range.reverse && unbounded) {
+			let top: RangeFrame | null = {
+				node: root,
+				lpath: NodeWalker.PATH_MIN,
+				rpath: NodeWalker.PATH_MAX,
+				depth: 0,
+				idx: 0,
+				descended: false,
+				parent: null,
+			};
 
-			while (stack.length > 0) {
-				const frame = stack[stack.length - 1]!;
+			while (top !== null) {
+				const frame: RangeFrame = top;
+				const node = frame.node;
+				const keys = node.keys;
+				const len = keys.length;
+				const i = frame.idx;
+				const curHeight = rootHeight - frame.depth;
+
+				let childCid: CidLink | null = null;
+				let childLpath = '';
+				let childRpath = '';
+				let parentFrame: RangeFrame | null = frame;
+
+				if (i < len) {
+					const key = keys[i]!;
+					if (!frame.descended) {
+						frame.descended = true;
+						childCid = node.subtrees[i]!;
+						if (childCid !== null) {
+							childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
+							childRpath = key;
+						}
+					}
+
+					if (childCid === null) {
+						yield [key, node.values[i]!];
+						frame.idx = i + 1;
+						frame.descended = false;
+						continue;
+					}
+				} else {
+					top = frame.parent;
+					parentFrame = top;
+					childCid = node.subtrees[len]!;
+					if (childCid === null) {
+						continue;
+					}
+					childLpath = len === 0 ? frame.lpath : keys[len - 1]!;
+					childRpath = frame.rpath;
+				}
+
+				const child = await this.#loadChildVisitedUncached(
+					childCid,
+					curHeight,
+					childLpath,
+					childRpath,
+					frame.depth,
+					visited,
+				);
+				if (!hasChildSubtree(child)) {
+					const cKeys = child.keys;
+					const cVals = child.values;
+					for (let j = 0, cLen = cKeys.length; j < cLen; j++) {
+						yield [cKeys[j]!, cVals[j]!];
+					}
+					if (i < len) {
+						yield [keys[i]!, node.values[i]!];
+						frame.idx = i + 1;
+						frame.descended = false;
+					}
+				} else {
+					top = {
+						node: child,
+						lpath: childLpath,
+						rpath: childRpath,
+						depth: frame.depth + 1,
+						idx: 0,
+						descended: false,
+						parent: parentFrame,
+					};
+				}
+			}
+
+			return;
+		}
+
+		if (range.reverse) {
+			let top: RangeFrame | null = {
+				node: root,
+				lpath: NodeWalker.PATH_MIN,
+				rpath: NodeWalker.PATH_MAX,
+				depth: 0,
+				idx: initialReverseIdx(root, NodeWalker.PATH_MAX, upper),
+				descended: false,
+				parent: null,
+			};
+
+			while (top !== null) {
+				const frame: RangeFrame = top;
 				const node = frame.node;
 				const keys = node.keys;
 				const len = keys.length;
@@ -306,22 +395,18 @@ export class AsyncMst {
 						const sub = node.subtrees[i + 1]!;
 						if (sub !== null && (upper === null || key < upper.value)) {
 							const childRpath = i + 1 === len ? frame.rpath : keys[i + 1]!;
-							const child = await this.#loadChildVisited(
-								sub,
-								curHeight,
-								key,
-								childRpath,
-								frame.depth,
-								visited,
-							);
-							stack.push({
+							const child = unbounded
+								? await this.#loadChildVisitedUncached(sub, curHeight, key, childRpath, frame.depth, visited)
+								: await this.#loadChildVisited(sub, curHeight, key, childRpath, frame.depth, visited);
+							top = {
 								node: child,
 								lpath: key,
 								rpath: childRpath,
 								depth: frame.depth + 1,
 								idx: initialReverseIdx(child, childRpath, upper),
 								descended: false,
-							});
+								parent: frame,
+							};
 							continue;
 						}
 					}
@@ -346,45 +431,54 @@ export class AsyncMst {
 					continue;
 				}
 
-				stack.pop();
+				top = frame.parent;
 				const firstSub = node.subtrees[0]!;
 				if (firstSub !== null && (len === 0 || lower === null || keys[0]! > lower.value)) {
 					const childRpath = len === 0 ? frame.rpath : keys[0]!;
-					const child = await this.#loadChildVisited(
-						firstSub,
-						curHeight,
-						frame.lpath,
-						childRpath,
-						frame.depth,
-						visited,
-					);
-					stack.push({
+					const child = unbounded
+						? await this.#loadChildVisitedUncached(
+								firstSub,
+								curHeight,
+								frame.lpath,
+								childRpath,
+								frame.depth,
+								visited,
+							)
+						: await this.#loadChildVisited(
+								firstSub,
+								curHeight,
+								frame.lpath,
+								childRpath,
+								frame.depth,
+								visited,
+							);
+					top = {
 						node: child,
 						lpath: frame.lpath,
 						rpath: childRpath,
 						depth: frame.depth + 1,
 						idx: initialReverseIdx(child, childRpath, upper),
 						descended: false,
-					});
+						parent: top,
+					};
 				}
 			}
 
 			return;
 		}
 
-		const stack: RangeFrame[] = [
-			{
-				node: root,
-				lpath: NodeWalker.PATH_MIN,
-				rpath: NodeWalker.PATH_MAX,
-				depth: 0,
-				idx: initialForwardIdx(root, NodeWalker.PATH_MIN, lower),
-				descended: false,
-			},
-		];
+		let top: RangeFrame | null = {
+			node: root,
+			lpath: NodeWalker.PATH_MIN,
+			rpath: NodeWalker.PATH_MAX,
+			depth: 0,
+			idx: initialForwardIdx(root, NodeWalker.PATH_MIN, lower),
+			descended: false,
+			parent: null,
+		};
 
-		while (stack.length > 0) {
-			const frame = stack[stack.length - 1]!;
+		while (top !== null) {
+			const frame: RangeFrame = top;
 			const node = frame.node;
 			const keys = node.keys;
 			const len = keys.length;
@@ -400,14 +494,15 @@ export class AsyncMst {
 					if (sub !== null && (lower === null || key > lower.value)) {
 						const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
 						const child = await this.#loadChildVisited(sub, curHeight, childLpath, key, frame.depth, visited);
-						stack.push({
+						top = {
 							node: child,
 							lpath: childLpath,
 							rpath: key,
 							depth: frame.depth + 1,
 							idx: initialForwardIdx(child, childLpath, lower),
 							descended: false,
-						});
+							parent: frame,
+						};
 						continue;
 					}
 				}
@@ -432,7 +527,7 @@ export class AsyncMst {
 				continue;
 			}
 
-			stack.pop();
+			top = frame.parent;
 			const lastSub = node.subtrees[len]!;
 			if (lastSub !== null && (len === 0 || upper === null || keys[len - 1]! < upper.value)) {
 				const childLpath = len === 0 ? frame.lpath : keys[len - 1]!;
@@ -444,14 +539,15 @@ export class AsyncMst {
 					frame.depth,
 					visited,
 				);
-				stack.push({
+				top = {
 					node: child,
 					lpath: childLpath,
 					rpath: frame.rpath,
 					depth: frame.depth + 1,
 					idx: initialForwardIdx(child, childLpath, lower),
 					descended: false,
-				});
+					parent: top,
+				};
 			}
 		}
 	}
@@ -474,18 +570,17 @@ export class AsyncMst {
 		}
 
 		const rootHeight = root.requireHeight();
-		const stack: NodeFrame[] = [
-			{
-				node: root,
-				lpath: NodeWalker.PATH_MIN,
-				rpath: NodeWalker.PATH_MAX,
-				depth: 0,
-				idx: 0,
-			},
-		];
+		let top: NodeFrame | null = {
+			node: root,
+			lpath: NodeWalker.PATH_MIN,
+			rpath: NodeWalker.PATH_MAX,
+			depth: 0,
+			idx: 0,
+			parent: null,
+		};
 
-		while (stack.length > 0) {
-			const frame = stack[stack.length - 1]!;
+		while (top !== null) {
+			const frame: NodeFrame = top;
 			const node = frame.node;
 			const keys = node.keys;
 			const subtrees = node.subtrees;
@@ -497,19 +592,20 @@ export class AsyncMst {
 			}
 
 			if (i > len) {
-				stack.pop();
+				top = frame.parent;
 				continue;
 			}
 
-			if (i === len) {
-				stack.pop();
-			} else {
+			const parentFrame = i === len ? frame.parent : frame;
+			if (i < len) {
 				frame.idx = i + 1;
+			} else {
+				top = frame.parent;
 			}
 
 			const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
 			const childRpath = i === len ? frame.rpath : keys[i]!;
-			const child = await this.#loadChildVisited(
+			const child = await this.#loadChildVisitedUncached(
 				subtrees[i]!,
 				rootHeight - frame.depth,
 				childLpath,
@@ -519,13 +615,14 @@ export class AsyncMst {
 			);
 			yield child;
 			if (hasChildSubtree(child)) {
-				stack.push({
+				top = {
 					node: child,
 					lpath: childLpath,
 					rpath: childRpath,
 					depth: frame.depth + 1,
 					idx: 0,
-				});
+					parent: parentFrame,
+				};
 			}
 		}
 	}
@@ -729,14 +826,46 @@ export class AsyncMst {
 		return node;
 	}
 
+	async #loadUncached(cid: CidLink): Promise<MSTNode> {
+		const rawCid = assertDagCborCid(cid);
+
+		const staged = this.#staged.get(rawCid);
+		if (staged !== undefined) {
+			return staged;
+		}
+
+		const cached = this.#cache.get(rawCid);
+		if (cached !== undefined) {
+			return cached;
+		}
+
+		const bytes = await this.#source.get(cid);
+		if (bytes === null) {
+			throw new MissingBlockError(cid.$link, 'mst-node');
+		}
+
+		return decodeNodeBlock(cid, bytes, {
+			verifyBlocks: this.#verifyBlocks,
+			validateHeights: !this.#trusted,
+		});
+	}
+
 	async #loadMany(cids: readonly CidLink[]): Promise<MSTNode[]> {
+		return await this.#fetchMany(cids, true);
+	}
+
+	async #loadManyUncached(cids: readonly CidLink[]): Promise<MSTNode[]> {
+		return await this.#fetchMany(cids, false);
+	}
+
+	async #fetchMany(cids: readonly CidLink[], cache: boolean): Promise<MSTNode[]> {
 		const len = cids.length;
 		if (len === 0) {
 			return [];
 		}
 
 		if (len === 1) {
-			return [await this.#load(cids[0]!)];
+			return [cache ? await this.#load(cids[0]!) : await this.#loadUncached(cids[0]!)];
 		}
 
 		const results = Array.from<MSTNode | undefined>({ length: len });
@@ -782,7 +911,9 @@ export class AsyncMst {
 					verifyBlocks: this.#verifyBlocks,
 					validateHeights: !this.#trusted,
 				});
-				this.#cache.put(missingRaw[i]!, node);
+				if (cache) {
+					this.#cache.put(missingRaw[i]!, node);
+				}
 				results[missingIndices[i]!] = node;
 			}
 		}
@@ -826,6 +957,11 @@ export class AsyncMst {
 			const idx = node.lowerBound(key);
 			if (idx < node.keys.length && node.keys[idx] === key) {
 				return node.values[idx]!;
+			}
+
+			// absent keys cannot exist below their own layer; exclusion proofs still descend to a null leaf
+			if (collectBlocks === null && keyHeight === curHeight) {
+				return null;
 			}
 
 			const subtree = node.subtrees[idx]!;
@@ -1442,7 +1578,7 @@ export class AsyncMst {
 			return;
 		}
 
-		const children = await this.#loadMany(childCids);
+		const children = await this.#loadManyUncached(childCids);
 		for (let i = 0, cl = children.length; i < cl; i++) {
 			const child = children[i]!;
 			const [childLpath, childRpath] = childBounds[i]!;
@@ -1533,6 +1669,32 @@ export class AsyncMst {
 		return child;
 	}
 
+	async #loadChildVisitedUncached(
+		cid: CidLink,
+		parentHeight: number,
+		lpath: string,
+		rpath: string,
+		depth: number,
+		visited: CidSet,
+	): Promise<MSTNode> {
+		const nextDepth = depth + 1;
+		if (nextDepth > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
+		}
+
+		const cidBytes = assertDagCborCid(cid);
+		if (!visited.add(cidBytes)) {
+			throw new VisitedCidError(cid.$link);
+		}
+
+		const child = await this.#loadUncached(cid);
+		if (!this.#trusted) {
+			validateChildNode(child, parentHeight, lpath, rpath);
+		}
+
+		return child;
+	}
+
 	static async #diffWalkers(
 		treeA: AsyncMst,
 		treeB: AsyncMst,
@@ -1603,7 +1765,7 @@ export class AsyncMst {
 					throw new VisitedCidError(bSub.$link);
 				}
 
-				if (!isSameCidLink(aSub, bSub)) {
+				if (!equals(aBytes, bBytes)) {
 					const [aChild, bChild] = await Promise.all([treeA.#load(aSub), treeB.#load(bSub)]);
 
 					const aSubWalker = a.createSubtreeWalker(aChild, treeA.#trusted);

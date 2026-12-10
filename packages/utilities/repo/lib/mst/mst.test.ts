@@ -14,6 +14,7 @@ import {
 import { type AsyncBlockSource, BlockMap, type SyncBlockSource } from '../storage.ts';
 
 import { AsyncMst } from './async.ts';
+import { buildMstFromEntries } from './build.ts';
 import { getKeyHeight } from './key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
 import { Mst } from './sync.ts';
@@ -926,6 +927,61 @@ describe.each(FACTORIES)('$name', (factory) => {
 			expect((await tree.entries({ gte: kRight, lte: kRight, reverse: true })).map(([k]) => k)).toEqual([
 				kRight,
 			]);
+		});
+
+		it('stops absent get() at key height without reading lower subtrees, while proof() still descends', async () => {
+			// height-1 root with a missing child below it; an absent height-1 key cannot live in the child
+			const kLeft = keyAtHeight('a.col', 1);
+			const kAbsent = keyAtHeight('b.col', 1);
+			const kRight = keyAtHeight('c.col', 1);
+			const missingCid = CID.toCidLink(CID.createSync(0x71, CBOR.encode({ missingChild: true })));
+
+			const root = MSTNode.create([kLeft, kRight], [VALUE_CID, VALUE_CID], [null, missingCid, null]);
+			const blocks = new BlockMap([[root.cid, root.bytes]]);
+			const tree = factory.open(blocks, root.cid);
+
+			// get() short-circuits at height 1 without loading missingCid
+			expect(await tree.get(kAbsent)).toBeNull();
+			// proof() still attempts to descend into the missing child for key-order exclusion proofs
+			await expect(tree.proof(kAbsent)).rejects.toThrow();
+		});
+
+		it('protects warm interior nodes from one-shot leaf eviction and full-scan thrashing', async () => {
+			const ops = Array.from({ length: 120 }, (_, i) => ({
+				type: 'set' as const,
+				key: `app.bsky.feed.post/${String(i).padStart(4, '0')}`,
+				value: VALUE_CID,
+			}));
+			const built = buildMstFromEntries(ops.map((o) => [o.key, o.value] as const));
+			const getSpy = vi.spyOn(built.blocks, 'get');
+
+			const tree = factory.open(built.blocks, built.root, { cacheSize: 6 });
+
+			// fill the cache past capacity so the doorkeeper gates subsequent low-level nodes
+			for (let i = 0; i < 40; i += 4) {
+				expect((await tree.get(ops[i]!.key))!.$link).toBe(VALUE_CID.$link);
+			}
+
+			// warm one key's path twice so it passes the doorkeeper and sits in the cache
+			expect((await tree.get(ops[0]!.key))!.$link).toBe(VALUE_CID.$link);
+			expect((await tree.get(ops[0]!.key))!.$link).toBe(VALUE_CID.$link);
+
+			// full unbounded forward and reverse scans must not evict the warm cached path
+			expect(await tree.entries()).toHaveLength(120);
+			expect(await tree.entries({ reverse: true })).toHaveLength(120);
+
+			// lookups after scans still hit warm cached nodes
+			getSpy.mockClear();
+			expect((await tree.get(ops[0]!.key))!.$link).toBe(VALUE_CID.$link);
+			expect(getSpy).not.toHaveBeenCalled();
+
+			// doorkeeper admits a repeated leaf on its second access even when cache is full
+			const otherKey = ops[119]!.key;
+			await tree.get(otherKey);
+			await tree.get(otherKey);
+			getSpy.mockClear();
+			expect((await tree.get(otherKey))!.$link).toBe(VALUE_CID.$link);
+			expect(getSpy).not.toHaveBeenCalled();
 		});
 	});
 

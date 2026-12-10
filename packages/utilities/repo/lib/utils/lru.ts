@@ -84,12 +84,21 @@ export class CidLruCache<V> {
 			return;
 		}
 
+		if (this.#count >= this.#capacity) {
+			// reuse the evicted tail node in place to avoid allocating a new LRUNode on steady-state churn
+			const victim = this.#tail!;
+			this.#map.delete(victim.key);
+			victim.key = cid;
+			victim.value = value;
+			this.#map.set(cid, victim);
+			this.#moveToFront(victim);
+			return;
+		}
+
 		const node: LRUNode<V> = { key: cid, value, prev: null, next: null };
 		this.#map.set(cid, node);
 		this.#addToFront(node);
 		this.#count++;
-
-		this.#evict();
 	}
 
 	/**
@@ -175,24 +184,5 @@ export class CidLruCache<V> {
 		} else {
 			this.#tail = node.prev;
 		}
-	}
-
-	#evict(): void {
-		const excess = this.#count - this.#capacity;
-		if (excess <= 0) {
-			return;
-		}
-
-		let current: LRUNode<V> = this.#tail!;
-
-		for (let i = 0; i < excess; i++) {
-			this.#map.delete(current.key);
-			current = current.prev!;
-		}
-
-		current.next = null;
-		this.#tail = current;
-
-		this.#count -= excess;
 	}
 }
