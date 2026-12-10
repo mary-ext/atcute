@@ -23,8 +23,7 @@ const u8Slice = Uint8Array.prototype.slice;
 
 /** node in a Merkle Search Tree (MST) */
 export class MSTNode {
-	/** @internal */
-	_height: number | null | undefined;
+	#height: number | null | undefined;
 	/** @internal */
 	_cid: CidLink | undefined;
 	/** @internal */
@@ -118,7 +117,7 @@ export class MSTNode {
 
 		// height distinguishes empty trees (0) from keyless intermediate nodes (null)
 		if (keys.length > 0 && height !== undefined) {
-			node._height = height;
+			node.#height = height;
 		}
 
 		return node;
@@ -177,7 +176,7 @@ export class MSTNode {
 
 	/** node height, or null for keyless intermediate nodes */
 	get height(): number | null {
-		let height = this._height;
+		let height = this.#height;
 		if (height === undefined) {
 			const keys = this.keys;
 
@@ -189,7 +188,7 @@ export class MSTNode {
 				height = null;
 			}
 
-			this._height = height;
+			this.#height = height;
 		}
 
 		return height;
@@ -218,8 +217,20 @@ export class MSTNode {
 	 */
 	lowerBound(key: string): number {
 		const keys = this.keys;
+		const len = keys.length;
+
+		// fanout=4 nodes average ~3.7 keys (~90% have <= 8), where linear scan avoids branch misprediction
+		if (len <= 8) {
+			for (let i = 0; i < len; i++) {
+				if (keys[i]! >= key) {
+					return i;
+				}
+			}
+			return len;
+		}
+
 		let lo = 0;
-		let hi = keys.length;
+		let hi = len;
 
 		while (lo < hi) {
 			const mid = (lo + hi) >>> 1;
@@ -231,16 +242,6 @@ export class MSTNode {
 		}
 
 		return lo;
-	}
-
-	/**
-	 * returns the node's CID if non-empty, or null if empty
-	 *
-	 * @returns the node CID or null
-	 * @internal
-	 */
-	_toNullable(): CidLink | null {
-		return this.isEmpty ? null : this.cid;
 	}
 }
 
@@ -374,45 +375,6 @@ const copyCidBytes = (buf: Uint8Array, start: number): Uint8Array => {
 	return u8Slice.call(buf, start, start + 36);
 };
 
-// decodes validated ASCII bytes without UTF-8 replacement checks; keys > 24 bytes stay off utf8Slice
-const decodeAscii = (buf: Uint8Array, start: number, len: number): string => {
-	if (len <= 24) {
-		return decodeUtf8From(buf, start, len);
-	}
-
-	let out = '';
-	let p = start;
-	const end = start + len;
-
-	while (p + 16 <= end) {
-		out += String.fromCharCode(
-			buf[p]!,
-			buf[p + 1]!,
-			buf[p + 2]!,
-			buf[p + 3]!,
-			buf[p + 4]!,
-			buf[p + 5]!,
-			buf[p + 6]!,
-			buf[p + 7]!,
-			buf[p + 8]!,
-			buf[p + 9]!,
-			buf[p + 10]!,
-			buf[p + 11]!,
-			buf[p + 12]!,
-			buf[p + 13]!,
-			buf[p + 14]!,
-			buf[p + 15]!,
-		);
-		p += 16;
-	}
-
-	if (p < end) {
-		out += decodeUtf8From(buf, p, end - p);
-	}
-
-	return out;
-};
-
 // decodes canonical DAG-CBOR MST nodes (`{ e: [{ k, p, t, v }...], l }`) without intermediate objects;
 // returns null on any non-standard or invalid input so `deserializeNodeSlow` produces exact errors
 const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode | null => {
@@ -501,7 +463,7 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 			}
 		}
 
-		const suffix = decodeAscii(buf, kStart, kLen);
+		const suffix = decodeUtf8From(buf, kStart, kLen);
 		const key = prefixLen === 0 ? suffix : prevKey.slice(0, prefixLen) + suffix;
 
 		if (p + 46 > len || buf[p] !== 0x61 || buf[p + 1] !== 0x74) {

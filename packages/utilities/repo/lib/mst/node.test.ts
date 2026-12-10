@@ -50,6 +50,20 @@ describe('MSTNode', () => {
 		expect(node.lowerBound('app.bsky.actor.profile/self')).toBe(0);
 	});
 
+	it('binary-searches lowerBound for nodes with more than 8 keys', () => {
+		const keys = Array.from({ length: 16 }, (_, i) => `app.bsky.feed.post/k${String(i).padStart(2, '0')}`);
+		const values = keys.map(() => VALUE_CID);
+		const subtrees = Array.from({ length: keys.length + 1 }, () => null);
+		const node = MSTNode._trusted(keys, values, subtrees, 0);
+
+		expect(node.lowerBound('app.bsky.feed.post/a')).toBe(0);
+		for (let i = 0; i < keys.length; i++) {
+			expect(node.lowerBound(keys[i]!)).toBe(i);
+			expect(node.lowerBound(`${keys[i]!}0`)).toBe(i + 1);
+		}
+		expect(node.lowerBound('app.bsky.feed.post/z')).toBe(keys.length);
+	});
+
 	it('rejects malformed arguments in MSTNode.create', () => {
 		expect(() => MSTNode.create([KEY_A], [VALUE_CID], [null])).toThrow(InvalidMstNodeError);
 		expect(() => MSTNode.create([KEY_A, KEY_B], [VALUE_CID], [null, null, null])).toThrow(
