@@ -1,4 +1,5 @@
 export * from './async.ts';
+export * from './build.ts';
 export * from './key.ts';
 export * from './node.ts';
 export * from './sync.ts';

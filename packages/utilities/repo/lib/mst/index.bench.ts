@@ -5,6 +5,7 @@ import { bench, do_not_optimize, run, summary } from 'mitata';
 import type { AsyncBlockSource } from '../storage.ts';
 
 import { AsyncMst } from './async.ts';
+import { buildMstFromEntries } from './build.ts';
 import { Mst } from './sync.ts';
 
 const makeKeys = (count: number): string[] => {
@@ -50,7 +51,13 @@ for (let i = 0; i < 100; i++) {
 	warmTree.get(keys[(i * 49) % keys.length]!);
 }
 
+const sortedEntries: [string, typeof value][] = keys.map((key) => [key, value]);
+
 summary(() => {
+	bench('buildMstFromEntries: 5k sorted keys', () => {
+		return do_not_optimize(buildMstFromEntries(sortedEntries).root);
+	});
+
 	bench('sync Mst: set 5k keys', () => {
 		return do_not_optimize(buildSync().root);
 	});
