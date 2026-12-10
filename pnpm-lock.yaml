@@ -1071,15 +1071,6 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
     devDependencies:
-      '@atcute/atproto':
-        specifier: workspace:^
-        version: link:../../definitions/atproto
-      '@atcute/bluesky':
-        specifier: workspace:^
-        version: link:../../definitions/bluesky
-      '@mary-ext/simple-event-emitter':
-        specifier: ^1.1.0
-        version: 1.1.0
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11

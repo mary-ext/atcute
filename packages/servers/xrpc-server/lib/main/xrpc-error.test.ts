@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { AuthRequiredError, formatWWWAuthenticate } from './xrpc-error.ts';
+import {
+	AuthRequiredError,
+	ForbiddenError,
+	InternalServerError,
+	NotEnoughResourcesError,
+	RateLimitExceededError,
+	UpstreamFailureError,
+	UpstreamTimeoutError,
+	formatWWWAuthenticate,
+} from './xrpc-error.ts';
 
 describe('formatWWWAuthenticate', () => {
 	it('formats a bare scheme', () => {
@@ -68,5 +77,30 @@ describe('AuthRequiredError', () => {
 
 		const response = err.toResponse();
 		expect(response.headers.has('www-authenticate')).toBe(false);
+	});
+});
+
+describe('XRPCError subclasses', () => {
+	it('produces the expected default status and error codes', async () => {
+		const rateLimit = new RateLimitExceededError({ headers: { 'retry-after': '60' } });
+		const cases = [
+			[new ForbiddenError(), 403, 'Forbidden'],
+			[rateLimit, 429, 'RateLimitExceeded'],
+			[new InternalServerError({ message: 'oops' }), 500, 'InternalServerError'],
+			[new UpstreamFailureError(), 502, 'UpstreamFailure'],
+			[new NotEnoughResourcesError(), 503, 'NotEnoughResources'],
+			[new UpstreamTimeoutError(), 504, 'UpstreamTimeout'],
+		] as const;
+
+		for (const [err, status, error] of cases) {
+			const response = err.toResponse();
+			expect(response.status).toBe(status);
+			expect(await response.json()).toEqual({
+				error,
+				...(err.message ? { message: err.message } : {}),
+			});
+		}
+
+		expect(rateLimit.toResponse().headers.get('retry-after')).toBe('60');
 	});
 });

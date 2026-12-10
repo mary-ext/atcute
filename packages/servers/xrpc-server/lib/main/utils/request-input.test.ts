@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest';
 
-import { constructMimeValidator } from './request-input.ts';
+import { constructMimeValidator, hasRequestBody } from './request-input.ts';
+
+describe('hasRequestBody', () => {
+	it('returns false when request.body is null', () => {
+		const request = new Request('http://example.com/', { method: 'POST' });
+		expect(hasRequestBody(request)).toBe(false);
+	});
+
+	it('returns false when a stream body has content-length: 0', () => {
+		// Node.js HTTP-to-fetch adapters attach a ReadableStream even on bodiless requests
+		const request = new Request('http://example.com/', {
+			method: 'POST',
+			headers: { 'content-length': '0' },
+			body: new Uint8Array(0),
+		});
+
+		expect(request.body).not.toBeNull();
+		expect(hasRequestBody(request)).toBe(false);
+	});
+
+	it('returns true when request has body content', () => {
+		const request = new Request('http://example.com/', {
+			method: 'POST',
+			body: 'hello',
+		});
+
+		expect(hasRequestBody(request)).toBe(true);
+	});
+});
 
 const check = (encoding: string[] | undefined, contentType: string): boolean => {
 	const validator = constructMimeValidator({ type: 'blob', encoding });

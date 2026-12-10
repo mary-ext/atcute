@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { json } from './response.ts';
 import { XRPCRouter, defaultNotFoundHandler } from './router.ts';
-import { MockWebSocketAdapter } from './utils/websocket-mock.ts';
+import type { WebSocketAdapter, WebSocketConnection } from './types/websocket.ts';
 import { InvalidRequestError, XRPCSubscriptionError } from './xrpc-error.ts';
 
 describe('XRPCRouter', () => {
@@ -381,13 +381,15 @@ describe('XRPCRouter', () => {
 			}
 		});
 
-		it('invokes onError for unexpected handler errors', async () => {
+		it('invokes onError for unexpected handler errors and swallows observer throws', async () => {
 			const querySchema = v.query('com.example.query', {
 				params: null,
 				output: null,
 			});
 
-			const onError = vi.fn();
+			const onError = vi.fn(() => {
+				throw new Error('observer boom');
+			});
 			const router = new XRPCRouter({ onError });
 
 			router.addQuery(querySchema, {
@@ -397,15 +399,16 @@ describe('XRPCRouter', () => {
 			});
 
 			const request = new Request('https://example.com/xrpc/com.example.query', { method: 'GET' });
-			await router.fetch(request);
+			const response = await router.fetch(request);
 
+			expect(response.status).toBe(500);
 			expect(onError).toHaveBeenCalledExactlyOnceWith({
 				error: expect.objectContaining({ message: 'boom' }),
 				request: expect.any(Request),
 			});
 		});
 
-		it('does not invoke onError for XRPCError or aborted requests', async () => {
+		it('does not invoke onError for XRPCError, thrown Response, or aborted requests', async () => {
 			const querySchema = v.query('com.example.query', {
 				params: null,
 				output: null,
@@ -414,13 +417,49 @@ describe('XRPCRouter', () => {
 			const onError = vi.fn();
 			const router = new XRPCRouter({ onError });
 
-			router.addQuery(querySchema, {
-				async handler() {
-					throw new InvalidRequestError({ message: 'bad input' });
-				},
-			});
+			{
+				router.addQuery(querySchema, {
+					async handler() {
+						throw new InvalidRequestError({ message: 'bad input' });
+					},
+				});
 
-			await router.fetch(new Request('https://example.com/xrpc/com.example.query', { method: 'GET' }));
+				await router.fetch(new Request('https://example.com/xrpc/com.example.query', { method: 'GET' }));
+			}
+
+			{
+				router.addQuery(querySchema, {
+					async handler() {
+						throw new Response('custom', { status: 418 });
+					},
+				});
+
+				const response = await router.fetch(
+					new Request('https://example.com/xrpc/com.example.query', { method: 'GET' }),
+				);
+				expect(response.status).toBe(418);
+			}
+
+			{
+				router.addQuery(querySchema, {
+					async handler({ signal }) {
+						await new Promise((_resolve, reject) => {
+							signal.addEventListener('abort', () => reject(signal.reason));
+						});
+					},
+				});
+
+				const controller = new AbortController();
+				const request = new Request('https://example.com/xrpc/com.example.query', {
+					method: 'GET',
+					signal: controller.signal,
+				});
+
+				const responsePromise = router.fetch(request);
+				controller.abort();
+				await responsePromise;
+			}
+
 			expect(onError).not.toHaveBeenCalled();
 		});
 
@@ -1032,15 +1071,96 @@ describe('XRPCRouter', () => {
 		});
 	});
 
+	describe('middlewares', () => {
+		it('runs middlewares in order and allows modifying responses', async () => {
+			const querySchema = v.query('com.example.query', {
+				params: null,
+				output: null,
+			});
+
+			const order: string[] = [];
+
+			const router = new XRPCRouter({
+				middlewares: [
+					async (request, next) => {
+						order.push('mw1:before');
+						const response = await next(request);
+						order.push('mw1:after');
+						response.headers.set('x-mw1', '1');
+						return response;
+					},
+					async (request, next) => {
+						order.push('mw2:before');
+						const response = await next(request);
+						order.push('mw2:after');
+						response.headers.set('x-mw2', '2');
+						return response;
+					},
+				],
+			});
+
+			router.addQuery(querySchema, {
+				async handler() {
+					order.push('handler');
+				},
+			});
+
+			const response = await router.fetch(new Request('https://example.com/xrpc/com.example.query'));
+
+			expect(response.status).toBe(200);
+			expect(order).toEqual(['mw1:before', 'mw2:before', 'handler', 'mw2:after', 'mw1:after']);
+			expect(response.headers.get('x-mw1')).toBe('1');
+			expect(response.headers.get('x-mw2')).toBe('2');
+		});
+
+		it('allows a middleware to short-circuit before reaching the route handler', async () => {
+			const querySchema = v.query('com.example.query', {
+				params: null,
+				output: null,
+			});
+
+			const handler = vi.fn();
+			const router = new XRPCRouter({
+				middlewares: [
+					async () => {
+						return new Response('blocked', { status: 403 });
+					},
+				],
+			});
+
+			router.addQuery(querySchema, { handler });
+
+			const response = await router.fetch(new Request('https://example.com/xrpc/com.example.query'));
+
+			expect(response.status).toBe(403);
+			expect(await response.text()).toBe('blocked');
+			expect(handler).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('subscription', () => {
+		it('throws when adding a subscription without a WebSocket adapter', () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const router = new XRPCRouter();
+			expect(() => {
+				router.addSubscription(subscriptionSchema, {
+					async *handler() {},
+				});
+			}).toThrow('WebSocket adapter not configured');
+		});
+
 		it('handles subscriptions', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: null,
 				message: v.object({ random: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
 			router.addSubscription(subscriptionSchema, {
 				async *handler() {
@@ -1048,70 +1168,76 @@ describe('XRPCRouter', () => {
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			await session.closed;
 
-			const frames: Uint8Array[] = [];
-			await new Promise<void>((resolve) => {
-				client.onMessage.subscribe((data) => {
-					frames.push(data);
-				});
-
-				client.onClose.subscribe(() => {
-					resolve();
-				});
-			});
-
-			expect(decodeFrames(frames)).toEqual([{ header: { op: 1 }, body: { random: 123 } }]);
+			expect(decodeFrames(session.frames)).toEqual([{ header: { op: 1 }, body: { random: 123 } }]);
 		});
 
-		it('handles subscription with variants', async () => {
+		it('handles namespaced subscriptions', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			router.addSubscription(
+				{ mainSchema: subscriptionSchema },
+				{
+					async *handler() {
+						yield { seq: 7 };
+					},
+				},
+			);
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			await session.closed;
+
+			expect(decodeFrames(session.frames)).toEqual([{ header: { op: 1 }, body: { seq: 7 } }]);
+		});
+
+		it('handles subscription with relative and external variants', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: null,
 				message: v.variant([
 					v.object({ $type: v.literal('com.example.subscription#foo'), foo: v.string() }),
 					v.object({ $type: v.literal('com.example.subscription#bar'), bar: v.integer() }),
+					v.object({ $type: v.literal('com.other.defs#baz'), baz: v.boolean() }),
 				]),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
 			router.addSubscription(subscriptionSchema, {
 				async *handler() {
 					yield { $type: 'com.example.subscription#foo', foo: 'foo' };
 					yield { $type: 'com.example.subscription#bar', bar: 123 };
+					yield { $type: 'com.other.defs#baz', baz: true };
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			await session.closed;
 
-			const frames: Uint8Array[] = [];
-			await new Promise<void>((resolve) => {
-				client.onMessage.subscribe((data) => {
-					frames.push(data);
-				});
-
-				client.onClose.subscribe(() => {
-					resolve();
-				});
-			});
-
-			expect(decodeFrames(frames)).toEqual([
+			expect(decodeFrames(session.frames)).toEqual([
 				{ header: { op: 1, t: '#foo' }, body: { foo: 'foo' } },
 				{ header: { op: 1, t: '#bar' }, body: { bar: 123 } },
+				{ header: { op: 1, t: 'com.other.defs#baz' }, body: { baz: true } },
 			]);
 		});
 
-		it('handles subscriptions with params', async () => {
+		it('handles subscriptions with params and rejects invalid params before upgrade', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: v.object({ cursor: v.optional(v.integer()) }),
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const upgradeSpy = vi.spyOn(ws.adapter, 'upgrade');
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
 			let receivedCursor: number | undefined;
 
@@ -1122,14 +1248,23 @@ describe('XRPCRouter', () => {
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription?cursor=42`);
+			{
+				const response = await router.fetch(
+					new Request('http://localhost/xrpc/com.example.subscription?cursor=notanint', {
+						headers: { connection: 'upgrade', upgrade: 'websocket' },
+					}),
+				);
 
-			await new Promise<void>((resolve) => {
-				client.onClose.subscribe(() => resolve());
-			});
+				expect(response.status).toBe(400);
+				expect(upgradeSpy).not.toHaveBeenCalled();
+			}
 
-			expect(receivedCursor).toBe(42);
+			{
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription?cursor=42`);
+				await session.closed;
+
+				expect(receivedCursor).toBe(42);
+			}
 		});
 
 		it('handles multiple subscription messages', async () => {
@@ -1138,8 +1273,8 @@ describe('XRPCRouter', () => {
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
 			router.addSubscription(subscriptionSchema, {
 				async *handler() {
@@ -1149,21 +1284,10 @@ describe('XRPCRouter', () => {
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			await session.closed;
 
-			const frames: Uint8Array[] = [];
-			await new Promise<void>((resolve) => {
-				client.onMessage.subscribe((data) => {
-					frames.push(data);
-				});
-
-				client.onClose.subscribe(() => {
-					resolve();
-				});
-			});
-
-			expect(decodeFrames(frames)).toEqual([
+			expect(decodeFrames(session.frames)).toEqual([
 				{ header: { op: 1 }, body: { seq: 1 } },
 				{ header: { op: 1 }, body: { seq: 2 } },
 				{ header: { op: 1 }, body: { seq: 3 } },
@@ -1176,46 +1300,40 @@ describe('XRPCRouter', () => {
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
-			const { promise: aborted, resolve } = Promise.withResolvers<void>();
+			const aborted = Promise.withResolvers<void>();
 			let messageCount = 0;
 
 			router.addSubscription(subscriptionSchema, {
 				async *handler({ signal }) {
-					while (!signal.aborted) {
-						yield { seq: messageCount++ };
+					try {
+						while (!signal.aborted) {
+							yield { seq: messageCount++ };
+						}
+					} finally {
+						aborted.resolve();
 					}
-
-					resolve();
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
-
-			const frames: Uint8Array[] = [];
-			await new Promise<void>((resolve) => {
-				client.onMessage.subscribe((data) => {
-					frames.push(data);
-
-					if (frames.length === 2) {
-						client.dispose();
+			let received = 0;
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+				onMessage(_data, disconnect) {
+					if (++received === 2) {
+						disconnect();
 					}
-				});
-
-				client.onClose.subscribe(() => {
-					resolve();
-				});
+				},
 			});
 
-			expect(decodeFrames(frames)).toEqual([
+			await session.closed;
+			await aborted.promise;
+
+			expect(decodeFrames(session.frames)).toEqual([
 				{ header: { op: 1 }, body: { seq: 0 } },
 				{ header: { op: 1 }, body: { seq: 1 } },
 			]);
-
-			await aborted;
 		});
 
 		it('sends error frame on XRPCSubscriptionError', async () => {
@@ -1224,8 +1342,8 @@ describe('XRPCRouter', () => {
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
 			router.addSubscription(subscriptionSchema, {
 				async *handler() {
@@ -1238,21 +1356,11 @@ describe('XRPCRouter', () => {
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			const closeEvent = await session.closed;
 
-			const frames: Uint8Array[] = [];
-			await new Promise<void>((resolve) => {
-				client.onMessage.subscribe((data) => {
-					frames.push(data);
-				});
-
-				client.onClose.subscribe(() => {
-					resolve();
-				});
-			});
-
-			expect(decodeFrames(frames)).toEqual([
+			expect(closeEvent).toEqual({ code: 1008, reason: 'FutureCursor' });
+			expect(decodeFrames(session.frames)).toEqual([
 				{ header: { op: 1 }, body: { seq: 1 } },
 				{ header: { op: -1 }, body: { error: 'FutureCursor', message: 'Cursor is in the future' } },
 			]);
@@ -1264,8 +1372,8 @@ describe('XRPCRouter', () => {
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const router = new XRPCRouter({ websocket: adapter });
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
 
 			router.addSubscription(subscriptionSchema, {
 				async *handler() {
@@ -1281,15 +1389,46 @@ describe('XRPCRouter', () => {
 			expect(body).toEqual(expect.objectContaining({ error: 'InvalidRequest' }));
 		});
 
-		it('invokes onSocketError for unexpected subscription errors', async () => {
+		it('returns 400 when WebSocket adapter declines the upgrade', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: null,
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
-			const onSocketError = vi.fn();
-			const router = new XRPCRouter({ websocket: adapter, onSocketError });
+			const router = new XRPCRouter({
+				websocket: {
+					upgrade: () => undefined,
+				},
+			});
+
+			router.addSubscription(subscriptionSchema, {
+				async *handler() {},
+			});
+
+			const response = await router.fetch(
+				new Request('http://localhost/xrpc/com.example.subscription', {
+					headers: { connection: 'upgrade', upgrade: 'websocket' },
+				}),
+			);
+
+			expect(response.status).toBe(400);
+			expect(await response.json()).toEqual({
+				error: 'InvalidRequest',
+				message: 'WebSocket upgrade failed',
+			});
+		});
+
+		it('invokes onSocketError for unexpected subscription errors and swallows observer throws', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const ws = createMockWebSocket();
+			const onSocketError = vi.fn(() => {
+				throw new Error('observer boom');
+			});
+			const router = new XRPCRouter({ websocket: ws.adapter, onSocketError });
 
 			router.addSubscription(subscriptionSchema, {
 				// oxlint-disable-next-line require-yield
@@ -1298,50 +1437,156 @@ describe('XRPCRouter', () => {
 				},
 			});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			const closeEvent = await session.closed;
 
-			await new Promise<void>((resolve) => {
-				client.onClose.subscribe((event) => {
-					expect(event).toEqual({ code: 1011, reason: 'internal server error', wasClean: true });
-					resolve();
-				});
-			});
-
+			expect(closeEvent).toEqual({ code: 1011, reason: 'internal server error' });
 			expect(onSocketError).toHaveBeenCalledExactlyOnceWith({
 				error: expect.objectContaining({ message: 'boom' }),
 				request: expect.any(Request),
 			});
 		});
 
-		it('does not invoke onSocketError on XRPCSubscriptionError', async () => {
+		it('does not invoke onSocketError on XRPCSubscriptionError or aborted requests', async () => {
 			const subscriptionSchema = v.subscription('com.example.subscription', {
 				params: null,
 				message: v.object({ seq: v.integer() }),
 			});
 
-			const adapter = new MockWebSocketAdapter();
+			const ws = createMockWebSocket();
 			const onSocketError = vi.fn();
-			const router = new XRPCRouter({ websocket: adapter, onSocketError });
+			const router = new XRPCRouter({ websocket: ws.adapter, onSocketError });
 
-			router.addSubscription(subscriptionSchema, {
-				// oxlint-disable-next-line require-yield
-				async *handler() {
-					throw new XRPCSubscriptionError({ error: 'FutureCursor' });
-				},
-			});
+			{
+				router.addSubscription(subscriptionSchema, {
+					// oxlint-disable-next-line require-yield
+					async *handler() {
+						throw new XRPCSubscriptionError({ error: 'FutureCursor' });
+					},
+				});
 
-			const mock = adapter.attach(router);
-			using client = await mock.subscribe(`/xrpc/com.example.subscription`);
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+				await session.closed;
+			}
 
-			await new Promise<void>((resolve) => {
-				client.onClose.subscribe(() => resolve());
-			});
+			{
+				const controller = new AbortController();
+				router.addSubscription(subscriptionSchema, {
+					// oxlint-disable-next-line require-yield
+					async *handler() {
+						controller.abort();
+						throw new Error('aborted');
+					},
+				});
+
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+					signal: controller.signal,
+				});
+				await session.closed;
+			}
 
 			expect(onSocketError).not.toHaveBeenCalled();
 		});
 	});
 });
+
+interface MockCloseEvent {
+	code: number;
+	reason: string;
+}
+
+interface MockWebSocketOptions {
+	send?: (data: Uint8Array) => void | Promise<void>;
+	drain?: (signal: AbortSignal) => void | Promise<void>;
+}
+
+interface MockSubscriptionSession {
+	frames: Uint8Array[];
+	closed: Promise<MockCloseEvent>;
+	disconnect(): void;
+}
+
+const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
+	let capturedHandler: ((ws: WebSocketConnection) => void | Promise<void>) | null = null;
+
+	const takeHandler = () => {
+		const handler = capturedHandler;
+		capturedHandler = null;
+		return handler;
+	};
+
+	const adapter: WebSocketAdapter = {
+		upgrade(_request, handler) {
+			capturedHandler = handler;
+			return new Response(null);
+		},
+	};
+
+	const subscribe = async (
+		router: XRPCRouter,
+		url: string,
+		subscribeOptions: {
+			signal?: AbortSignal;
+			onMessage?: (data: Uint8Array, disconnect: () => void) => void;
+		} = {},
+	): Promise<MockSubscriptionSession> => {
+		capturedHandler = null;
+
+		const request = new Request(new URL(url, 'http://localhost'), {
+			headers: {
+				upgrade: 'websocket',
+				connection: 'upgrade',
+			},
+			signal: subscribeOptions.signal,
+		});
+
+		await router.fetch(request);
+
+		const handler = takeHandler();
+		if (handler === null) {
+			throw new Error(`WebSocket upgrade succeeded but no handler was set`);
+		}
+
+		const frames: Uint8Array[] = [];
+		const closed = Promise.withResolvers<MockCloseEvent>();
+		const controller = new AbortController();
+		const signal = controller.signal;
+
+		const close = (code = 1000, reason = '') => {
+			if (!signal.aborted) {
+				controller.abort();
+				closed.resolve({ code, reason });
+			}
+		};
+
+		const connection: WebSocketConnection = {
+			signal: signal,
+			send(data) {
+				frames.push(data);
+				subscribeOptions.onMessage?.(data, () => close(1000, ''));
+				return options.send?.(data);
+			},
+			drain() {
+				return options.drain?.(signal);
+			},
+			close,
+		};
+
+		const session: MockSubscriptionSession = {
+			frames,
+			closed: closed.promise,
+			disconnect() {
+				close(1000, '');
+			},
+		};
+
+		void handler(connection);
+
+		return session;
+	};
+
+	return { adapter, subscribe };
+};
 
 interface Frame {
 	header: unknown;
