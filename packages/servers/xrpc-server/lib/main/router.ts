@@ -90,7 +90,7 @@ export interface XRPCRouterOptions {
 }
 
 export class XRPCRouter {
-	#handlers: Record<string, InternalRouteData> = {};
+	#handlers = new Map<string, InternalRouteData>();
 	#handleNotFound: NotFoundHandler;
 	#handleHealthCheck?: HealthCheckHandler;
 	#handleException: ExceptionHandler;
@@ -177,7 +177,7 @@ export class XRPCRouter {
 			}
 		}
 
-		const route = this.#handlers[nsid];
+		const route = this.#handlers.get(nsid);
 		if (route === undefined) {
 			return this.#handleNotFound(request);
 		}
@@ -218,7 +218,7 @@ export class XRPCRouter {
 
 		const handler = config.handler;
 
-		this.#handlers[querySchema.nsid] = {
+		this.#handlers.set(querySchema.nsid, {
 			method: 'GET',
 			handler: async ({ request, url }) => {
 				let params: Record<string, Literal | Literal[]>;
@@ -248,7 +248,7 @@ export class XRPCRouter {
 
 				return new Response(null);
 			},
-		};
+		});
 	}
 
 	addProcedure<TProcedure extends XRPCProcedureMetadata>(
@@ -264,7 +264,7 @@ export class XRPCRouter {
 
 		const handler = config.handler;
 
-		this.#handlers[procedureSchema.nsid] = {
+		this.#handlers.set(procedureSchema.nsid, {
 			method: 'POST',
 			handler: async ({ request, url }) => {
 				let params: Record<string, Literal | Literal[]>;
@@ -331,7 +331,7 @@ export class XRPCRouter {
 
 				return new Response(null);
 			},
-		};
+		});
 	}
 
 	// TConfig preserves literal types in generator yields
@@ -352,7 +352,7 @@ export class XRPCRouter {
 		const handleParams = subscriptionSchema.params ? constructParamsHandler(subscriptionSchema.params) : null;
 		const handler = config.handler;
 
-		this.#handlers[nsid] = {
+		this.#handlers.set(nsid, {
 			method: 'GET',
 			handler: async ({ request, url }) => {
 				{
@@ -440,6 +440,6 @@ export class XRPCRouter {
 
 				return invalidRequest(`WebSocket upgrade failed`);
 			},
-		};
+		});
 	}
 }

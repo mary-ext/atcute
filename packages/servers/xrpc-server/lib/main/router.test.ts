@@ -21,15 +21,24 @@ describe('XRPCRouter', () => {
 			expect(response.status).toBe(404);
 		});
 
-		it('handles undefined XRPC routes', async () => {
+		it('handles undefined XRPC routes including Object.prototype property names', async () => {
 			const mock = vi.fn(defaultNotFoundHandler);
 			const router = new XRPCRouter({ handleNotFound: mock });
 
-			const request = new Request('http://example.com/xrpc/com.example.query', { method: 'GET' });
-			const response = await router.fetch(request);
+			for (const path of [
+				'/xrpc/com.example.query',
+				'/xrpc/toString',
+				'/xrpc/constructor',
+				'/xrpc/__proto__',
+			]) {
+				mock.mockClear();
 
-			expect(mock).toHaveBeenCalledWith(request);
-			expect(response.status).toBe(404);
+				const request = new Request(`http://example.com${path}`, { method: 'GET' });
+				const response = await router.fetch(request);
+
+				expect(mock).toHaveBeenCalledWith(request);
+				expect(response.status).toBe(404);
+			}
 		});
 
 		it('falls through to handleNotFound when handleHealthCheck is not set', async () => {
