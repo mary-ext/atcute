@@ -151,12 +151,15 @@ export class NodeWalker {
 		return frame.idx === frame.node.values.length ? null : frame.node.values[frame.idx]!;
 	}
 
+	/** whether the walker is at the right boundary of its root frame (even if a subtree remains) */
+	get atEnd(): boolean {
+		const bottom = this.#stack.peekBottom();
+		return this.#stack.size === 0 || (bottom !== undefined && this.rpath === bottom.rpath);
+	}
+
 	/** whether the walker has reached the end of the tree */
 	get done(): boolean {
-		const bottom = this.#stack.peekBottom();
-		return (
-			this.#stack.size === 0 || (this.subtree === null && bottom !== undefined && this.rpath === bottom.rpath)
-		);
+		return this.atEnd && (this.#stack.size === 0 || this.subtree === null);
 	}
 
 	/** whether the cursor can advance right within the current node */

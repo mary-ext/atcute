@@ -29,7 +29,7 @@ export class MSTNode {
 	 *
 	 * @internal
 	 */
-	_bytes: Uint8Array<ArrayBuffer> | undefined;
+	_bytes: Uint8Array | undefined;
 
 	/** sorted array of keys stored in this node */
 	readonly keys: readonly string[];
@@ -191,7 +191,7 @@ export class MSTNode {
 	}
 
 	/** lazily computed and cached DAG-CBOR bytes with prefix compression */
-	get bytes(): Uint8Array<ArrayBuffer> {
+	get bytes(): Uint8Array {
 		let bytes = this._bytes;
 		if (bytes === undefined) {
 			const keys = this.keys;
