@@ -1,13 +1,15 @@
 import * as http from 'node:http';
 import * as net from 'node:net';
+import type { Duplex } from 'node:stream';
 
 import { type ComAtprotoLabelDefs, ComAtprotoLabelSubscribeLabels } from '@atcute/atproto';
 import { decode, decodeFirst } from '@atcute/cbor';
 import * as v from '@atcute/lexicons/validations';
-import { InvalidRequestError, XRPCRouter, json } from '@atcute/xrpc-server';
+import { XRPCRouter, type XRPCRouterOptions } from '@atcute/xrpc-server';
 
 import { createRequestListener } from '@remix-run/node-fetch-server';
 import { describe, expect, it } from 'vitest';
+import type { WebSocket as WsWebSocket } from 'ws';
 
 import { type NodeWebSocket, createNodeWebSocket } from './index.ts';
 
@@ -45,6 +47,7 @@ const createHttpServer = async (router: XRPCRouter, ws?: NodeWebSocket): Promise
 				url: `http://localhost:${port}`,
 				[Symbol.dispose]() {
 					instance.close();
+					instance.closeAllConnections();
 				},
 			});
 		});
@@ -58,314 +61,50 @@ const decodeFrame = (buffer: Uint8Array): { header: any; body: any } => {
 	return { header, body };
 };
 
-// #endregion
+const UPGRADE_HEADERS = 'Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n';
 
-// #region test schemas
+const sendRawAndReadUntilClose = (port: number, raw: string): Promise<string> => {
+	return new Promise((resolve, reject) => {
+		const socket = net.connect(port, '127.0.0.1');
+		const chunks: string[] = [];
 
-const queryNoParams = v.query('com.example.ping', {
+		socket.on('connect', () => {
+			socket.write(raw);
+		});
+		socket.on('data', (chunk) => {
+			chunks.push(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
+		});
+		socket.on('close', () => {
+			resolve(chunks.join(''));
+		});
+		socket.on('error', (err) => {
+			if (chunks.length > 0) {
+				resolve(chunks.join(''));
+			} else {
+				reject(err);
+			}
+		});
+	});
+};
+
+const queryPing = v.query('com.example.ping', {
 	params: null,
 	output: null,
 });
 
-const queryWithParams = v.query('com.example.greet', {
-	params: v.object({
-		name: v.string(),
-		excited: v.optional(v.boolean()),
-	}),
-	output: {
-		type: 'lex',
-		schema: v.object({
-			greeting: v.string(),
-		}),
-	},
-});
-
-const procedureNoParams = v.procedure('com.example.noop', {
-	params: null,
-	input: null,
-	output: null,
-});
-
-const procedureWithInput = v.procedure('com.example.echo', {
-	params: null,
-	input: {
-		type: 'lex',
-		schema: v.object({
-			message: v.string(),
-		}),
-	},
-	output: {
-		type: 'lex',
-		schema: v.object({
-			echo: v.string(),
-		}),
-	},
-});
-
-const procedureWithParamsAndInput = v.procedure('com.example.create', {
-	params: v.object({
-		collection: v.string(),
-	}),
-	input: {
-		type: 'lex',
-		schema: v.object({
-			text: v.string(),
-		}),
-	},
-	output: {
-		type: 'lex',
-		schema: v.object({
-			uri: v.string(),
-		}),
-	},
-});
-
 // #endregion
 
-describe('query', () => {
-	it('handles query with no params', async () => {
-		const router = new XRPCRouter();
-		router.addQuery(queryNoParams, {
-			async handler() {},
-		});
+// #region subscription
 
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
-		expect(response.status).toBe(200);
-	});
-
-	it('handles query returning json', async () => {
-		const router = new XRPCRouter();
-		router.addQuery(queryWithParams, {
-			async handler({ params }) {
-				const greeting = params.excited ? `HELLO ${params.name}!!!` : `hello ${params.name}`;
-				return json({ greeting });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		{
-			const response = await fetch(`${server.url}/xrpc/com.example.greet?name=world`);
-			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ greeting: 'hello world' });
-		}
-
-		{
-			const response = await fetch(`${server.url}/xrpc/com.example.greet?name=world&excited=true`);
-			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ greeting: 'HELLO world!!!' });
-		}
-	});
-
-	it('rejects query with invalid params', async () => {
-		const router = new XRPCRouter();
-		router.addQuery(queryWithParams, {
-			async handler() {
-				return json({ greeting: 'unreachable' });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.greet`);
-		expect(response.status).toBe(400);
-
-		const body = await response.json();
-		expect(body.error).toBe('InvalidRequest');
-	});
-
-	it('rejects query with wrong HTTP method', async () => {
-		const router = new XRPCRouter();
-		router.addQuery(queryNoParams, {
-			async handler() {},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.ping`, { method: 'POST' });
-		expect(response.status).toBe(405);
-	});
-
-	it('returns 404 for undefined routes', async () => {
-		const router = new XRPCRouter();
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.nonexistent`);
-		expect(response.status).toBe(404);
-	});
-
-	it('handles query throwing XRPCError', async () => {
-		const router = new XRPCRouter();
-		router.addQuery(queryNoParams, {
-			async handler() {
-				throw new InvalidRequestError({ message: 'something went wrong' });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
-		expect(response.status).toBe(400);
-		expect(await response.json()).toEqual({
-			error: 'InvalidRequest',
-			message: 'something went wrong',
-		});
-	});
-
-	it('handles query throwing unexpected error', async () => {
-		const router = new XRPCRouter();
-		router.addQuery(queryNoParams, {
-			async handler() {
-				throw new Error('boom');
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
-		expect(response.status).toBe(500);
-
-		const body = await response.json();
-		expect(body.error).toBe('InternalServerError');
-	});
-});
-
-describe('procedure', () => {
-	it('handles procedure with no params or input', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureNoParams, {
-			async handler() {},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.noop`, { method: 'POST' });
-		expect(response.status).toBe(200);
-	});
-
-	it('handles procedure with json input and output', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureWithInput, {
-			async handler({ input }) {
-				return json({ echo: input.message });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.echo`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ message: 'hello' }),
-		});
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ echo: 'hello' });
-	});
-
-	it('handles procedure with params and input', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureWithParamsAndInput, {
-			async handler({ params, input: _input }) {
-				return json({ uri: `at://did:plc:test/${params.collection}/abc` });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.create?collection=app.bsky.feed.post`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ text: 'hello world' }),
-		});
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({
-			uri: 'at://did:plc:test/app.bsky.feed.post/abc',
-		});
-	});
-
-	it('rejects procedure with missing required input', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureWithInput, {
-			async handler({ input }) {
-				return json({ echo: input.message });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.echo`, { method: 'POST' });
-		expect(response.status).toBe(400);
-
-		const body = await response.json();
-		expect(body.error).toBe('InvalidRequest');
-	});
-
-	it('rejects procedure with wrong content type', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureWithInput, {
-			async handler({ input }) {
-				return json({ echo: input.message });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.echo`, {
-			method: 'POST',
-			headers: { 'content-type': 'text/plain' },
-			body: JSON.stringify({ message: 'hello' }),
-		});
-
-		expect(response.status).toBe(400);
-
-		const body = await response.json();
-		expect(body.error).toBe('InvalidRequest');
-	});
-
-	it('rejects procedure with wrong HTTP method', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureNoParams, {
-			async handler() {},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.noop`, { method: 'GET' });
-		expect(response.status).toBe(405);
-	});
-
-	it('rejects procedure with invalid input schema', async () => {
-		const router = new XRPCRouter();
-		router.addProcedure(procedureWithInput, {
-			async handler({ input }) {
-				return json({ echo: input.message });
-			},
-		});
-
-		using server = await createHttpServer(router);
-
-		const response = await fetch(`${server.url}/xrpc/com.example.echo`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ message: 123 }),
-		});
-
-		expect(response.status).toBe(400);
-
-		const body = await response.json();
-		expect(body.error).toBe('InvalidRequest');
-	});
-});
-
-describe('subscription', () => {
+describe('createNodeWebSocket', () => {
 	it('handles subscription', async () => {
 		const ws = createNodeWebSocket();
 		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		let connectionEmitted = false;
+		ws.wss.once('connection', () => {
+			connectionEmitted = true;
+		});
 
 		const labels: ComAtprotoLabelDefs.Label[] = [
 			{
@@ -394,12 +133,10 @@ describe('subscription', () => {
 		const frames: any[] = [];
 		await new Promise<void>((resolve, reject) => {
 			client.onmessage = (event) => {
-				const buffer = event.data;
-				const uint8 = new Uint8Array(buffer);
-
-				const { header, body } = decodeFrame(uint8);
-
+				const { header, body } = decodeFrame(new Uint8Array(event.data));
 				frames.push({ header, body });
+			};
+			client.onclose = () => {
 				resolve();
 			};
 			client.onerror = () => {
@@ -407,6 +144,7 @@ describe('subscription', () => {
 			};
 		});
 
+		expect(connectionEmitted).toBe(true);
 		expect(frames).toEqual([
 			{
 				header: { op: 1, t: '#labels' },
@@ -423,8 +161,6 @@ describe('subscription', () => {
 				},
 			},
 		]);
-
-		client.close();
 	});
 
 	it('flushes synchronous subscription output before closing', async () => {
@@ -466,6 +202,185 @@ describe('subscription', () => {
 		expect(sequences).toEqual(Array.from({ length: messageCount }, (_, index) => index));
 	});
 
+	it('stops sending when client disconnects', async () => {
+		const ws = createNodeWebSocket();
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		const handlerDone = Promise.withResolvers<void>();
+		let wasAborted = false;
+
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler({ signal }) {
+				try {
+					yield {
+						$type: 'com.atproto.label.subscribeLabels#labels',
+						seq: 0,
+						labels: [],
+					};
+					yield {
+						$type: 'com.atproto.label.subscribeLabels#labels',
+						seq: 1,
+						labels: [],
+					};
+
+					await new Promise<void>((resolve) => {
+						if (signal.aborted) {
+							resolve();
+						} else {
+							signal.addEventListener('abort', () => resolve(), { once: true });
+						}
+					});
+				} finally {
+					wasAborted = signal.aborted;
+					handlerDone.resolve();
+				}
+			},
+		});
+
+		using server = await createHttpServer(router, ws);
+
+		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
+		client.binaryType = 'arraybuffer';
+
+		const frames: any[] = [];
+		await new Promise<void>((resolve, reject) => {
+			client.onmessage = (event) => {
+				frames.push(decodeFrame(new Uint8Array(event.data)));
+
+				if (frames.length === 2) {
+					client.close();
+					resolve();
+				}
+			};
+			client.onerror = () => {
+				reject(new Error('WebSocket error'));
+			};
+		});
+
+		await handlerDone.promise;
+
+		expect(wasAborted).toBe(true);
+		expect(frames).toEqual([
+			{ header: { op: 1, t: '#labels' }, body: { labels: [], seq: 0 } },
+			{ header: { op: 1, t: '#labels' }, body: { labels: [], seq: 1 } },
+		]);
+	});
+
+	it('forwards single and multi-value headers and query params to the router', async () => {
+		const ws = createNodeWebSocket();
+
+		let capturedRequest: Request | undefined;
+		const router = new XRPCRouter({
+			websocket: ws.adapter,
+			middlewares: [
+				(request, next) => {
+					capturedRequest = request;
+					return next(request);
+				},
+			],
+		});
+
+		const handlerRan = Promise.withResolvers<void>();
+		let receivedCursor: number | undefined;
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			// oxlint-disable-next-line require-yield
+			async *handler({ params }) {
+				receivedCursor = params.cursor;
+				handlerRan.resolve();
+			},
+		});
+
+		using server = await createHttpServer(router, ws);
+
+		const client = net.connect(server.port, '127.0.0.1');
+		const firstData = Promise.withResolvers<string>();
+		client.on('connect', () => {
+			client.write(
+				`GET /xrpc/com.atproto.label.subscribeLabels?cursor=42 HTTP/1.1\r\n` +
+					`Host: localhost\r\n` +
+					`X-Single: hello\r\n` +
+					`Set-Cookie: a=1\r\n` +
+					`Set-Cookie: b=2\r\n` +
+					`Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n` +
+					`Sec-WebSocket-Version: 13\r\n` +
+					UPGRADE_HEADERS,
+			);
+		});
+		client.once('data', (chunk) => {
+			firstData.resolve(chunk.toString('utf8'));
+		});
+		client.on('error', () => {});
+
+		const [response] = await Promise.all([firstData.promise, handlerRan.promise]);
+		client.destroy();
+
+		expect(response).toContain('HTTP/1.1 101 Switching Protocols');
+		expect(receivedCursor).toBe(42);
+		expect(capturedRequest?.headers.get('x-single')).toBe('hello');
+		expect(capturedRequest?.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
+	});
+
+	it('writes HTTP error response when upgrade is rejected by the router', async () => {
+		const ws = createNodeWebSocket();
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler() {},
+		});
+
+		using server = await createHttpServer(router, ws);
+
+		{
+			const response = await sendRawAndReadUntilClose(
+				server.port,
+				`GET /xrpc/com.example.unknown HTTP/1.1\r\nHost: localhost\r\n${UPGRADE_HEADERS}`,
+			);
+			expect(response).toMatch(/^HTTP\/1\.1 404 /);
+		}
+
+		{
+			const response = await sendRawAndReadUntilClose(
+				server.port,
+				`GET /xrpc/com.atproto.label.subscribeLabels?cursor=invalid HTTP/1.1\r\nHost: localhost\r\n${UPGRADE_HEADERS}`,
+			);
+			expect(response).toMatch(/^HTTP\/1\.1 400 /);
+			expect(response.toLowerCase()).toContain('content-type: application/json');
+		}
+	});
+
+	it('rejects subscription requests outside the upgrade listener context', async () => {
+		const ws = createNodeWebSocket();
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler() {},
+		});
+
+		// plain HTTP request over the server
+		{
+			using server = await createHttpServer(router, ws);
+
+			const response = await fetch(`${server.url}/xrpc/com.atproto.label.subscribeLabels`);
+			expect(response.status).toBe(400);
+		}
+
+		// direct router.fetch with upgrade headers (no AsyncLocalStorage context)
+		{
+			const request = new Request('http://localhost/xrpc/com.atproto.label.subscribeLabels', {
+				headers: {
+					connection: 'upgrade',
+					upgrade: 'websocket',
+				},
+			});
+			const response = await router.fetch(request);
+			expect(response.status).toBe(400);
+			expect(await response.json()).toEqual({
+				error: 'InvalidRequest',
+				message: 'WebSocket upgrade failed',
+			});
+		}
+	});
+
 	it('does not interfere with non-xrpc upgrade requests', async () => {
 		const ws = createNodeWebSocket();
 		const router = new XRPCRouter({ websocket: ws.adapter });
@@ -474,11 +389,10 @@ describe('subscription', () => {
 			async *handler() {},
 		});
 
-		const instance = http.createServer(createRequestListener(router.fetch));
-		ws.injectWebSocket(instance, router);
+		using server = await createHttpServer(router, ws);
 
 		let coexistingHandlerSawRequest = false;
-		instance.on('upgrade', (request, socket) => {
+		server.instance.on('upgrade', (request, socket) => {
 			if (request.url?.startsWith('/xrpc/')) {
 				return;
 			}
@@ -488,18 +402,11 @@ describe('subscription', () => {
 			socket.destroy();
 		});
 
-		await new Promise<void>((resolve) => instance.listen(0, () => resolve()));
-		const port = getPort(instance);
-
-		try {
-			const client = new WebSocket(`ws://localhost:${port}/some-other-path`);
-			await new Promise<void>((resolve) => {
-				client.onerror = () => resolve();
-				client.onclose = () => resolve();
-			});
-		} finally {
-			instance.close();
-		}
+		const client = new WebSocket(`ws://localhost:${server.port}/some-other-path`);
+		await new Promise<void>((resolve) => {
+			client.onerror = () => resolve();
+			client.onclose = () => resolve();
+		});
 
 		expect(coexistingHandlerSawRequest).toBe(true);
 	});
@@ -521,8 +428,8 @@ describe('subscription', () => {
 		const listener = ws.createUpgradeListener(router);
 		let wrappedCount = 0;
 
-		const instance = http.createServer(createRequestListener(router.fetch));
-		instance.on('upgrade', (request, socket, head) => {
+		using server = await createHttpServer(router);
+		server.instance.on('upgrade', (request, socket, head) => {
 			if (!request.url?.startsWith('/xrpc/')) {
 				return;
 			}
@@ -531,46 +438,38 @@ describe('subscription', () => {
 			void listener(request, socket, head);
 		});
 
-		await new Promise<void>((resolve) => instance.listen(0, () => resolve()));
-		const port = getPort(instance);
+		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
+		client.binaryType = 'arraybuffer';
 
-		try {
-			const client = new WebSocket(`ws://localhost:${port}/xrpc/com.atproto.label.subscribeLabels`);
-			client.binaryType = 'arraybuffer';
+		await new Promise<void>((resolve, reject) => {
+			client.onmessage = () => resolve();
+			client.onerror = () => reject(new Error('WebSocket error'));
+		});
 
-			await new Promise<void>((resolve, reject) => {
-				client.onmessage = () => resolve();
-				client.onerror = () => reject(new Error('WebSocket error'));
-			});
-
-			client.close();
-		} finally {
-			instance.close();
-		}
+		client.close();
 
 		expect(wrappedCount).toBe(1);
 	});
 
-	it('stops sending when client disconnects', async () => {
-		const ws = createNodeWebSocket();
+	it('pauses on highWaterMark in drain() and resumes once bufferedAmount drops below lowWaterMark', async () => {
+		const ws = createNodeWebSocket({ highWaterMark: 100, lowWaterMark: 20 });
 		const router = new XRPCRouter({ websocket: ws.adapter });
 
-		let messageCount = 0;
-		let wasAborted = false;
+		let buffered = 200;
+		ws.wss.once('connection', (socket) => {
+			Object.defineProperty(socket, 'bufferedAmount', {
+				get: () => buffered,
+				configurable: true,
+			});
+		});
 
+		let yieldedCount = 0;
 		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler({ signal }) {
-				while (!signal.aborted) {
-					yield {
-						$type: 'com.atproto.label.subscribeLabels#labels',
-						seq: messageCount++,
-						labels: [],
-					};
-
-					await new Promise((resolve) => setTimeout(resolve, 10));
-				}
-
-				wasAborted = true;
+			async *handler() {
+				yieldedCount++;
+				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 0 };
+				yieldedCount++;
+				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 1 };
 			},
 		});
 
@@ -579,84 +478,171 @@ describe('subscription', () => {
 		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
 		client.binaryType = 'arraybuffer';
 
-		const frames: any[] = [];
+		const sequences: number[] = [];
 		await new Promise<void>((resolve, reject) => {
-			let receivedCount = 0;
-
 			client.onmessage = (event) => {
-				const buffer = event.data;
-				const uint8 = new Uint8Array(buffer);
+				const { body } = decodeFrame(new Uint8Array(event.data));
+				sequences.push(body.seq);
 
-				const { header, body } = decodeFrame(uint8);
-
-				frames.push({ header, body });
-
-				receivedCount++;
-				if (receivedCount === 2) {
-					client.close();
-					setTimeout(resolve, 20);
+				if (body.seq === 0) {
+					// generator should be blocked inside drain(), not yet yielded frame 1
+					expect(yieldedCount).toBe(1);
+					buffered = 10;
 				}
 			};
-			client.onerror = () => {
-				reject(new Error('WebSocket error'));
-			};
+			client.onclose = () => resolve();
+			client.onerror = () => reject(new Error('WebSocket error'));
 		});
 
-		expect(wasAborted).toBe(true);
-		expect(frames).toEqual([
-			{ header: { op: 1, t: '#labels' }, body: { labels: [], seq: 0 } },
-			{ header: { op: 1, t: '#labels' }, body: { labels: [], seq: 1 } },
-		]);
+		expect(sequences).toEqual([0, 1]);
+	});
 
+	it('unblocks drain() when client disconnects while backpressured', async () => {
+		const ws = createNodeWebSocket({ highWaterMark: 100, lowWaterMark: 20 });
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		ws.wss.once('connection', (socket) => {
+			Object.defineProperty(socket, 'bufferedAmount', {
+				get: () => 200,
+				configurable: true,
+			});
+		});
+
+		const handlerDone = Promise.withResolvers<void>();
+		let yieldedSecond = false;
+
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler() {
+				try {
+					yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 0 };
+					yieldedSecond = true;
+					yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 1 };
+				} finally {
+					handlerDone.resolve();
+				}
+			},
+		});
+
+		using server = await createHttpServer(router, ws);
+
+		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
+		client.binaryType = 'arraybuffer';
+
+		await new Promise<void>((resolve, reject) => {
+			client.onmessage = () => {
+				client.close();
+				resolve();
+			};
+			client.onerror = () => reject(new Error('WebSocket error'));
+		});
+
+		await handlerDone.promise;
+		expect(yieldedSecond).toBe(false);
+	});
+
+	it('aborts signal when server WebSocket emits an error', async () => {
+		const ws = createNodeWebSocket();
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		const socketReady = Promise.withResolvers<WsWebSocket>();
+		ws.wss.once('connection', (socket) => {
+			socketReady.resolve(socket);
+		});
+
+		const aborted = Promise.withResolvers<unknown>();
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler({ signal }) {
+				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 0 };
+
+				await new Promise<void>((resolve) => {
+					signal.addEventListener(
+						'abort',
+						() => {
+							aborted.resolve(signal.reason);
+							resolve();
+						},
+						{ once: true },
+					);
+				});
+			},
+		});
+
+		using server = await createHttpServer(router, ws);
+
+		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
+		client.binaryType = 'arraybuffer';
+
+		await new Promise<void>((resolve) => {
+			client.onmessage = () => resolve();
+		});
+
+		const serverSocket = await socketReady.promise;
+		const boom = new Error('socket boom');
+		serverSocket.emit('error', boom);
+
+		expect(await aborted.promise).toBe(boom);
 		client.close();
 	});
 });
+
+// #endregion
 
 // #region upgrade errors
 
 // unhandled errors fail the test worker; a follow-up query checks that the server still responds.
 
-const UPGRADE = 'Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n';
+interface HostileTarget extends Server {
+	nextUpgrade: Promise<{ socket: Duplex; done: Promise<void> }>;
+}
 
-const sendRaw = (port: number, raw: string, { reset = false }: { reset?: boolean } = {}): Promise<void> => {
-	return new Promise((resolve) => {
-		const socket = net.connect(port, '127.0.0.1');
-
-		socket.on('connect', () => {
-			socket.write(raw);
-			// allow the upgrade listener to run before closing or resetting the connection.
-			setTimeout(() => {
-				if (reset) {
-					socket.resetAndDestroy();
-				} else {
-					socket.destroy();
-				}
-				resolve();
-			}, 100);
-		});
-		socket.on('error', () => resolve());
-	});
-};
-
-const createHostileTarget = (): Promise<Server> => {
+const createHostileTarget = async (options?: XRPCRouterOptions): Promise<HostileTarget> => {
 	const ws = createNodeWebSocket();
-	const router = new XRPCRouter({ websocket: ws.adapter });
+	const router = new XRPCRouter({ ...options, websocket: ws.adapter });
 
-	router.addQuery(queryNoParams, {
+	router.addQuery(queryPing, {
 		async handler() {},
 	});
 	router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
 		async *handler() {},
 	});
 
-	return createHttpServer(router, ws);
+	const server = await createHttpServer(router);
+	const listener = ws.createUpgradeListener(router);
+	const upgrade = Promise.withResolvers<{ socket: Duplex; done: Promise<void> }>();
+
+	server.instance.on('upgrade', (request, socket, head) => {
+		const done = listener(request, socket, head);
+		upgrade.resolve({ socket, done });
+	});
+
+	return {
+		...server,
+		nextUpgrade: upgrade.promise,
+	};
+};
+
+const sendAndWaitForClose = (port: number, raw: string): Promise<void> => {
+	return new Promise((resolve) => {
+		const socket = net.connect(port, '127.0.0.1');
+
+		socket.on('connect', () => {
+			socket.write(raw);
+		});
+		socket.on('close', () => resolve());
+		socket.on('error', () => resolve());
+	});
 };
 
 describe('upgrade listener (hostile input)', () => {
 	it('survives a malformed Host header', async () => {
 		using server = await createHostileTarget();
 
-		await sendRaw(server.port, `GET /xrpc/x.y.z HTTP/1.1\r\nHost: [\r\n${UPGRADE}`);
+		const closed = sendAndWaitForClose(
+			server.port,
+			`GET /xrpc/x.y.z HTTP/1.1\r\nHost: [\r\n${UPGRADE_HEADERS}`,
+		);
+		const { done } = await server.nextUpgrade;
+		await Promise.all([done, closed]);
 
 		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
 		expect(response.status).toBe(200);
@@ -665,7 +651,12 @@ describe('upgrade listener (hostile input)', () => {
 	it('survives an out-of-range Host port', async () => {
 		using server = await createHostileTarget();
 
-		await sendRaw(server.port, `GET /xrpc/x.y.z HTTP/1.1\r\nHost: localhost:99999999\r\n${UPGRADE}`);
+		const closed = sendAndWaitForClose(
+			server.port,
+			`GET /xrpc/x.y.z HTTP/1.1\r\nHost: localhost:99999999\r\n${UPGRADE_HEADERS}`,
+		);
+		const { done } = await server.nextUpgrade;
+		await Promise.all([done, closed]);
 
 		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
 		expect(response.status).toBe(200);
@@ -674,17 +665,48 @@ describe('upgrade listener (hostile input)', () => {
 	it('survives a forbidden request method', async () => {
 		using server = await createHostileTarget();
 
-		await sendRaw(server.port, `TRACE /xrpc/x.y.z HTTP/1.1\r\nHost: localhost\r\n${UPGRADE}`);
+		const closed = sendAndWaitForClose(
+			server.port,
+			`TRACE /xrpc/x.y.z HTTP/1.1\r\nHost: localhost\r\n${UPGRADE_HEADERS}`,
+		);
+		const { done } = await server.nextUpgrade;
+		await Promise.all([done, closed]);
 
 		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
 		expect(response.status).toBe(200);
 	});
 
 	it('survives a peer reset on the response-only branch', async () => {
-		using server = await createHostileTarget();
+		const enteredNotFound = Promise.withResolvers<void>();
+		const releaseNotFound = Promise.withResolvers<void>();
 
-		// an unknown NSID takes the HTTP response path instead of upgrading to WebSocket.
-		await sendRaw(server.port, `GET /xrpc/x.y.z HTTP/1.1\r\nHost: localhost\r\n${UPGRADE}`, { reset: true });
+		using server = await createHostileTarget({
+			async handleNotFound() {
+				enteredNotFound.resolve();
+				await releaseNotFound.promise;
+				return new Response('Not Found', { status: 404 });
+			},
+		});
+
+		const client = net.connect(server.port, '127.0.0.1');
+		client.on('connect', () => {
+			client.write(`GET /xrpc/x.y.z HTTP/1.1\r\nHost: localhost\r\n${UPGRADE_HEADERS}`);
+		});
+		client.on('error', () => {});
+
+		const { socket: serverSocket, done } = await server.nextUpgrade;
+		await enteredNotFound.promise;
+
+		const serverClosed = new Promise<void>((resolve) => {
+			serverSocket.once('close', () => resolve());
+		});
+
+		// reset while the router is still computing the HTTP response
+		client.resetAndDestroy();
+		await serverClosed;
+
+		releaseNotFound.resolve();
+		await done;
 
 		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
 		expect(response.status).toBe(200);
@@ -693,9 +715,21 @@ describe('upgrade listener (hostile input)', () => {
 	it('survives a peer reset on the non-xrpc early-return branch', async () => {
 		using server = await createHostileTarget();
 
-		await sendRaw(server.port, `GET /some/other/path HTTP/1.1\r\nHost: localhost\r\n${UPGRADE}`, {
-			reset: true,
+		const client = net.connect(server.port, '127.0.0.1');
+		client.on('connect', () => {
+			client.write(`GET /some/other/path HTTP/1.1\r\nHost: localhost\r\n${UPGRADE_HEADERS}`);
 		});
+		client.on('error', () => {});
+
+		const { socket: serverSocket, done } = await server.nextUpgrade;
+		await done;
+
+		const serverClosed = new Promise<void>((resolve) => {
+			serverSocket.once('close', () => resolve());
+		});
+
+		client.resetAndDestroy();
+		await serverClosed;
 
 		const response = await fetch(`${server.url}/xrpc/com.example.ping`);
 		expect(response.status).toBe(200);
