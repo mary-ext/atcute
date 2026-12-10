@@ -1,30 +1,45 @@
 import type { CarEntry } from '@atcute/car';
 import * as CAR from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
-import { type CidLink, toLinkBytes } from '@atcute/cid';
+import type { CidLink } from '@atcute/cid';
 import type { PublicKey } from '@atcute/crypto';
 import type { AtprotoDid } from '@atcute/lexicons/syntax';
-import { isNodeData } from '@atcute/mst';
 
-import { isCommit } from './types.ts';
-import { assert } from './utils.ts';
+import {
+	CommitVerificationError,
+	InvalidMstNodeError,
+	InvalidProofError,
+	MissingBlockError,
+} from './errors.ts';
+import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, decodeMstKey } from './mst/key.ts';
+import { isNodeData } from './mst/types.ts';
+import { assertDagCborCid } from './storage.ts';
+import { type Commit, isCommit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
-import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, decodeMstKey } from './utils/mst.ts';
 
-type BlockMap = CidMap<CarEntry>;
+type EntryMap = CidMap<CarEntry>;
 
+/** result returned by {@link verifyRecord} */
 export interface VerifiedRecord {
 	/** CID of the record */
 	cid: string;
 	/** decoded record data */
 	record: unknown;
+	/** verified commit block containing this record */
+	commit: Commit;
 }
 
+/** options for {@link verifyRecord} */
 export interface VerifyRecordOptions {
+	/** expected repository DID; rejected if the commit's DID differs */
 	did?: AtprotoDid;
+	/** collection of the target record */
 	collection: string;
+	/** record key of the target record */
 	rkey: string;
+	/** signing key to verify the commit signature against; skipped if omitted */
 	publicKey?: PublicKey;
+	/** CAR archive bytes (full export or compact inclusion proof) */
 	carBytes: Uint8Array;
 }
 
@@ -37,13 +52,14 @@ export interface VerifyRecordOptions {
  * the signed commit. it does not validate the overall tree shape (depth layering, sibling ordering) — that is
  * a separate, whole-repo concern and is not required to prove a single record's inclusion.
  *
- * @param options.did expected repository DID; rejected if the commit's DID differs
- * @param options.collection collection of the target record
- * @param options.rkey record key of the target record
- * @param options.publicKey signing key to verify the commit signature against; skipped if omitted
- * @param options.carBytes the CAR archive bytes
- * @returns the target record's CID and decoded data
- * @throws if the CAR is malformed, the DID or signature is invalid, or the record cannot be found
+ * @param options verification options and CAR bytes
+ * @returns the target record's CID, decoded data, and verified commit
+ * @throws {CommitVerificationError} if the commit is invalid, the DID differs, or signature verification
+ *   fails
+ * @throws {InvalidProofError} if the CAR has no root/blocks or the record cannot be found
+ * @throws {MissingBlockError} if the root commit block is missing from the CAR
+ * @throws {InvalidMstNodeError} if an MST node on the descended path is malformed or exceeds depth/entry
+ *   limits
  * @throws {CAR.CarBlockMismatchError} if a block on the record's path does not match its CID
  */
 export const verifyRecord = async ({
@@ -56,26 +72,34 @@ export const verifyRecord = async ({
 	// index blocks without hashing them; the descent verifies each block it actually reads, so an unrelated
 	// bad block never costs work and partial proofs (with unlinked blocks omitted) are fine
 	const reader = CAR.fromUint8Array(carBytes, { verifyBlocks: false });
-	assert(reader.header.data.roots.length >= 1, `car must have at least one root`);
+	if (reader.header.data.roots.length < 1) {
+		throw new InvalidProofError(`car must have at least one root`);
+	}
 
-	const blockmap: BlockMap = new CidMap();
+	const blockmap: EntryMap = new CidMap();
 	let count = 0;
 	for (const entry of reader) {
 		blockmap.set(entry.cid.bytes, entry);
 		count++;
 	}
 
-	assert(count >= 1, `car must have at least one block`);
+	if (count < 1) {
+		throw new InvalidProofError(`car must have at least one block`);
+	}
 
 	const root = reader.header.data.roots[0]!;
 	const commitEntry = loadVerified(blockmap, root);
-	assert(commitEntry !== undefined, `cid not found in blockmap; cid=${root.$link}`);
+	if (commitEntry === undefined) {
+		throw new MissingBlockError(root.$link, 'commit');
+	}
 
 	const commit = CBOR.decode(commitEntry.bytes);
-	assert(isCommit(commit), `expected commit block`);
+	if (!isCommit(commit)) {
+		throw new CommitVerificationError(`expected commit block; cid=${root.$link}`);
+	}
 
-	if (did !== undefined) {
-		assert(commit.did === did, `did in commit does not match expected did`);
+	if (did !== undefined && commit.did !== did) {
+		throw new CommitVerificationError(`did in commit does not match expected did`);
 	}
 
 	if (publicKey) {
@@ -84,27 +108,27 @@ export const verifyRecord = async ({
 		const data = CBOR.encode(unsigned);
 		const valid = await publicKey.verify(CBOR.fromBytes(sig), data);
 
-		assert(valid, `signature verification failed`);
+		if (!valid) {
+			throw new CommitVerificationError(`signature verification failed`);
+		}
 	}
 
 	const targetKey = `${collection}/${rkey}`;
 	const found = descend(blockmap, commit.data, targetKey);
-	assert(found !== null, `could not find record in car`);
+	if (found === null) {
+		throw new InvalidProofError(`could not find record in car`);
+	}
 
-	return found;
+	return {
+		cid: found.cid,
+		record: found.record,
+		commit,
+	};
 };
 
-/**
- * looks up a block and verifies that its bytes hash to its CID
- *
- * @param blockmap CAR entries keyed by CID
- * @param link the CID link to read
- * @returns the verified entry, or undefined if the block is absent
- * @throws {CAR.CarBlockMismatchError} if the block's bytes do not match its CID
- * @internal
- */
-const loadVerified = (blockmap: BlockMap, link: CidLink): CarEntry | undefined => {
-	const entry = blockmap.get(toLinkBytes(link));
+const loadVerified = (blockmap: EntryMap, link: CidLink): CarEntry | undefined => {
+	const cidBytes = assertDagCborCid(link);
+	const entry = blockmap.get(cidBytes);
 	if (entry !== undefined) {
 		CAR.verifyBlock(entry.cid, entry.bytes);
 	}
@@ -112,23 +136,15 @@ const loadVerified = (blockmap: BlockMap, link: CidLink): CarEntry | undefined =
 	return entry;
 };
 
-/**
- * descends an MST toward a target key, following only the sub-tree whose key range can contain it
- *
- * @param blockmap CAR entries keyed by CID
- * @param pointer a CID link to the current MST node
- * @param targetKey the full repo path being located
- * @param depth current traversal depth, used to bound recursion
- * @returns the record if found, or null if it is not present on the descended path
- * @internal
- */
 const descend = (
-	blockmap: BlockMap,
+	blockmap: EntryMap,
 	pointer: CidLink,
 	targetKey: string,
 	depth: number = 0,
-): VerifiedRecord | null => {
-	assert(depth <= MAX_MST_DEPTH, `mst is too deep; depth=${depth}`);
+): { cid: string; record: unknown } | null => {
+	if (depth > MAX_MST_DEPTH) {
+		throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+	}
 
 	const block = loadVerified(blockmap, pointer);
 	if (block === undefined) {
@@ -137,10 +153,14 @@ const descend = (
 	}
 
 	const node = CBOR.decode(block.bytes);
-	assert(isNodeData(node), `invalid mst node; cid=${pointer.$link}`);
+	if (!isNodeData(node)) {
+		throw new InvalidMstNodeError(`invalid mst node`, pointer.$link);
+	}
 
 	const entries = node.e;
-	assert(entries.length <= MAX_NODE_ENTRIES, `mst node has too many entries; count=${entries.length}`);
+	if (entries.length > MAX_NODE_ENTRIES) {
+		throw new InvalidMstNodeError(`mst node has too many entries; count=${entries.length}`, pointer.$link);
+	}
 
 	// scan entries in key order; `subtree` tracks the sub-tree holding keys just before the current entry. the
 	// target either matches an entry exactly, or falls into the one sub-tree whose range covers it
@@ -166,15 +186,7 @@ const descend = (
 	return subtree !== null ? descend(blockmap, subtree, targetKey, depth + 1) : null;
 };
 
-/**
- * reads and verifies a record block
- *
- * @param blockmap CAR entries keyed by CID
- * @param pointer a CID link to the record block
- * @returns the record if present, or null if its block is absent
- * @internal
- */
-const loadRecord = (blockmap: BlockMap, pointer: CidLink): VerifiedRecord | null => {
+const loadRecord = (blockmap: EntryMap, pointer: CidLink): { cid: string; record: unknown } | null => {
 	const block = loadVerified(blockmap, pointer);
 	if (block === undefined) {
 		return null;

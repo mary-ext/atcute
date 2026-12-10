@@ -3,6 +3,7 @@ import * as CBOR from '@atcute/cbor';
 import { type Bytes, isBytes } from '@atcute/cbor';
 import { type CidLink, isCidLink } from '@atcute/cid';
 
+/** represents a single record entry read from a repository CAR archive */
 export class RepoEntry {
 	/** the collection this record belongs to */
 	readonly collection: string;
@@ -21,7 +22,7 @@ export class RepoEntry {
 		this.carEntry = carEntry;
 	}
 
-	/** raw contents of this record */
+	/** raw CBOR contents of this record */
 	get bytes(): Uint8Array {
 		return this.carEntry.bytes;
 	}
@@ -42,19 +43,28 @@ export interface RepoReaderOptions {
 	verifyBlocks?: boolean;
 }
 
-/** commit object */
-export interface Commit {
+/** unsigned AT Protocol v3 repository commit object */
+export interface UnsignedCommit {
+	/** repository format version (always 3) */
 	version: 3;
+	/** DID of the repository owner */
 	did: string;
+	/** CID of the root MST node */
 	data: CidLink;
+	/** monotonically increasing revision TID */
 	rev: string;
-	sig: Bytes;
 	/** backwards compatibility with v2, history bookkeeping is not required */
 	prev: CidLink | null;
 }
 
+/** signed AT Protocol v3 repository commit object */
+export interface Commit extends UnsignedCommit {
+	/** cryptographic signature over the DAG-CBOR-encoded {@link UnsignedCommit} */
+	sig: Bytes;
+}
+
 /**
- * checks if value is a valid commit object
+ * checks if value is a valid signed v3 commit object
  *
  * @param value value to check
  * @returns true if the value is a valid commit object, false otherwise

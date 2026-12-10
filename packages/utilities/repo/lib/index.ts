@@ -1,6 +1,10 @@
-export { isCommit } from './types.ts';
-export type { Commit, RepoEntry, RepoReaderOptions } from './types.ts';
-
+export * from './errors.ts';
+export * from './mst/key.ts';
+export * from './mst/node.ts';
+export * from './mst/types.ts';
+export * from './mst/walker.ts';
 export * from './reader.ts';
+export * from './storage.ts';
 export * from './streamed-reader.ts';
+export * from './types.ts';
 export * from './verify.ts';
