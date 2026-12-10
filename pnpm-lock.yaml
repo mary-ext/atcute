@@ -1248,31 +1248,6 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
-  packages/utilities/mst:
-    dependencies:
-      '@atcute/cbor':
-        specifier: workspace:^
-        version: link:../cbor
-      '@atcute/cid':
-        specifier: workspace:^
-        version: link:../cid
-      '@atcute/uint8array':
-        specifier: workspace:^
-        version: link:../../misc/uint8array
-    devDependencies:
-      '@atcute/tid':
-        specifier: workspace:^
-        version: link:../tid
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
-
   packages/utilities/multibase:
     dependencies:
       '@atcute/uint8array':
@@ -1306,9 +1281,6 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
-      '@atcute/mst':
-        specifier: workspace:^
-        version: link:../mst
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array

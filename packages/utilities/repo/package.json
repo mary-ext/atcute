@@ -1,9 +1,10 @@
 {
 	"name": "@atcute/repo",
 	"version": "2.0.0",
-	"description": "AT Protocol repository decoder for AT Protocol.",
+	"description": "AT Protocol repository, MST, commit, and proof utilities.",
 	"keywords": [
 		"atproto",
+		"mst",
 		"repo"
 	],
 	"license": "0BSD",
@@ -18,7 +19,18 @@
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
-		".": "./dist/index.js"
+		".": "./dist/index.js",
+		"./commit": "./dist/commit.js",
+		"./errors": "./dist/errors.js",
+		"./mst": "./dist/mst/index.js",
+		"./mst/async": "./dist/mst/async.js",
+		"./mst/node": "./dist/mst/node.js",
+		"./mst/sync": "./dist/mst/sync.js",
+		"./reader": "./dist/reader.js",
+		"./storage": "./dist/storage.js",
+		"./streamed-reader": "./dist/streamed-reader.js",
+		"./verify": "./dist/verify.js",
+		"./writer": "./dist/writer.js"
 	},
 	"publishConfig": {
 		"access": "public"
@@ -34,7 +46,6 @@
 		"@atcute/cid": "workspace:^",
 		"@atcute/crypto": "workspace:^",
 		"@atcute/lexicons": "workspace:^",
-		"@atcute/mst": "workspace:^",
 		"@atcute/uint8array": "workspace:^",
 		"@mary-ext/ds-queue": "^0.1.0"
 	},
@@ -46,6 +57,7 @@
 	"peerDependencies": {
 		"@atcute/cbor": "^2.0.0",
 		"@atcute/cid": "^2.5.0",
+		"@atcute/crypto": "^3.0.0",
 		"@atcute/lexicons": "^3.0.0"
 	}
 }
