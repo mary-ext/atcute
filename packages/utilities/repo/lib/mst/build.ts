@@ -14,20 +14,18 @@ interface OpenLayer {
 
 /** result returned by {@link buildMstFromEntries} */
 export interface BuiltMst {
-	/** CID link of the root MST node */
+	/** root MST node CID */
 	root: CidLink;
-	/** all MST node blocks belonging to the built tree */
+	/** MST node blocks in the tree */
 	blocks: BlockMap;
 }
 
 /**
- * constructs an MST bottom-up in O(N) time from an iterable of `[key, value]` entries in strict ascending key
- * order. avoids intermediate node allocations and redundant hashing when importing or rebuilding
- * repositories.
+ * builds an MST from `[key, value]` entries in strictly ascending key order
  *
- * @param entries iterable of `[key, value]` pairs sorted in strictly ascending byte/code-unit order
- * @returns the root MST CID and a {@link BlockMap} containing every node block in the tree
- * @throws {InvalidMstKeyError} if any key is not a valid MST key
+ * @param entries iterable of `[key, value]` pairs sorted in strictly ascending order
+ * @returns root CID and MST node blocks
+ * @throws {InvalidMstKeyError} if any key is invalid
  * @throws {InvalidMstNodeError} if entries are out of order, duplicated, or exceed `MAX_NODE_ENTRIES`
  */
 export const buildMstFromEntries = (entries: Iterable<readonly [key: string, value: CidLink]>): BuiltMst => {

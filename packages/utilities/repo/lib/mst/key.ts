@@ -5,17 +5,12 @@ import { InvalidMstKeyError, InvalidMstNodeError } from '../errors.ts';
 
 import type { TreeEntry } from './types.ts';
 
-/**
- * maximum MST traversal depth before a tree is rejected. repositories are reproducible from their contents,
- * so legitimate trees are shallow (well under this); the cap exists to bound recursion and prevent stack
- * overflow from a hostile archive chaining nodes arbitrarily deep.
- */
+// legitimate MSTs are shallow; the cap bounds recursion against hostile archives
+/** maximum MST traversal depth */
 export const MAX_MST_DEPTH = 256;
 
-/**
- * maximum number of entries in a single MST node. bounds per-node work against key-mining attacks that pack
- * many entries into one node to amplify storage and processing cost.
- */
+// bounds per-node work against key-mining attacks
+/** maximum number of entries in a single MST node */
 export const MAX_NODE_ENTRIES = 8192;
 
 const MST_KEY_RE = /^[a-zA-Z0-9_~.:-]+\/[a-zA-Z0-9_~.:-]+$/;
@@ -23,8 +18,8 @@ const MST_KEY_RE = /^[a-zA-Z0-9_~.:-]+\/[a-zA-Z0-9_~.:-]+$/;
 /**
  * checks if a string is a valid MST key (`collection/rkey`)
  *
- * @param str the string to validate
- * @returns true if the string matches MST key rules, false otherwise
+ * @param str string to validate
+ * @returns true if valid
  */
 export const isMstKey = (str: string): boolean => {
 	return str.length >= 3 && str.length <= 1024 && MST_KEY_RE.test(str);
@@ -33,8 +28,8 @@ export const isMstKey = (str: string): boolean => {
 /**
  * asserts that a string is a valid MST key
  *
- * @param str the string to validate
- * @throws {InvalidMstKeyError} if the string is not a valid MST key
+ * @param str string to validate
+ * @throws {InvalidMstKeyError} if `str` is not a valid MST key
  */
 export const assertMstKey = (str: string): void => {
 	if (!isMstKey(str)) {
@@ -43,11 +38,10 @@ export const assertMstKey = (str: string): void => {
 };
 
 /**
- * splits a validated MST key into its collection and record key. the key must already be validated (see
- * {@link isMstKey} / {@link decodeMstKey}).
+ * splits a validated MST key into its collection and record key
  *
- * @param key the full MST key (`collection/rkey`)
- * @returns the collection and record key
+ * @param key validated MST key (`collection/rkey`)
+ * @returns collection and record key
  */
 export const parseMstKey = (key: string): { collection: string; rkey: string } => {
 	const slash = key.indexOf('/');
@@ -55,10 +49,10 @@ export const parseMstKey = (key: string): { collection: string; rkey: string } =
 };
 
 /**
- * encodes a key string as bytes (fast ASCII copy with UTF-8 fallback)
+ * encodes a key string to bytes
  *
- * @param key the key string to encode
- * @returns the encoded bytes
+ * @param key key string
+ * @returns encoded bytes
  * @internal
  */
 export const encodeKey = (key: string): Uint8Array<ArrayBuffer> => {
@@ -79,10 +73,10 @@ export const encodeKey = (key: string): Uint8Array<ArrayBuffer> => {
 };
 
 /**
- * computes the MST layer height for a given key by counting leading 2-bit zero chunks in its SHA-256 hash
+ * computes the MST layer height for a key
  *
- * @param key the key to compute height for
- * @returns the height (number of leading 2-bit zero chunks)
+ * @param key MST key
+ * @returns layer height
  */
 export const getKeyHeight = (key: string): number => {
 	const hash = toSha256Sync(encodeKey(key));
@@ -101,15 +95,13 @@ export const getKeyHeight = (key: string): number => {
 };
 
 /**
- * reconstructs and validates an MST key from its prefix-compressed tree entry. enforces integer prefix
- * bounds, byte-accurate 1:1 ASCII suffix decoding, maximal prefix compaction, valid MST key syntax, and
- * strict ascending order within the node.
+ * reconstructs and validates an MST key from a prefix-compressed tree entry
  *
- * @param prevKey the previous entry's key in the same node (empty string for the first entry)
- * @param entry the tree entry to decode
- * @returns the full key for this entry
- * @throws {InvalidMstNodeError} if the entry's prefix length, prefix compaction, or sort order is invalid
- * @throws {InvalidMstKeyError} if the reconstructed key is not a valid MST key
+ * @param prevKey previous entry's key, or empty string for the first entry
+ * @param entry tree entry to decode
+ * @returns decoded MST key
+ * @throws {InvalidMstNodeError} if prefix length, prefix compaction, or sort order is invalid
+ * @throws {InvalidMstKeyError} if the decoded key is not a valid MST key
  */
 export const decodeMstKey = (prevKey: string, entry: TreeEntry): string => {
 	const prefixLen = entry.p;

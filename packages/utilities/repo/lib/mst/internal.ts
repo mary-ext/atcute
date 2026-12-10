@@ -31,11 +31,11 @@ export const EMPTY_ASYNC_SOURCE: AsyncBlockSource = {
 };
 
 /**
- * compares two CID links by their raw 36-byte buffers without base32 encoding
+ * compares two CID links by their raw bytes
  *
  * @param a first CID link
  * @param b second CID link
- * @returns true if both CID links represent the exact same CID bytes
+ * @returns true if both CID links have identical bytes
  * @internal
  */
 export const isSameCidLink = (a: CidLink, b: CidLink): boolean => {

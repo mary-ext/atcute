@@ -6,10 +6,8 @@ AT Protocol repository, MST, commit, and proof utilities.
 npm install @atcute/repo
 ```
 
-AT Protocol stores user data in repositories containing a Merkle Search Tree (MST) of
-`collection/rkey` records. this package reads repository CAR exports, manipulates MSTs over both
-sync and async block sources, stages and signs commits, and verifies record proofs and Sync v1.1
-`#commit` events.
+this package reads repository CAR exports, reads and modifies Merkle Search Trees (MST), builds and
+signs commits, and verifies record proofs and Sync v1.1 `#commit` events.
 
 ## usage
 
@@ -19,7 +17,8 @@ sync and async block sources, stages and signs commits, and verifies record proo
 
 > [!NOTE]  
 > PDS implementations may not emit blocks in the order specified by [Sync v1.1][sync-1.1]. the
-> streaming reader compensates by buffering out-of-order blocks internally.
+> streaming reader compensates by buffering out-of-order blocks internally, so memory usage may be
+> higher than expected.
 
 [sync-1.1]: https://github.com/bluesky-social/proposals/blob/main/0006-sync-iteration/README.md
 
@@ -61,6 +60,8 @@ for (const entry of repo) {
 
 #### transform streams
 
+for piping CAR byte streams directly into `RepoEntry` objects:
+
 ```ts
 import { repoEntryTransform } from '@atcute/repo';
 
@@ -75,22 +76,22 @@ for await (const entry of readable) {
 
 ### working with MSTs
 
-MST handles only read from a `SyncBlockSource` or `AsyncBlockSource` keyed by `CidLink`. mutations
-stage new nodes in memory and return a new immutable handle without touching storage.
+`Mst` reads blocks from a `SyncBlockSource` (or an in-memory `BlockMap`). mutations return a new
+handle with newly created nodes staged in memory; use `diff()` to collect blocks to persist and
+obsolete nodes to prune:
 
 ```ts
 import { Mst } from '@atcute/repo/mst/sync';
 
-const tree = Mst.open(blockSource, commit.data, { verifyBlocks: false });
+const tree = Mst.open(blockSource, commit.data);
 
 const recordCid = tree.get('app.bsky.feed.post/3k...');
 
 const next = tree.set('app.bsky.feed.post/3k...', newCid).delete('app.bsky.feed.post/old');
 
-// diff excludes transient intermediate nodes
 const { newBlocks, removedNodes, ops } = tree.diff(next);
 
-// reverse range query (e.g. com.atproto.repo.listRecords newest-first pagination)
+// range query (e.g. newest-first pagination for a collection)
 for (const [key, cid] of next.entries({
 	prefix: 'app.bsky.feed.post/',
 	lt: cursor ? `app.bsky.feed.post/${cursor}` : undefined,
@@ -101,11 +102,14 @@ for (const [key, cid] of next.entries({
 }
 ```
 
-for async storage backends, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API and
-batches parallel reads through optional `AsyncBlockSource.getMany`.
+on long-lived handles, call `next.clearStaged()` after persisting `newBlocks` to release staged
+nodes while keeping the read cache.
 
-for bulk imports or rebuilds from pre-sorted entries, `buildMstFromEntries` constructs the tree
-bottom-up in a single pass:
+for async block sources, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API and uses
+optional `AsyncBlockSource.getMany` to batch parallel reads.
+
+for bulk imports or rebuilds from pre-sorted entries, `buildMstFromEntries` builds a tree in a
+single pass:
 
 ```ts
 import { buildMstFromEntries } from '@atcute/repo/mst';
@@ -115,8 +119,30 @@ const { root, blocks } = buildMstFromEntries(sortedEntries);
 
 ### preparing and signing commits
 
-separating synchronous tree staging (`stageWrites`) from async commit signing (`signCommit`) keeps
-synchronous database reads and transactions (SQLite, Durable Objects) free of `await`:
+`prepareCommit` stages writes, signs and encodes the commit, and includes the commit block in both
+`newBlocks` (for persistence) and `relevantBlocks` (for firehose CAR payloads). it accepts either a
+`SyncBlockSource` or an `AsyncBlockSource`:
+
+```ts
+import * as CAR from '@atcute/car';
+import { prepareCommit } from '@atcute/repo/writer';
+
+const prepared = await prepareCommit({
+	did,
+	rev,
+	prevData: currentCommit?.data ?? null,
+	blocks: blockSource,
+	writes,
+	signer: privateKey,
+});
+
+// persist prepared.newBlocks and prune prepared.removedNodes / prepared.removedLeaves
+// serialize firehose commit CAR:
+const carBytes = CAR.writeCar([prepared.cid], prepared.relevantBlocks);
+```
+
+if you need to keep block reads and database transactions synchronous without `await` (for example,
+with synchronous SQLite APIs), stage writes synchronously with `stageWrites` and sign separately:
 
 ```ts
 import * as CAR from '@atcute/car';
@@ -124,7 +150,7 @@ import { encodeCommit, signCommit } from '@atcute/repo/commit';
 import { stageWrites } from '@atcute/repo/writer';
 
 const staged = stageWrites({
-	blocks: sqliteBlockSource,
+	blocks: blockSource,
 	prevData: currentCommit.data,
 	writes,
 });
@@ -151,25 +177,26 @@ staged.relevantBlocks.set(cid, bytes);
 const carBytes = CAR.writeCar([cid], staged.relevantBlocks);
 ```
 
-`prepareCommit` combines staging, signing, and encoding in one call and accepts either a
-`SyncBlockSource` or an `AsyncBlockSource`:
+to build a CAR proof for a single record (as served by `com.atproto.sync.getRecord`), use
+`buildRecordProofCar` or `buildRecordProofCarAsync`:
 
 ```ts
-import { prepareCommit } from '@atcute/repo/writer';
+import { buildRecordProofCar } from '@atcute/repo/writer';
 
-const prepared = await prepareCommit({
-	did,
-	rev,
-	prevData: currentCommit?.data ?? null,
+const proofCar = buildRecordProofCar({
 	blocks: blockSource,
-	writes,
-	signer: privateKey,
+	commitBytes,
+	collection: 'app.bsky.feed.post',
+	rkey: '3lprcc55bb222',
 });
 ```
 
 ### verification
 
 #### single record proof
+
+verify a record's inclusion in a repository or proof CAR, with optional commit signature and DID
+checks:
 
 ```ts
 import { verifyRecord } from '@atcute/repo/verify';
@@ -183,7 +210,13 @@ const { cid, record, commit } = await verifyRecord({
 });
 ```
 
+for verifying inclusion or exclusion directly against an MST root and `SyncBlockSource`, use
+`verifyInclusion` and `verifyExclusion`.
+
 #### Sync v1.1 inductive `#commit` events
+
+verify a firehose `#commit` event's commit signature, records, and inductive MST transition from
+`prevData`:
 
 ```ts
 import { verifyInductiveCommit } from '@atcute/repo/verify';

@@ -7,35 +7,20 @@ import { InvalidMstNodeError } from '../errors.ts';
 import { MAX_NODE_ENTRIES, assertMstKey, decodeMstKey, encodeKey, getKeyHeight } from './key.ts';
 import { type NodeData, type TreeEntry, isNodeData } from './types.ts';
 
-/**
- * represents a node in a Merkle Search Tree (MST), storing sorted keys, their associated record value CIDs,
- * and child subtree pointers
- */
+/** node in a Merkle Search Tree (MST) */
 export class MSTNode {
-	/**
-	 * cached height of this node in the tree
-	 *
-	 * @internal
-	 */
+	/** @internal */
 	_height: number | null | undefined;
-	/**
-	 * cached CID for this node
-	 *
-	 * @internal
-	 */
+	/** @internal */
 	_cid: CidLink | undefined;
-	/**
-	 * cached serialized DAG-CBOR bytes for this node
-	 *
-	 * @internal
-	 */
+	/** @internal */
 	_bytes: Uint8Array | undefined;
 
-	/** sorted array of keys stored in this node */
+	/** sorted keys in this node */
 	readonly keys: readonly string[];
-	/** array of value CIDs corresponding to each key */
+	/** value CIDs corresponding to `keys` */
 	readonly values: readonly CidLink[];
-	/** array of subtree CIDs (length is `keys.length + 1`) */
+	/** child subtree CIDs (`keys.length + 1` entries) */
 	readonly subtrees: readonly (CidLink | null)[];
 
 	protected constructor(
@@ -49,14 +34,14 @@ export class MSTNode {
 	}
 
 	/**
-	 * creates a new MST node with structural, key, sort-order, and height validation
+	 * creates a validated MST node
 	 *
-	 * @param keys sorted array of valid MST keys at the same height
-	 * @param values array of value CIDs corresponding to `keys`
-	 * @param subtrees array of subtree CIDs (length must be `keys.length + 1`)
-	 * @returns a new validated MST node
+	 * @param keys sorted MST keys at the same height
+	 * @param values value CIDs corresponding to `keys`
+	 * @param subtrees child subtree CIDs (`keys.length + 1` entries)
+	 * @returns new MST node
 	 * @throws {InvalidMstNodeError} if node structure, sort order, entry count, or key heights are invalid
-	 * @throws {InvalidMstKeyError} if any key is not a valid MST key
+	 * @throws {InvalidMstKeyError} if any key is invalid
 	 */
 	static create(
 		keys: readonly string[],
@@ -128,7 +113,7 @@ export class MSTNode {
 	/**
 	 * returns the canonical empty MST node
 	 *
-	 * @returns the empty MST node
+	 * @returns empty MST node
 	 */
 	static empty(): MSTNode {
 		if (emptyNode === undefined) {
@@ -139,12 +124,12 @@ export class MSTNode {
 	}
 
 	/**
-	 * deserializes an MST node from DAG-CBOR bytes with full structural validation
+	 * deserializes an MST node from DAG-CBOR bytes
 	 *
-	 * @param bytes DAG-CBOR-encoded node data
-	 * @returns the deserialized MST node
-	 * @throws {InvalidMstNodeError} if the bytes do not represent a valid MST node
-	 * @throws {InvalidMstKeyError} if any decoded key is not a valid MST key
+	 * @param bytes DAG-CBOR node bytes
+	 * @returns deserialized MST node
+	 * @throws {InvalidMstNodeError} if the bytes are not a valid MST node
+	 * @throws {InvalidMstKeyError} if any decoded key is invalid
 	 */
 	static deserialize(bytes: Uint8Array): MSTNode {
 		const node = CBOR.decode(bytes);
@@ -185,12 +170,12 @@ export class MSTNode {
 		return MSTNode._trusted(keys, values, subtrees, expectedHeight ?? null);
 	}
 
-	/** whether the node is empty (no keys and no subtrees) */
+	/** whether the node has no keys and no subtrees */
 	get isEmpty(): boolean {
 		return this.subtrees.length === 1 && this.subtrees[0] === null;
 	}
 
-	/** lazily computed and cached DAG-CBOR bytes with prefix compression */
+	/** DAG-CBOR bytes of this node */
 	get bytes(): Uint8Array {
 		let bytes = this._bytes;
 		if (bytes === undefined) {
@@ -227,7 +212,7 @@ export class MSTNode {
 		return bytes;
 	}
 
-	/** lazily computed and cached CID link for this node */
+	/** CID link of this node */
 	get cid(): CidLink {
 		let cid = this._cid;
 		if (cid === undefined) {
@@ -237,7 +222,7 @@ export class MSTNode {
 		return cid;
 	}
 
-	/** lazily computed and cached height of this node, or null for keyless intermediate nodes */
+	/** node height, or null for keyless intermediate nodes */
 	get height(): number | null {
 		let height = this._height;
 		if (height === undefined) {
@@ -258,10 +243,10 @@ export class MSTNode {
 	}
 
 	/**
-	 * returns the node's height, throwing if it is indeterminate (a keyless intermediate node)
+	 * returns the node's height, throwing if indeterminate
 	 *
-	 * @returns the node height
-	 * @throws {InvalidMstNodeError} if the node height is indeterminate
+	 * @returns node height
+	 * @throws {InvalidMstNodeError} if the height is indeterminate
 	 */
 	requireHeight(): number {
 		const height = this.height;
@@ -275,7 +260,7 @@ export class MSTNode {
 	/**
 	 * finds the smallest index whose key is greater than or equal to `key`
 	 *
-	 * @param key the key to search for
+	 * @param key key to search for
 	 * @returns index in `[0, keys.length]`
 	 */
 	lowerBound(key: string): number {

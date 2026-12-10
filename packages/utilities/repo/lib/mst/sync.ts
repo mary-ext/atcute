@@ -29,14 +29,7 @@ import {
 	validateChildNode,
 } from './walker.ts';
 
-/**
- * synchronous, immutable Merkle Search Tree (MST) handle backed by a read-only {@link SyncBlockSource}.
- *
- * mutations (`set`, `delete`, `apply`) never write to the underlying block source; newly created nodes are
- * staged in memory and returned as a new `Mst` handle. call {@link diff} to extract `newBlocks`,
- * `removedNodes`, and record-level `ops` for persistence, and {@link clearStaged} on long-lived handles after
- * persisting to release staged memory while keeping the read cache warm.
- */
+/** synchronous immutable handle to an MST backed by a {@link SyncBlockSource} */
 export class Mst {
 	readonly #source: SyncBlockSource;
 	readonly #root: CidLink;
@@ -62,12 +55,12 @@ export class Mst {
 	}
 
 	/**
-	 * opens an MST rooted at `root` over a synchronous block source
+	 * opens an MST rooted at `root`
 	 *
-	 * @param source synchronous read-only block source
-	 * @param root CID link of the root MST node
-	 * @param options verification, trust, and cache options
-	 * @returns a new {@link Mst} handle
+	 * @param source block source
+	 * @param root root MST node CID
+	 * @param options MST options
+	 * @returns MST handle
 	 */
 	static open(source: SyncBlockSource, root: CidLink, options?: MstOptions): Mst {
 		assertDagCborCid(root);
@@ -80,11 +73,11 @@ export class Mst {
 	}
 
 	/**
-	 * creates an empty MST handle with the canonical empty root pre-staged in memory
+	 * creates an empty MST handle
 	 *
-	 * @param source optional synchronous read-only block source (defaults to an empty source)
-	 * @param options verification, trust, and cache options
-	 * @returns an empty {@link Mst} handle
+	 * @param source backing block source
+	 * @param options MST options
+	 * @returns empty MST handle
 	 */
 	static empty(source: SyncBlockSource = EMPTY_SYNC_SOURCE, options?: MstOptions): Mst {
 		const verifyBlocks = options?.verifyBlocks ?? true;
@@ -98,17 +91,15 @@ export class Mst {
 		return new Mst(source, EMPTY_NODE_CID, verifyBlocks, trusted, new CidLruCache(cacheSize), staged);
 	}
 
-	/** CID link of the current root MST node */
+	/** root MST node CID */
 	get root(): CidLink {
 		return this.#root;
 	}
 
 	/**
-	 * returns a new handle pointing to the same root with an empty staged node map, keeping the shared bounded
-	 * LRU read cache warm. call this after persisting `diff().newBlocks` to prevent staged maps from growing in
-	 * long-lived processes.
+	 * returns a handle for the same root with staged nodes cleared, retaining the read cache
 	 *
-	 * @returns a new {@link Mst} handle with no staged nodes
+	 * @returns MST handle with no staged nodes
 	 */
 	clearStaged(): Mst {
 		return new Mst(this.#source, this.#root, this.#verifyBlocks, this.#trusted, this.#cache, new CidMap());
@@ -117,24 +108,24 @@ export class Mst {
 	/**
 	 * looks up the value CID for a key
 	 *
-	 * @param key full MST key (`collection/rkey`)
-	 * @returns record value CID if present, or null if absent
-	 * @throws {InvalidMstKeyError} if `key` is not a valid MST key
-	 * @throws {MissingBlockError} if a required MST node block is missing
-	 * @throws {BlockMismatchError} if block verification is enabled and a block fails hash verification
-	 * @throws {InvalidMstNodeError} if a descended node violates structural invariants
+	 * @param key MST key (`collection/rkey`)
+	 * @returns value CID, or null if absent
+	 * @throws {InvalidMstKeyError} if `key` is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if a descended node is invalid
 	 */
 	get(key: string): CidLink | null {
 		return this.#findPath(key, null);
 	}
 
 	/**
-	 * inserts or updates a key-value pair, returning a new immutable {@link Mst} handle
+	 * sets a key to a value CID
 	 *
-	 * @param key full MST key (`collection/rkey`)
+	 * @param key MST key (`collection/rkey`)
 	 * @param value record value CID
-	 * @returns updated {@link Mst} handle (or `this` if unchanged)
-	 * @throws {InvalidMstKeyError} if `key` is not a valid MST key
+	 * @returns updated handle, or `this` if unchanged
+	 * @throws {InvalidMstKeyError} if `key` is invalid
 	 */
 	set(key: string, value: CidLink): Mst {
 		assertMstKey(key);
@@ -155,11 +146,11 @@ export class Mst {
 	}
 
 	/**
-	 * deletes a key from the tree, returning a new immutable {@link Mst} handle
+	 * deletes a key from the tree
 	 *
-	 * @param key full MST key (`collection/rkey`)
-	 * @returns updated {@link Mst} handle (or `this` if the key was not present)
-	 * @throws {InvalidMstKeyError} if `key` is not a valid MST key
+	 * @param key MST key (`collection/rkey`)
+	 * @returns updated handle, or `this` if absent
+	 * @throws {InvalidMstKeyError} if `key` is invalid
 	 */
 	delete(key: string): Mst {
 		assertMstKey(key);
@@ -181,10 +172,10 @@ export class Mst {
 	}
 
 	/**
-	 * applies a sequence of `set` and `delete` operations in order
+	 * applies a sequence of write operations in order
 	 *
-	 * @param ops iterable of write operations
-	 * @returns updated {@link Mst} handle
+	 * @param ops write operations
+	 * @returns updated handle
 	 */
 	apply(ops: Iterable<MstWriteOp>): Mst {
 		let current: Mst | undefined;
@@ -206,13 +197,12 @@ export class Mst {
 	}
 
 	/**
-	 * iterates over `[key, value]` entries in ascending or descending order, optionally bounded by prefix,
-	 * `gt`/`gte`/`lt`/`lte`, and `limit`
+	 * iterates over `[key, value]` entries
 	 *
-	 * @param options optional range, direction, and limit filters
-	 * @returns iterator yielding `[key, value]` pairs
-	 * @throws {VisitedCidError} if the tree contains cycles or shared subtrees
-	 * @throws {InvalidMstNodeError} if a node violates structural invariants
+	 * @param options range, direction, and limit options
+	 * @returns iterator of `[key, value]` pairs
+	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
 	*entries(options?: MstRangeOptions): IterableIterator<[key: string, value: CidLink]> {
 		const range = normalizeRange(options);
@@ -257,11 +247,11 @@ export class Mst {
 	}
 
 	/**
-	 * iterates over all MST nodes in pre-order traversal
+	 * iterates over all MST nodes in pre-order
 	 *
-	 * @returns iterator yielding {@link MSTNode} instances
-	 * @throws {VisitedCidError} if the tree contains cycles or shared subtrees
-	 * @throws {InvalidMstNodeError} if a node violates structural invariants
+	 * @returns iterator of {@link MSTNode}
+	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
 	*nodes(): IterableIterator<MSTNode> {
 		const root = this.#load(this.#root);
@@ -277,11 +267,11 @@ export class Mst {
 	}
 
 	/**
-	 * builds a single-key inclusion or exclusion proof containing every MST node along the descended path
+	 * builds an inclusion or exclusion proof for `key`
 	 *
-	 * @param key full MST key (`collection/rkey`)
-	 * @returns the value CID (or null if absent) and the MST proof blocks
-	 * @throws {InvalidMstKeyError} if `key` is not a valid MST key
+	 * @param key MST key (`collection/rkey`)
+	 * @returns value CID (or null if absent) and proof blocks
+	 * @throws {InvalidMstKeyError} if `key` is invalid
 	 */
 	proof(key: string): MstProofResult {
 		const blocks = new BlockMap();
@@ -290,12 +280,11 @@ export class Mst {
 	}
 
 	/**
-	 * builds an order-independent Sync v1.1 covering proof for `key` (path to `key`, plus the rightmost spine
-	 * of its left sibling and leftmost spine of its right sibling when present)
+	 * builds a Sync v1.1 covering proof for `key`
 	 *
-	 * @param key full MST key (`collection/rkey`)
-	 * @returns {@link BlockMap} of covering MST node blocks
-	 * @throws {InvalidMstKeyError} if `key` is not a valid MST key
+	 * @param key MST key (`collection/rkey`)
+	 * @returns covering MST node blocks
+	 * @throws {InvalidMstKeyError} if `key` is invalid
 	 */
 	coveringProof(key: string): BlockMap {
 		assertMstKey(key);
@@ -321,12 +310,11 @@ export class Mst {
 	}
 
 	/**
-	 * computes the structural and record-level difference between `this` (base) and `other` (target). transient
-	 * intermediate nodes staged during multi-step mutations are automatically excluded.
+	 * computes the difference between this tree and `other`
 	 *
-	 * @param other target MST state to diff against
-	 * @returns newly reachable node blocks, removed node CIDs, and sorted record deltas
-	 * @throws {VisitedCidError} if either tree contains cycles or shared subtrees
+	 * @param other target MST handle
+	 * @returns new node blocks, removed node CIDs, and record deltas
+	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 */
 	diff(other: Mst): MstDiffResult {
 		if (isSameCidLink(this.#root, other.#root)) {
@@ -410,14 +398,12 @@ export class Mst {
 	}
 
 	/**
-	 * performs full structural verification of the entire tree, checking key syntax, ordering, prefix
-	 * compaction, layer heights, cross-node key bounds, depth limits, and absence of cycles/shared subtrees.
-	 * always enforces structural validation even if the handle was opened with `trusted: true`.
+	 * verifies the structure of the entire tree, ignoring the `trusted` option
 	 *
-	 * @throws {VisitedCidError} if the tree contains cycles or shared subtrees
-	 * @throws {InvalidMstNodeError} if any node violates MST structural invariants
-	 * @throws {MissingBlockError} if any referenced node block is missing
-	 * @throws {BlockMismatchError} if block verification is enabled and a block fails hash verification
+	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
+	 * @throws {MissingBlockError} if a referenced node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 */
 	verify(): void {
 		const root = this.#load(this.#root);

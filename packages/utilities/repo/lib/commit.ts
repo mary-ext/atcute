@@ -8,43 +8,43 @@ import { type Commit, type UnsignedCommit, isCommit } from './types.ts';
 
 export { type Commit, type UnsignedCommit, isCommit };
 
-/** signer capable of producing commit signatures */
+/** signer for commit bytes */
 export interface CommitSigner {
 	/**
-	 * produces a raw signature over the provided bytes
+	 * signs encoded commit bytes
 	 *
-	 * @param data DAG-CBOR-encoded unsigned commit bytes
-	 * @returns raw signature bytes
+	 * @param data encoded unsigned commit bytes
+	 * @returns signature bytes
 	 */
 	sign(data: Uint8Array): Promise<Uint8Array>;
 }
 
-/** verifier capable of checking commit signatures */
+/** verifier for commit signatures */
 export interface CommitVerifier {
 	/**
-	 * verifies a raw signature over the provided bytes
+	 * verifies a commit signature
 	 *
-	 * @param sig raw signature bytes
-	 * @param data DAG-CBOR-encoded unsigned commit bytes
-	 * @param options optional signature verification options
-	 * @returns true if the signature is valid, false otherwise
+	 * @param sig signature bytes
+	 * @param data encoded unsigned commit bytes
+	 * @param options verification options
+	 * @returns true if the signature is valid
 	 */
 	verify(sig: Uint8Array, data: Uint8Array, options?: VerifyOptions): Promise<boolean>;
 }
 
-/** encoded commit block bytes and its DAG-CBOR CID */
+/** encoded commit block and its CID */
 export interface EncodedCommit {
-	/** CID link of the encoded commit */
+	/** commit CID */
 	cid: CidLink;
-	/** DAG-CBOR-encoded commit bytes */
+	/** DAG-CBOR commit bytes */
 	bytes: Uint8Array<ArrayBuffer>;
 }
 
 /**
- * encodes a signed v3 commit to DAG-CBOR and computes its CID
+ * encodes a signed commit to DAG-CBOR and computes its CID
  *
- * @param commit signed commit object
- * @returns the commit's CID link and encoded bytes
+ * @param commit signed commit
+ * @returns commit CID and encoded bytes
  */
 export const encodeCommit = (commit: Commit): EncodedCommit => {
 	const bytes = CBOR.encode(commit);
@@ -54,11 +54,11 @@ export const encodeCommit = (commit: Commit): EncodedCommit => {
 };
 
 /**
- * decodes and validates a signed v3 commit from DAG-CBOR bytes
+ * decodes a signed commit from DAG-CBOR bytes
  *
- * @param bytes DAG-CBOR-encoded commit bytes
- * @returns decoded signed commit object
- * @throws {CommitVerificationError} if the bytes do not decode to a valid v3 commit
+ * @param bytes encoded commit bytes
+ * @returns decoded commit
+ * @throws {CommitVerificationError} if the bytes are not a valid v3 commit
  */
 export const decodeCommit = (bytes: Uint8Array): Commit => {
 	const value = CBOR.decode(bytes);
@@ -70,11 +70,11 @@ export const decodeCommit = (bytes: Uint8Array): Commit => {
 };
 
 /**
- * signs an unsigned v3 commit using the provided signer
+ * signs an unsigned commit
  *
- * @param unsigned unsigned commit fields
- * @param signer private key or custom signer
- * @returns signed commit object
+ * @param unsigned unsigned commit
+ * @param signer commit signer
+ * @returns signed commit
  */
 export const signCommit = async (unsigned: UnsignedCommit, signer: CommitSigner): Promise<Commit> => {
 	const clean: UnsignedCommit = {
@@ -95,12 +95,12 @@ export const signCommit = async (unsigned: UnsignedCommit, signer: CommitSigner)
 };
 
 /**
- * verifies a signed commit's signature against a public key
+ * verifies a commit signature
  *
- * @param commit signed commit object
+ * @param commit signed commit
  * @param publicKey public key verifier
- * @param options optional signature verification options
- * @returns true if the signature is valid, false otherwise
+ * @param options verification options
+ * @returns true if the signature is valid
  */
 export const verifyCommitSignature = async (
 	commit: Commit,

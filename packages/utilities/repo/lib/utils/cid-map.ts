@@ -7,7 +7,7 @@ interface Slot<V> {
 }
 
 /**
- * a map keyed by raw 36-byte CID buffers, avoiding base32 encoding on non-colliding lookups
+ * map keyed by raw 36-byte CID buffers
  *
  * @internal
  */
@@ -126,7 +126,7 @@ export class CidMap<V> {
 		this.#size = 0;
 	}
 
-	/** iterates over entries as raw 36-byte CID buffers and values without base32 encoding */
+	/** iterates over entries as raw 36-byte CID buffers and values */
 	*rawEntries(): Generator<[cid: Uint8Array, value: V]> {
 		for (const slot of this.#map.values()) {
 			if (slot instanceof Map) {

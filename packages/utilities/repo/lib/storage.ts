@@ -7,32 +7,32 @@ import { toSha256Sync } from '@atcute/uint8array';
 import { BlockMismatchError, RepoError } from './errors.ts';
 import { CidMap } from './utils/cid-map.ts';
 
-/** synchronous read-only block source keyed by {@link CidLink} */
+/** synchronous read-only block source */
 export interface SyncBlockSource {
 	/**
-	 * retrieves raw block bytes for a CID, or null if absent
+	 * retrieves block bytes for a CID
 	 *
-	 * @param cid CID link of the block to fetch
-	 * @returns raw block bytes, or null if not found
+	 * @param cid block CID
+	 * @returns block bytes, or null if not found
 	 */
 	get(cid: CidLink): Uint8Array | null;
 }
 
-/** asynchronous read-only block source keyed by {@link CidLink} */
+/** asynchronous read-only block source */
 export interface AsyncBlockSource {
 	/**
-	 * retrieves raw block bytes for a CID, or null if absent
+	 * retrieves block bytes for a CID
 	 *
-	 * @param cid CID link of the block to fetch
-	 * @returns raw block bytes, or null if not found
+	 * @param cid block CID
+	 * @returns block bytes, or null if not found
 	 */
 	get(cid: CidLink): Promise<Uint8Array | null>;
 
 	/**
-	 * optional batch read returning blocks in the same positional order as `cids` (`null` for missing entries)
+	 * retrieves block bytes for multiple CIDs in positional order
 	 *
-	 * @param cids CID links to fetch
-	 * @returns positional array of raw block bytes or null
+	 * @param cids block CIDs
+	 * @returns positional array of block bytes or null
 	 */
 	getMany?(cids: readonly CidLink[]): Promise<(Uint8Array | null)[]>;
 }
@@ -64,12 +64,11 @@ const validateCidBytes = (cid: CidLink, requireDagCbor: boolean): Uint8Array => 
 };
 
 /**
- * validates that a CID link refers to a 36-byte CIDv1 SHA-256 DAG-CBOR (`0x71`) block and returns its raw
- * bytes
+ * validates that a CID link is a 36-byte SHA-256 DAG-CBOR CIDv1 and returns its raw bytes
  *
  * @param cid CID link to validate
- * @returns raw 36-byte CID buffer
- * @throws {RepoError} if the CID is not a valid 36-byte DAG-CBOR CIDv1 SHA-256
+ * @returns raw 36-byte CID
+ * @throws {RepoError} if the CID is invalid
  * @internal
  */
 export const assertDagCborCid = (cid: CidLink): Uint8Array => {
@@ -77,12 +76,12 @@ export const assertDagCborCid = (cid: CidLink): Uint8Array => {
 };
 
 /**
- * verifies that raw block bytes hash to the given CID
+ * verifies that block bytes match their CID
  *
- * @param cid expected CID link
- * @param bytes raw block bytes
- * @throws {RepoError} if the CID header is invalid
- * @throws {BlockMismatchError} if the SHA-256 digest of `bytes` does not match `cid`
+ * @param cid expected CID
+ * @param bytes block bytes
+ * @throws {RepoError} if the CID is invalid
+ * @throws {BlockMismatchError} if the bytes do not match the CID
  */
 export const verifyBlockBytes = (cid: CidLink, bytes: Uint8Array): void => {
 	const raw = validateCidBytes(cid, false);
@@ -96,17 +95,14 @@ export const verifyBlockBytes = (cid: CidLink, bytes: Uint8Array): void => {
 	}
 };
 
-/**
- * in-memory block map backed by raw-byte {@link CidMap}. implements both {@link SyncBlockSource} (for
- * synchronous MST operations) and `Iterable<CarBlock>` (for direct CAR serialization without base32 churn).
- */
+/** in-memory block map */
 export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	#map = new CidMap<Uint8Array>();
 
 	/**
-	 * creates a new block map, optionally pre-populated from an iterable of `[cid, bytes]` pairs
+	 * creates a block map
 	 *
-	 * @param blocks optional initial `[cid, bytes]` entries
+	 * @param blocks initial `[cid, bytes]` entries
 	 */
 	constructor(blocks?: Iterable<[CidLink, Uint8Array]>) {
 		if (blocks !== undefined) {
@@ -117,11 +113,11 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	}
 
 	/**
-	 * decodes a CAR archive into root CIDs and a {@link BlockMap}
+	 * decodes a CAR archive into root CIDs and a block map
 	 *
 	 * @param carBytes CAR archive bytes
-	 * @param options optional reader options (`verifyBlocks` defaults to `true`)
-	 * @returns root CIDs and populated {@link BlockMap}
+	 * @param options reader options
+	 * @returns root CIDs and block map
 	 */
 	static fromCar(
 		carBytes: Uint8Array,
@@ -140,16 +136,16 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 		};
 	}
 
-	/** number of blocks stored in the map */
+	/** number of stored blocks */
 	get size(): number {
 		return this.#map.size;
 	}
 
 	/**
-	 * retrieves raw block bytes for a CID, or null if absent
+	 * retrieves block bytes for a CID
 	 *
-	 * @param cid CID link to look up
-	 * @returns raw block bytes, or null if not found
+	 * @param cid block CID
+	 * @returns block bytes, or null if not found
 	 */
 	get(cid: CidLink): Uint8Array | null {
 		return this.#map.get(CID.toLinkBytes(cid)) ?? null;
@@ -158,18 +154,18 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	/**
 	 * checks whether a block exists in the map
 	 *
-	 * @param cid CID link to check
-	 * @returns true if present, false otherwise
+	 * @param cid block CID
+	 * @returns true if present
 	 */
 	has(cid: CidLink): boolean {
 		return this.#map.has(CID.toLinkBytes(cid));
 	}
 
 	/**
-	 * stores raw block bytes under a CID
+	 * stores block bytes under a CID
 	 *
-	 * @param cid CID link for the block
-	 * @param bytes raw block bytes
+	 * @param cid block CID
+	 * @param bytes block bytes
 	 * @returns this block map
 	 */
 	set(cid: CidLink, bytes: Uint8Array): this {
@@ -180,20 +176,20 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	/**
 	 * removes a block from the map
 	 *
-	 * @param cid CID link to remove
-	 * @returns true if the block existed and was removed, false otherwise
+	 * @param cid block CID
+	 * @returns true if removed
 	 */
 	delete(cid: CidLink): boolean {
 		return this.#map.delete(CID.toLinkBytes(cid));
 	}
 
-	/** removes all blocks from the map */
+	/** removes all blocks */
 	clear(): void {
 		this.#map.clear();
 	}
 
 	/**
-	 * iterates over `[cid, bytes]` entries without base32 encoding
+	 * iterates over `[cid, bytes]` entries
 	 *
 	 * @returns iterator of `[cid, bytes]` tuples
 	 */
@@ -204,7 +200,7 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	}
 
 	/**
-	 * iterates over stored CID links without base32 encoding
+	 * iterates over stored CID links
 	 *
 	 * @returns iterator of CID links
 	 */
@@ -215,7 +211,7 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	}
 
 	/**
-	 * yields `{ cid, data }` entries directly consumable by `@atcute/car` writers
+	 * iterates over stored blocks as {@link CarBlock} entries
 	 *
 	 * @returns iterator of {@link CarBlock}
 	 */

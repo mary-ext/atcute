@@ -26,7 +26,7 @@ type Task = {
 	m: EntryMeta;
 };
 
-/** describes a block that was referenced by the repository but not present in the streamed CAR */
+/** block referenced by the repository but absent from the stream */
 export type MissingBlockEntry =
 	| {
 			cid: string;
@@ -42,24 +42,24 @@ export type MissingBlockEntry =
 			type: 'commit';
 	  };
 
-/** root commit block and its CID resolved from a streamed repository CAR */
+/** root commit and its CID from a streamed repository CAR */
 export interface StreamedRepoCommit {
-	/** CID link of the root commit */
+	/** root commit CID */
 	cid: CidLink;
-	/** decoded root commit object */
+	/** decoded root commit */
 	commit: Commit;
 }
 
 /** streaming repository CAR reader */
 export interface StreamedRepoReader {
-	/** list of blocks that were referenced but not found in the repository */
+	/** blocks referenced by the repository that were absent from the stream */
 	readonly missingBlocks: readonly MissingBlockEntry[];
 
 	/**
-	 * resolves the root commit and its CID from the stream. may be called before, during, or after iteration.
+	 * resolves the root commit; may be called before, during, or after iteration
 	 *
-	 * @returns the root commit and its CID
-	 * @throws {MissingBlockError} if the stream ends before the root commit block arrives
+	 * @returns root commit and its CID
+	 * @throws {MissingBlockError} if the stream ends before the root commit arrives
 	 * @throws {CommitVerificationError} if the root block is not a valid commit
 	 */
 	commit(): Promise<StreamedRepoCommit>;
@@ -75,7 +75,7 @@ export interface StreamedRepoReader {
  * creates a transform stream from repository CAR bytes to records
  *
  * @param options reader options
- * @returns a stream pair; read and verification errors propagate to the readable stream
+ * @returns transform stream pair
  */
 export const repoEntryTransform = (
 	options?: RepoReaderOptions,
@@ -111,14 +111,13 @@ export const repoEntryTransform = (
 };
 
 /**
- * reads the records of a repository CAR from a stream
+ * reads a repository CAR from a stream
  *
- * @param stream the CAR archive byte stream
+ * @param stream CAR archive byte stream
  * @param options reader options
- * @returns a {@link StreamedRepoReader} yielding records reachable from the root commit
- * @throws {RepoError} during iteration if the archive or repository structure is malformed or contains MST
- *   cycles / shared subtrees ({@link VisitedCidError})
- * @throws {CAR.CarBlockMismatchError} if a block's bytes do not match its CID
+ * @returns streaming repository reader
+ * @throws {RepoError} if the repository structure is invalid
+ * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
  */
 export const fromStream = (
 	stream: ReadableStream<Uint8Array>,

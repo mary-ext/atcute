@@ -15,170 +15,164 @@ import { type AsyncBlockSource, BlockMap, type SyncBlockSource, verifyBlockBytes
 import type { Commit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
 
-/** write operation passed to {@link stageWrites}, {@link stageWritesAsync}, or {@link prepareCommit} */
+/** write operation for {@link stageWrites}, {@link stageWritesAsync}, or {@link prepareCommit} */
 export type RepoWriteOp =
 	| {
 			type: 'create';
-			/** record collection NSID */
+			/** record collection */
 			collection: string;
 			/** record key */
 			rkey: string;
-			/** record data to DAG-CBOR encode */
+			/** record data */
 			record: unknown;
 	  }
 	| {
 			type: 'update';
-			/** record collection NSID */
+			/** record collection */
 			collection: string;
 			/** record key */
 			rkey: string;
-			/** replacement record data to DAG-CBOR encode */
+			/** record data */
 			record: unknown;
-			/** optional expected prior record CID; throws {@link InvalidSwapError} on mismatch */
+			/** expected previous record CID */
 			swapRecord?: CidLink;
 	  }
 	| {
 			type: 'delete';
-			/** record collection NSID */
+			/** record collection */
 			collection: string;
 			/** record key */
 			rkey: string;
-			/** optional expected prior record CID; throws {@link InvalidSwapError} on mismatch */
+			/** expected previous record CID */
 			swapRecord?: CidLink;
 	  };
 
-/** resolved operation with `cid` and `prev` populated for Sync v1.1 firehose `#commit` events */
+/** resolved operation for Sync v1.1 `#commit` events */
 export type PreparedRepoOp =
 	| {
 			action: 'create';
-			/** full repo path (`collection/rkey`) */
+			/** MST key (`collection/rkey`) */
 			path: string;
-			/** CID of the created record */
+			/** created record CID */
 			cid: CidLink;
-			/** always null for creates */
+			/** previous record CID */
 			prev: null;
 	  }
 	| {
 			action: 'update';
-			/** full repo path (`collection/rkey`) */
+			/** MST key (`collection/rkey`) */
 			path: string;
-			/** CID of the updated record */
+			/** updated record CID */
 			cid: CidLink;
-			/** CID of the previous record */
+			/** previous record CID */
 			prev: CidLink;
 	  }
 	| {
 			action: 'delete';
-			/** full repo path (`collection/rkey`) */
+			/** MST key (`collection/rkey`) */
 			path: string;
-			/** always null for deletes */
+			/** record CID */
 			cid: null;
-			/** CID of the deleted record */
+			/** deleted record CID */
 			prev: CidLink;
 	  };
 
-/** result of staging writes against an MST prior to commit signing */
+/** result of staging writes against an MST */
 export interface StagedCommit {
 	/** new MST root CID */
 	data: CidLink;
-	/** previous MST root CID (`null` for genesis commits) */
+	/** previous MST root CID, or null for a genesis commit */
 	prevData: CidLink | null;
-	/** resolved Sync v1.1 operations (no-op updates with identical CIDs are omitted) */
+	/** resolved operations (no-op updates are omitted) */
 	ops: PreparedRepoOp[];
-	/** new MST and record blocks to persist (caller adds the signed commit block after signing) */
+	/** new MST and record blocks */
 	newBlocks: BlockMap;
-	/** replaced MST node CIDs eligible for garbage collection (always unique to tree shape) */
+	/** replaced MST node CIDs */
 	removedNodes: CidLink[];
-	/**
-	 * replaced or deleted record CIDs, kept separate from `removedNodes` so non-refcounting stores can check
-	 * whether another key still references the same record CID before deleting
-	 */
+	/** replaced or deleted record CIDs (may still be referenced by other keys) */
 	removedLeaves: CidLink[];
-	/** order-independent Sync v1.1 covering proof blocks for all modified keys plus new record blocks */
+	/** covering proof blocks and new record blocks */
 	relevantBlocks: BlockMap;
 }
 
-/** options for synchronous {@link stageWrites} */
+/** options for {@link stageWrites} */
 export interface StageWritesOptions extends MstOptions {
-	/** synchronous read-only block source holding existing MST blocks */
+	/** block source holding existing MST blocks */
 	blocks: SyncBlockSource;
-	/** previous MST root CID, or `null` for an initial genesis commit */
+	/** previous MST root CID, or null for a genesis commit */
 	prevData: CidLink | null;
 	/** write operations to apply */
 	writes: readonly RepoWriteOp[];
 }
 
-/** options for asynchronous {@link stageWritesAsync} */
+/** options for {@link stageWritesAsync} */
 export interface StageWritesAsyncOptions extends MstOptions {
-	/** asynchronous read-only block source holding existing MST blocks */
+	/** async block source holding existing MST blocks */
 	blocks: AsyncBlockSource;
-	/** previous MST root CID, or `null` for an initial genesis commit */
+	/** previous MST root CID, or null for a genesis commit */
 	prevData: CidLink | null;
 	/** write operations to apply */
 	writes: readonly RepoWriteOp[];
 }
 
-/** options for all-in-one {@link prepareCommit} */
+/** options for {@link prepareCommit} */
 export interface PrepareCommitOptions extends MstOptions {
-	/** DID of the repository owner */
+	/** repository owner DID */
 	did: string;
-	/** monotonically increasing revision TID */
+	/** revision TID */
 	rev: string;
-	/** previous MST root CID, or `null` for an initial genesis commit */
+	/** previous MST root CID, or null for a genesis commit */
 	prevData: CidLink | null;
-	/** synchronous or asynchronous block source holding existing MST blocks */
+	/** block source holding existing MST blocks */
 	blocks: SyncBlockSource | AsyncBlockSource;
 	/** write operations to apply */
 	writes: readonly RepoWriteOp[];
-	/** signer for the commit */
+	/** commit signer */
 	signer: CommitSigner;
 }
 
-/** signed and encoded commit ready for persistence and firehose broadcast */
+/** signed and encoded commit with staged blocks and ops */
 export interface PreparedCommit extends StagedCommit {
-	/** signed commit object */
+	/** signed commit */
 	commit: Commit;
-	/** CID link of the signed commit */
+	/** signed commit CID */
 	cid: CidLink;
-	/** DAG-CBOR-encoded bytes of the signed commit */
+	/** encoded commit bytes */
 	commitBytes: Uint8Array<ArrayBuffer>;
 }
 
-/** options for synchronous {@link buildRecordProofCar} */
+/** options for {@link buildRecordProofCar} */
 export interface BuildRecordProofCarOptions extends MstOptions {
-	/** synchronous block source holding MST nodes and record blocks */
+	/** block source holding MST and record blocks */
 	blocks: SyncBlockSource;
-	/** DAG-CBOR bytes of the signed commit block */
+	/** encoded signed commit bytes */
 	commitBytes: Uint8Array;
-	/** collection of the target record */
+	/** target record collection */
 	collection: string;
-	/** record key of the target record */
+	/** target record key */
 	rkey: string;
 }
 
-/** options for asynchronous {@link buildRecordProofCarAsync} */
+/** options for {@link buildRecordProofCarAsync} */
 export interface BuildRecordProofCarAsyncOptions extends MstOptions {
-	/** asynchronous block source holding MST nodes and record blocks */
+	/** async block source holding MST and record blocks */
 	blocks: AsyncBlockSource;
-	/** DAG-CBOR bytes of the signed commit block */
+	/** encoded signed commit bytes */
 	commitBytes: Uint8Array;
-	/** collection of the target record */
+	/** target record collection */
 	collection: string;
-	/** record key of the target record */
+	/** target record key */
 	rkey: string;
 }
 
 /**
- * synchronously stages repository writes against an MST without writing to the underlying block source.
+ * stages repository writes against an MST without signing a commit
  *
- * pair with {@link signCommit} and {@link encodeCommit} when persisting inside synchronous database
- * transactions (e.g. SQLite / Durable Objects).
- *
- * @param options block source, previous MST root, and write operations
- * @returns staged MST/record blocks, Sync v1.1 covering proof blocks, ops, and GC lists
+ * @param options staging options
+ * @returns staged blocks, proof blocks, ops, and removed CIDs
  * @throws {InvalidMstKeyError} if any `collection/rkey` is invalid
- * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` precondition fails
- * @throws {RepoError} if duplicate paths appear in `writes` or an `update`/`delete` targets a missing record
+ * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` check fails
+ * @throws {RepoError} if `writes` has duplicate paths or an `update`/`delete` targets a missing record
  */
 export const stageWrites = ({
 	blocks,
@@ -250,14 +244,13 @@ export const stageWrites = ({
 };
 
 /**
- * asynchronously stages repository writes against an {@link AsyncMst} without writing to the underlying block
- * source.
+ * asynchronously stages repository writes against an MST without signing a commit
  *
- * @param options async block source, previous MST root, and write operations
- * @returns staged MST/record blocks, Sync v1.1 covering proof blocks, ops, and GC lists
+ * @param options staging options
+ * @returns staged blocks, proof blocks, ops, and removed CIDs
  * @throws {InvalidMstKeyError} if any `collection/rkey` is invalid
- * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` precondition fails
- * @throws {RepoError} if duplicate paths appear in `writes` or an `update`/`delete` targets a missing record
+ * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` check fails
+ * @throws {RepoError} if `writes` has duplicate paths or an `update`/`delete` targets a missing record
  */
 export const stageWritesAsync = async ({
 	blocks,
@@ -330,11 +323,14 @@ export const stageWritesAsync = async ({
 };
 
 /**
- * all-in-one helper that stages writes (supporting both sync and async block sources), signs the v3 commit,
- * encodes it, and includes the commit block in both `newBlocks` and `relevantBlocks`
+ * stages writes, signs and encodes a commit, and includes the commit block in `newBlocks` and
+ * `relevantBlocks`
  *
- * @param options commit metadata, block source, writes, and signer
- * @returns signed and encoded commit plus all staged blocks, ops, and GC lists
+ * @param options commit options
+ * @returns signed commit and staged blocks
+ * @throws {InvalidMstKeyError} if any `collection/rkey` is invalid
+ * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` check fails
+ * @throws {RepoError} if `writes` has duplicate paths or an `update`/`delete` targets a missing record
  */
 export const prepareCommit = async ({
 	did,
@@ -387,15 +383,13 @@ export const prepareCommit = async ({
 };
 
 /**
- * synchronously builds a CAR v1 inclusion or exclusion proof for `collection/rkey` (as served by
- * `com.atproto.sync.getRecord`). includes the commit block, MST path blocks, and the record block when
- * present.
+ * builds a CAR v1 inclusion or exclusion proof for a record
  *
- * @param options block source, signed commit bytes, and target record coordinates
- * @returns serialized CAR v1 proof bytes
+ * @param options proof options
+ * @returns CAR v1 bytes
  * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
- * @throws {MissingBlockError} if a required MST node or record block is missing from `blocks`
- * @throws {BlockMismatchError} if block verification is enabled and a block fails hash verification
+ * @throws {MissingBlockError} if a required block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
  */
 export const buildRecordProofCar = ({
 	blocks,
@@ -429,15 +423,13 @@ export const buildRecordProofCar = ({
 };
 
 /**
- * asynchronously builds a CAR v1 inclusion or exclusion proof for `collection/rkey` (as served by
- * `com.atproto.sync.getRecord`). includes the commit block, MST path blocks, and the record block when
- * present.
+ * asynchronously builds a CAR v1 inclusion or exclusion proof for a record
  *
- * @param options async block source, signed commit bytes, and target record coordinates
- * @returns serialized CAR v1 proof bytes
+ * @param options proof options
+ * @returns CAR v1 bytes
  * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
- * @throws {MissingBlockError} if a required MST node or record block is missing from `blocks`
- * @throws {BlockMismatchError} if block verification is enabled and a block fails hash verification
+ * @throws {MissingBlockError} if a required block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
  */
 export const buildRecordProofCarAsync = async ({
 	blocks,

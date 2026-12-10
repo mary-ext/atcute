@@ -24,61 +24,61 @@ type EntryMap = CidMap<CarEntry>;
 
 /** result returned by {@link verifyRecord} */
 export interface VerifiedRecord {
-	/** CID of the record */
+	/** record CID */
 	cid: string;
-	/** decoded record data */
+	/** decoded record */
 	record: unknown;
-	/** verified commit block containing this record */
+	/** verified commit */
 	commit: Commit;
 }
 
 /** options for {@link verifyRecord} */
 export interface VerifyRecordOptions {
-	/** expected repository DID; rejected if the commit's DID differs */
+	/** expected repository DID */
 	did?: AtprotoDid;
-	/** collection of the target record */
+	/** target record collection */
 	collection: string;
-	/** record key of the target record */
+	/** target record key */
 	rkey: string;
-	/** signing key to verify the commit signature against; skipped if omitted */
+	/** signing key to verify the commit signature */
 	publicKey?: CommitVerifier;
-	/** CAR archive bytes (full export or compact inclusion proof) */
+	/** CAR archive bytes */
 	carBytes: Uint8Array;
 }
 
-/** operation declared in a Sync v1.1 `#commit` firehose event */
+/** operation from a Sync v1.1 `#commit` event */
 export interface CommitOp {
 	/** operation type */
 	action: 'create' | 'update' | 'delete';
-	/** full MST key (`collection/rkey`) */
+	/** MST key (`collection/rkey`) */
 	path: string;
-	/** new record CID (required for `create` and `update`, null for `delete`) */
+	/** new record CID, or null for deletes */
 	cid: CidLink | null;
-	/** previous record CID (null/omitted for `create`, required for `update` and `delete`) */
+	/** previous record CID */
 	prev?: CidLink | null;
 }
 
 /** options for {@link verifyInductiveCommit} */
 export interface VerifyInductiveCommitOptions {
-	/** CAR bytes from the `#commit` firehose event (`event.blocks`) */
+	/** CAR bytes from the `#commit` event */
 	blocks: Uint8Array;
-	/** operations declared by the `#commit` event (`event.ops`) */
+	/** operations from the `#commit` event */
 	ops: readonly CommitOp[];
-	/** previous MST root CID (`event.prevData`), or `null` for a genesis commit */
+	/** previous MST root CID, or null for a genesis commit */
 	prevData: CidLink | null;
-	/** expected repository DID (`event.repo`); rejected if the commit's DID differs */
+	/** expected repository DID */
 	did?: string;
-	/** expected revision (`event.rev`); rejected if the commit's rev differs */
+	/** expected commit revision */
 	rev?: string;
-	/** signing key to verify the commit signature against; skipped if omitted */
+	/** signing key to verify the commit signature */
 	publicKey?: CommitVerifier;
 }
 
-/** verified operation produced by {@link verifyInductiveCommit} */
+/** verified operation returned by {@link verifyInductiveCommit} */
 export type VerifiedRecordOp =
 	| {
 			action: 'create';
-			/** full MST key (`collection/rkey`) */
+			/** MST key (`collection/rkey`) */
 			path: string;
 			/** record collection */
 			collection: string;
@@ -86,16 +86,16 @@ export type VerifiedRecordOp =
 			rkey: string;
 			/** created record CID */
 			cid: CidLink;
-			/** always null for creates */
+			/** previous record CID */
 			prev: null;
-			/** raw DAG-CBOR record bytes */
+			/** raw record bytes */
 			bytes: Uint8Array;
-			/** decoded record value */
+			/** decoded record */
 			record: unknown;
 	  }
 	| {
 			action: 'update';
-			/** full MST key (`collection/rkey`) */
+			/** MST key (`collection/rkey`) */
 			path: string;
 			/** record collection */
 			collection: string;
@@ -105,57 +105,50 @@ export type VerifiedRecordOp =
 			cid: CidLink;
 			/** previous record CID */
 			prev: CidLink;
-			/** raw DAG-CBOR record bytes */
+			/** raw record bytes */
 			bytes: Uint8Array;
-			/** decoded record value */
+			/** decoded record */
 			record: unknown;
 	  }
 	| {
 			action: 'delete';
-			/** full MST key (`collection/rkey`) */
+			/** MST key (`collection/rkey`) */
 			path: string;
 			/** record collection */
 			collection: string;
 			/** record key */
 			rkey: string;
-			/** always null for deletes */
+			/** record CID */
 			cid: null;
 			/** deleted record CID */
 			prev: CidLink;
-			/** always null for deletes */
+			/** raw record bytes */
 			bytes: null;
-			/** always undefined for deletes */
+			/** decoded record */
 			record: undefined;
 	  };
 
 /** result returned by {@link verifyInductiveCommit} */
 export interface VerifiedInductiveCommit {
-	/** verified commit object */
+	/** verified commit */
 	commit: Commit;
-	/** CID link of the verified commit */
+	/** verified commit CID */
 	cid: CidLink;
-	/** verified operations with decoded records */
+	/** verified operations */
 	ops: VerifiedRecordOp[];
 }
 
 /**
- * verifies that a record is committed at `collection/rkey` in a repository CAR, and returns it.
+ * verifies a record inclusion proof in a repository CAR and returns the record. does not validate MST shape
+ * outside the record's path.
  *
- * the CAR may be a full repository export or a compact inclusion proof (as returned by
- * `com.atproto.sync.getRecord`). authenticity rests on three things: every block read is checked against its
- * CID, the commit is signed (when a public key is given), and the walk descends only by CIDs reachable from
- * the signed commit. it does not validate the overall tree shape (depth layering, sibling ordering) — that is
- * a separate, whole-repo concern and is not required to prove a single record's inclusion.
- *
- * @param options verification options and CAR bytes
- * @returns the target record's CID, decoded data, and verified commit
- * @throws {CommitVerificationError} if the commit is invalid, the DID differs, or signature verification
- *   fails
- * @throws {InvalidProofError} if the CAR has no root/blocks or the record cannot be found
- * @throws {MissingBlockError} if the root commit block is missing from the CAR
- * @throws {InvalidMstNodeError} if an MST node on the descended path is malformed or exceeds depth/entry
- *   limits
- * @throws {CAR.CarBlockMismatchError} if a block on the record's path does not match its CID
+ * @param options verification options
+ * @returns record CID, decoded record, and verified commit
+ * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
+ * @throws {InvalidProofError} if the proof is empty or the record is not found
+ * @throws {MissingBlockError} if the root commit block is missing
+ * @throws {InvalidMstNodeError} if a descended MST node is invalid
+ * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
  */
 export const verifyRecord = async ({
 	did,
@@ -218,17 +211,16 @@ export const verifyRecord = async ({
 };
 
 /**
- * verifies that `key` is included in the MST rooted at `root`, validating every descended node's CID,
- * DAG-CBOR codec, height, prefix compaction, and cross-node key bounds
+ * verifies that `key` is present in the MST and returns its value CID
  *
- * @param source synchronous block source containing the MST proof blocks
- * @param root CID link of the root MST node
- * @param key full MST key (`collection/rkey`)
- * @returns the record value CID committed at `key`
- * @throws {InvalidProofError} if `key` is absent from the MST
- * @throws {MissingBlockError} if a required MST node block is missing
- * @throws {BlockMismatchError} if a block does not hash to its CID
- * @throws {InvalidMstNodeError} if a descended MST node violates structural invariants
+ * @param source block source containing the proof blocks
+ * @param root root MST node CID
+ * @param key MST key (`collection/rkey`)
+ * @returns record value CID
+ * @throws {InvalidProofError} if `key` is absent
+ * @throws {MissingBlockError} if a required node block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {InvalidMstNodeError} if a descended node is invalid
  */
 export const verifyInclusion = (source: SyncBlockSource, root: CidLink, key: string): CidLink => {
 	const tree = Mst.open(source, root);
@@ -241,16 +233,15 @@ export const verifyInclusion = (source: SyncBlockSource, root: CidLink, key: str
 };
 
 /**
- * verifies that `key` is excluded (absent) from the MST rooted at `root`, validating every descended node's
- * CID, DAG-CBOR codec, height, prefix compaction, and cross-node key bounds
+ * verifies that `key` is absent from the MST
  *
- * @param source synchronous block source containing the MST proof blocks
- * @param root CID link of the root MST node
- * @param key full MST key (`collection/rkey`)
- * @throws {InvalidProofError} if `key` is present in the MST
- * @throws {MissingBlockError} if a required MST node block is missing along the descended path
- * @throws {BlockMismatchError} if a block does not hash to its CID
- * @throws {InvalidMstNodeError} if a descended MST node violates structural invariants
+ * @param source block source containing the proof blocks
+ * @param root root MST node CID
+ * @param key MST key (`collection/rkey`)
+ * @throws {InvalidProofError} if `key` is present
+ * @throws {MissingBlockError} if a required node block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {InvalidMstNodeError} if a descended node is invalid
  */
 export const verifyExclusion = (source: SyncBlockSource, root: CidLink, key: string): void => {
 	const tree = Mst.open(source, root);
@@ -261,20 +252,16 @@ export const verifyExclusion = (source: SyncBlockSource, root: CidLink, key: str
 };
 
 /**
- * verifies a Sync v1.1 inductive `#commit` firehose event entirely in memory.
+ * verifies a Sync v1.1 inductive `#commit` event
  *
- * checks commit structure, optional DID/rev/signature, every accessed block's DAG-CBOR CID and hash,
- * duplicate-path absence, exact pre-inversion MST state for every op, and that inverting all `ops` on the
- * committed MST reconstructs `prevData` (or the canonical empty MST root for genesis commits).
- *
- * @param options firehose commit CAR bytes, ops, prevData, and optional DID/rev/publicKey checks
- * @returns verified commit, commit CID, and verified operations with decoded records
- * @throws {CommitVerificationError} if the commit is invalid, DID/rev differs, or signature fails
- * @throws {InvalidProofError} if ops are malformed/duplicated, pre-inversion checks fail, or inverted root
- *   does not match `prevData`
- * @throws {MissingBlockError} if a required commit, MST node, or record block is missing
- * @throws {BlockMismatchError} if any accessed block's bytes do not hash to its CID
- * @throws {InvalidMstNodeError} if any accessed MST node violates structural invariants
+ * @param options verification options
+ * @returns verified commit, commit CID, and operations
+ * @throws {CommitVerificationError} if the commit is invalid, DID/rev mismatches, or signature verification
+ *   fails
+ * @throws {InvalidProofError} if the ops or inductive proof are invalid
+ * @throws {MissingBlockError} if a required block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {InvalidMstNodeError} if an accessed MST node is invalid
  */
 export const verifyInductiveCommit = async ({
 	blocks,

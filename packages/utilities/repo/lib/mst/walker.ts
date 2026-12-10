@@ -6,42 +6,49 @@ import { Stack } from '../utils/stack.ts';
 import { MAX_MST_DEPTH } from './key.ts';
 import type { MSTNode } from './node.ts';
 
-/** represents a single frame in the {@link NodeWalker} traversal stack */
+/** single frame in the {@link NodeWalker} stack */
 export interface StackFrame {
 	/** current MST node */
 	node: MSTNode;
-	/** exclusive left boundary path for this frame */
+	/** exclusive left boundary path */
 	lpath: string;
-	/** exclusive right boundary path for this frame */
+	/** exclusive right boundary path */
 	rpath: string;
-	/** current cursor index within `node.subtrees` */
+	/** cursor index within `node.subtrees` */
 	idx: number;
 }
 
-/** options for constructing a {@link NodeWalker} */
+/** options for {@link NodeWalker.create} */
 export interface NodeWalkerOptions {
-	/** exclusive left boundary path (defaults to `NodeWalker.PATH_MIN`) */
+	/**
+	 * exclusive left boundary path
+	 *
+	 * @default NodeWalker.PATH_MIN
+	 */
 	lpath?: string;
-	/** exclusive right boundary path (defaults to `NodeWalker.PATH_MAX`) */
+	/**
+	 * exclusive right boundary path
+	 *
+	 * @default NodeWalker.PATH_MAX
+	 */
 	rpath?: string;
-	/** pre-computed root height (required when walking a keyless intermediate subtree) */
+	/** root height, required for keyless intermediate roots */
 	rootHeight?: number;
 }
 
 /**
- * sans-I/O synchronous cursor over MST nodes. callers supply loaded child nodes via {@link down}, enabling
- * both synchronous and asynchronous tree implementations to share traversal and structural validation logic.
+ * cursor over MST nodes; callers supply loaded children via {@link down}.
  *
- * recall {@link MSTNode} layout:
+ * node layout:
  *
  *     keys:     lpath (0, 1, 2, 3) rpath
  *     values:         (0, 1, 2, 3)
  *     subtrees:      (0, 1, 2, 3, 4)
  */
 export class NodeWalker {
-	/** string that compares less than every legal MST key */
+	/** sentinel less than every valid MST key */
 	static readonly PATH_MIN = '';
-	/** string that compares greater than every legal MST key */
+	/** sentinel greater than every valid MST key */
 	static readonly PATH_MAX = '\xff';
 
 	#stack: Stack<StackFrame>;
@@ -55,12 +62,12 @@ export class NodeWalker {
 	}
 
 	/**
-	 * creates a new walker starting at the leftmost position of `root`
+	 * creates a walker positioned at the leftmost subtree of `root`
 	 *
 	 * @param root root MST node
-	 * @param options optional bounds and pre-computed root height
-	 * @returns a new {@link NodeWalker}
-	 * @throws {InvalidMstNodeError} if the root height is indeterminate and `rootHeight` was not provided
+	 * @param options bounds and root height options
+	 * @returns new {@link NodeWalker}
+	 * @throws {InvalidMstNodeError} if root height is indeterminate and `rootHeight` was omitted
 	 */
 	static create(root: MSTNode, options?: NodeWalkerOptions): NodeWalker {
 		const height = options?.rootHeight ?? root.height;
@@ -78,12 +85,12 @@ export class NodeWalker {
 	}
 
 	/**
-	 * creates a standalone walker rooted at `child`, inheriting the current position's bounds and `height - 1`
+	 * creates a walker rooted at `child` using the current bounds and `height - 1`
 	 *
 	 * @param child decoded MST node for `this.subtree`
-	 * @param trusted skip child structural validation when true
-	 * @returns a new {@link NodeWalker} rooted at `child`
-	 * @throws {InvalidMstNodeError} if no subtree exists or `child` fails structural validation
+	 * @param trusted skip child validation when true
+	 * @returns new {@link NodeWalker}
+	 * @throws {InvalidMstNodeError} if no subtree exists or `child` is invalid
 	 */
 	createSubtreeWalker(child: MSTNode, trusted: boolean = false): NodeWalker {
 		if (this.subtree === null) {
@@ -116,48 +123,48 @@ export class NodeWalker {
 		return this.#stack.size - 1;
 	}
 
-	/** current height in the tree (decreases by 1 per descent) */
+	/** current height in the tree */
 	get height(): number {
 		return this.rootHeight - (this.#stack.size - 1);
 	}
 
-	/** key/path immediately to the left of the current cursor position */
+	/** path immediately to the left of the cursor */
 	get lpath(): string {
 		const frame = this.frame;
 		return frame.idx === 0 ? frame.lpath : frame.node.keys[frame.idx - 1]!;
 	}
 
-	/** value CID immediately to the left of the current cursor position, or null at index 0 */
+	/** value CID immediately to the left of the cursor, or null at index 0 */
 	get lval(): CidLink | null {
 		const frame = this.frame;
 		return frame.idx === 0 ? null : frame.node.values[frame.idx - 1]!;
 	}
 
-	/** subtree CID at the current cursor position, or null if none */
+	/** subtree CID at the cursor, or null */
 	get subtree(): CidLink | null {
 		const frame = this.frame;
 		return frame.node.subtrees[frame.idx] ?? null;
 	}
 
-	/** key/path immediately to the right of the current cursor position */
+	/** path immediately to the right of the cursor */
 	get rpath(): string {
 		const frame = this.frame;
 		return frame.idx === frame.node.keys.length ? frame.rpath : frame.node.keys[frame.idx]!;
 	}
 
-	/** value CID immediately to the right of the current cursor position, or null past the last key */
+	/** value CID immediately to the right of the cursor, or null past the last key */
 	get rval(): CidLink | null {
 		const frame = this.frame;
 		return frame.idx === frame.node.values.length ? null : frame.node.values[frame.idx]!;
 	}
 
-	/** whether the walker is at the right boundary of its root frame (even if a subtree remains) */
+	/** whether the walker is at the root's right boundary */
 	get atEnd(): boolean {
 		const bottom = this.#stack.peekBottom();
 		return this.#stack.size === 0 || (bottom !== undefined && this.rpath === bottom.rpath);
 	}
 
-	/** whether the walker has reached the end of the tree */
+	/** whether the walker has reached the end */
 	get done(): boolean {
 		return this.atEnd && (this.#stack.size === 0 || this.subtree === null);
 	}
@@ -171,7 +178,7 @@ export class NodeWalker {
 	/**
 	 * advances the cursor right within the current node
 	 *
-	 * @throws {InvalidMstNodeError} if already at the rightmost position in the current node
+	 * @throws {InvalidMstNodeError} if already at the rightmost position
 	 */
 	right(): void {
 		if (!this.canGoRight) {
@@ -182,9 +189,9 @@ export class NodeWalker {
 	}
 
 	/**
-	 * advances the cursor right, or pops up to the nearest ancestor that can advance right
+	 * advances right, or pops to the nearest ancestor that can advance right
 	 *
-	 * @throws {InvalidMstNodeError} if attempting to navigate past the root (check `done` first)
+	 * @throws {InvalidMstNodeError} if already past the root
 	 */
 	rightOrUp(): void {
 		const stack = this.#stack;
@@ -199,13 +206,11 @@ export class NodeWalker {
 	}
 
 	/**
-	 * descends into `this.subtree` using an already-loaded child node. when `!trusted`, validates that `child`
-	 * is non-empty, its height matches `this.height - 1`, and all of its keys fall strictly within
-	 * `(this.lpath, this.rpath)`.
+	 * descends into `this.subtree` using a loaded child node
 	 *
 	 * @param child decoded child MST node
-	 * @param trusted skip structural validation when true
-	 * @throws {InvalidMstNodeError} if no subtree exists, max depth is exceeded, or validation fails
+	 * @param trusted skip validation when true
+	 * @throws {InvalidMstNodeError} if no subtree exists, max depth is exceeded, or `child` is invalid
 	 */
 	down(child: MSTNode, trusted: boolean = false): void {
 		if (this.subtree === null) {
@@ -277,9 +282,9 @@ export const validateChildNode = (
 
 // #region range bounds
 
-/** options for iterating MST entries over a key range */
+/** range options for iterating MST entries */
 export interface MstRangeOptions {
-	/** key prefix filter, e.g. `'app.bsky.feed.post/'` */
+	/** key prefix filter */
 	prefix?: string;
 	/** exclusive lower bound */
 	gt?: string;
@@ -289,7 +294,7 @@ export interface MstRangeOptions {
 	lt?: string;
 	/** inclusive upper bound */
 	lte?: string;
-	/** iterate in descending key order (newest-first for TIDs / `listRecords`) */
+	/** iterate in descending key order */
 	reverse?: boolean;
 	/** maximum number of entries to yield */
 	limit?: number;

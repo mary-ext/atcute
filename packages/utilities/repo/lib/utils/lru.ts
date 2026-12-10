@@ -8,7 +8,7 @@ interface LRUNode<V> {
 }
 
 /**
- * a fixed-capacity LRU cache keyed by raw 36-byte CID buffers, avoiding base32 encoding on cache hits/misses
+ * fixed-capacity LRU cache keyed by raw 36-byte CID buffers
  *
  * @internal
  */

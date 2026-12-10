@@ -3,15 +3,15 @@ import * as CBOR from '@atcute/cbor';
 import { type Bytes, isBytes } from '@atcute/cbor';
 import { type CidLink, isCidLink } from '@atcute/cid';
 
-/** represents a single record entry read from a repository CAR archive */
+/** record entry read from a repository CAR archive */
 export class RepoEntry {
-	/** the collection this record belongs to */
+	/** record collection */
 	readonly collection: string;
 	/** record key */
 	readonly rkey: string;
-	/** CID of this record */
+	/** record CID */
 	readonly cid: CidLink;
-	/** the associated CarEntry for this record */
+	/** underlying CAR entry */
 	readonly carEntry: CarEntry;
 
 	/** @internal */
@@ -22,12 +22,12 @@ export class RepoEntry {
 		this.carEntry = carEntry;
 	}
 
-	/** raw CBOR contents of this record */
+	/** raw CBOR bytes of the record */
 	get bytes(): Uint8Array {
 		return this.carEntry.bytes;
 	}
 
-	/** decoded contents of this record */
+	/** decoded record data */
 	get record(): unknown {
 		return CBOR.decode(this.bytes);
 	}
@@ -36,38 +36,38 @@ export class RepoEntry {
 /** options for reading a repository */
 export interface RepoReaderOptions {
 	/**
-	 * verifies each block against its CID; disable for trusted or separately verified archives
+	 * verify each block against its CID
 	 *
 	 * @default true
 	 */
 	verifyBlocks?: boolean;
 }
 
-/** unsigned AT Protocol v3 repository commit object */
+/** unsigned AT Protocol v3 repository commit */
 export interface UnsignedCommit {
-	/** repository format version (always 3) */
+	/** repository format version */
 	version: 3;
-	/** DID of the repository owner */
+	/** repository owner DID */
 	did: string;
-	/** CID of the root MST node */
+	/** root MST node CID */
 	data: CidLink;
-	/** monotonically increasing revision TID */
+	/** revision TID */
 	rev: string;
-	/** backwards compatibility with v2, history bookkeeping is not required */
+	/** previous commit CID, unused in v3 */
 	prev: CidLink | null;
 }
 
-/** signed AT Protocol v3 repository commit object */
+/** signed AT Protocol v3 repository commit */
 export interface Commit extends UnsignedCommit {
-	/** cryptographic signature over the DAG-CBOR-encoded {@link UnsignedCommit} */
+	/** signature over the encoded {@link UnsignedCommit} */
 	sig: Bytes;
 }
 
 /**
- * checks if value is a valid signed v3 commit object
+ * checks if a value is a signed v3 commit
  *
  * @param value value to check
- * @returns true if the value is a valid commit object, false otherwise
+ * @returns true if the value is a valid commit
  */
 export const isCommit = (value: unknown): value is Commit => {
 	if (value === null || typeof value !== 'object') {

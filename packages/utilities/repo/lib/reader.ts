@@ -25,25 +25,24 @@ interface NodeEntry {
 	cid: CidLink;
 }
 
-/** synchronous repository CAR reader exposing the root commit and an iterable of records */
+/** synchronous repository CAR reader */
 export interface SyncRepoReader {
-	/** root commit object of the repository */
+	/** root commit */
 	readonly commit: Commit;
-	/** CID link of the root commit */
+	/** root commit CID */
 	readonly commitCid: CidLink;
 
 	[Symbol.iterator](): IterableIterator<RepoEntry>;
 }
 
 /**
- * reads the commit and records of a repository CAR from a buffer
+ * reads a repository CAR from a buffer
  *
- * @param buf the CAR archive bytes
+ * @param buf CAR archive bytes
  * @param options reader options
- * @returns a {@link SyncRepoReader} exposing `commit`, `commitCid`, and record iteration
- * @throws {RepoError} if the archive or repository structure is malformed, a block is missing, or the MST
- *   contains cycles or shared subtrees ({@link VisitedCidError})
- * @throws {CAR.CarBlockMismatchError} if a block's bytes do not match its CID
+ * @returns repository reader
+ * @throws {RepoError} if the repository structure is invalid
+ * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
  */
 export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): SyncRepoReader => {
 	const car = CAR.fromUint8Array(buf, options);
@@ -91,13 +90,13 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 };
 
 /**
- * reads a DAG-CBOR block from the blockmap and validates it against the provided validation function
+ * reads and validates a DAG-CBOR block from the entry map
  *
  * @param map CAR entries keyed by CID
- * @param link a CID link to read
- * @param validate a validation function to validate the decoded data
- * @param def expected block role for error reporting
- * @returns the decoded and validated data
+ * @param link CID link to read
+ * @param validate type guard for the decoded block
+ * @param def expected block role
+ * @returns decoded block data
  * @internal
  */
 export const readEntry = <T>(
@@ -126,14 +125,13 @@ export const readEntry = <T>(
 };
 
 /**
- * walks the entries of a Merkle Search Tree (MST) in depth-first key order, rejecting excessive depth and
- * repeated node CIDs (cycles or shared subtrees)
+ * walks MST entries in key order
  *
  * @param map CAR entries keyed by CID
- * @param pointer a CID link to the current MST node
- * @param depth current traversal depth, used to bound recursion
- * @param visited per-traversal set of visited MST node CIDs
- * @returns a generator that yields the entries of the MST
+ * @param pointer current MST node CID
+ * @param depth current traversal depth
+ * @param visited visited MST node CIDs
+ * @returns generator yielding node entries
  * @internal
  */
 export function* walkMstEntries(
