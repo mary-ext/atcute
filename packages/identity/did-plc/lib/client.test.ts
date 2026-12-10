@@ -1,24 +1,177 @@
+import * as CBOR from '@atcute/cbor';
+import * as CID from '@atcute/cid';
 import { Secp256k1PrivateKeyExportable } from '@atcute/crypto';
-import { TestPlcServer } from '@atcute/internal-dev-env';
+import { isPlcDid } from '@atcute/identity';
 import { ImproperContentTypeError } from '@atcute/util-fetch';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import * as v from 'valibot';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { PlcClient, PlcClientError } from './client.ts';
+import { processIndexedEntry, validateIncomingOp } from './data.ts';
+import * as defs from './typedefs.ts';
 import type * as t from './types.ts';
-import { deriveDidFromGenesisOp, signOperation } from './utils.ts';
+import { deriveDidFromGenesisOp, normalizeOp, signOperation, signTombstone } from './utils.ts';
+
+// #region mock PLC server
+
+interface MockPlcRecord {
+	canonical: t.IndexedEntryWithSigner[];
+	audit: t.IndexedEntry[];
+}
+
+const createMockPlc = () => {
+	const records = new Map<t.DidPlcString, MockPlcRecord>();
+
+	const getActiveOp = (record: MockPlcRecord): t.Operation | null => {
+		const last = record.canonical.at(-1);
+		if (!last || last.operation.type === 'plc_tombstone') {
+			return null;
+		}
+		return normalizeOp(last.operation);
+	};
+
+	const mockFetch: typeof fetch = async (input, init) => {
+		const request = new Request(input, init);
+		const url = new URL(request.url);
+		const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+
+		if (request.method === 'GET' && url.pathname === '/_health') {
+			return Response.json({ version: 'mock' });
+		}
+
+		const did = segments[0];
+		if (!did || !isPlcDid(did)) {
+			return Response.json({ message: `invalid DID: ${did ?? ''}` }, { status: 400 });
+		}
+
+		if (request.method === 'POST' && segments.length === 1) {
+			try {
+				const op = v.parse(defs.operationOrTombstone, await request.json());
+				validateIncomingOp(op);
+
+				const opBytes = CBOR.encode(op);
+				const cid = CID.toString(await CID.create(CID.CODEC_DCBOR, opBytes));
+				const entry: t.IndexedEntry = {
+					did,
+					operation: op,
+					cid,
+					nullified: false,
+					createdAt: new Date().toISOString(),
+				};
+
+				const existing = records.get(did) ?? { canonical: [], audit: [] };
+				const result = await processIndexedEntry(did, existing.canonical, entry);
+
+				if (result.nullified.length > 0) {
+					const nullifiedCids = new Set(result.nullified.map((item) => item.cid));
+					for (const item of existing.audit) {
+						if (nullifiedCids.has(item.cid)) {
+							item.nullified = true;
+						}
+					}
+				}
+
+				existing.canonical = result.ops;
+				existing.audit.push(entry);
+				records.set(did, existing);
+
+				return new Response('OK', { status: 200 });
+			} catch (err) {
+				const message = err instanceof Error ? err.message : 'invalid operation';
+				return Response.json({ message }, { status: 400 });
+			}
+		}
+
+		if (request.method !== 'GET') {
+			return Response.json({ message: 'method not allowed' }, { status: 405 });
+		}
+
+		const record = records.get(did);
+		if (!record) {
+			return Response.json({ message: `DID not registered: ${did}` }, { status: 404 });
+		}
+
+		const lastEntry = record.canonical.at(-1)!;
+		const route = segments.slice(1).join('/');
+		switch (route) {
+			case '': {
+				const op = getActiveOp(record);
+				if (!op) {
+					return Response.json({ message: `DID not available: ${did}` }, { status: 404 });
+				}
+
+				return Response.json(
+					{
+						'@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
+						id: did,
+						alsoKnownAs: op.alsoKnownAs,
+						verificationMethod: Object.entries(op.verificationMethods).map(([id, key]) => ({
+							id: `${did}#${id}`,
+							type: 'Multikey',
+							controller: did,
+							publicKeyMultibase: key.slice('did:key:'.length),
+						})),
+						service: Object.entries(op.services).map(([id, svc]) => ({
+							id: `#${id}`,
+							type: svc.type,
+							serviceEndpoint: svc.endpoint,
+						})),
+					},
+					{ headers: { 'content-type': 'application/did+ld+json', etag: `"${lastEntry.cid}"` } },
+				);
+			}
+
+			case 'data': {
+				const op = getActiveOp(record);
+				if (!op) {
+					return Response.json({ message: `DID not available: ${did}` }, { status: 404 });
+				}
+
+				return Response.json(
+					{
+						did,
+						rotationKeys: op.rotationKeys,
+						verificationMethods: op.verificationMethods,
+						alsoKnownAs: op.alsoKnownAs,
+						services: op.services,
+					},
+					{ headers: { etag: `"${lastEntry.cid}"` } },
+				);
+			}
+
+			case 'log': {
+				return Response.json(record.canonical.map((entry) => entry.operation));
+			}
+
+			case 'log/audit': {
+				return Response.json(record.audit);
+			}
+
+			case 'log/last': {
+				return Response.json(lastEntry.operation, { headers: { etag: `"${lastEntry.cid}"` } });
+			}
+
+			default: {
+				return Response.json({ message: `not found: ${url.pathname}` }, { status: 404 });
+			}
+		}
+	};
+
+	return {
+		serviceUrl: 'https://plc.example',
+		fetch: mockFetch,
+	};
+};
+
+// #endregion
 
 describe('PlcClient', () => {
-	let plc: TestPlcServer;
 	let client: PlcClient;
 
-	beforeAll(async () => {
-		plc = await TestPlcServer.create();
-		client = new PlcClient({ serviceUrl: plc.url });
-	});
-
-	afterAll(async () => {
-		await plc.close();
+	beforeAll(() => {
+		const plc = createMockPlc();
+		client = new PlcClient({ serviceUrl: plc.serviceUrl, fetch: plc.fetch });
 	});
 
 	it('can ping the server', async () => {
@@ -26,7 +179,27 @@ describe('PlcClient', () => {
 		expect(result).toBe(true);
 	});
 
-	describe('DID creation', () => {
+	it('returns false when ping fails', async () => {
+		{
+			const downClient = new PlcClient({
+				serviceUrl: 'https://plc.example',
+				fetch: async () => new Response(null, { status: 503 }),
+			});
+			expect(await downClient.ping()).toBe(false);
+		}
+
+		{
+			const offlineClient = new PlcClient({
+				serviceUrl: 'https://plc.example',
+				fetch: async () => {
+					throw new TypeError('network error');
+				},
+			});
+			expect(await offlineClient.ping()).toBe(false);
+		}
+	});
+
+	describe('DID lifecycle', () => {
 		let rotationKey: Secp256k1PrivateKeyExportable;
 		let signingKey: Secp256k1PrivateKeyExportable;
 		let did: t.DidPlcString;
@@ -128,6 +301,26 @@ describe('PlcClient', () => {
 			const document = await client.getDocument(did);
 			expect(document.alsoKnownAs).toContain('at://updated.handle');
 		});
+
+		it('tombstones a DID', async () => {
+			const auditLog = await client.getAuditLog(did);
+			const prevCid = auditLog.at(-1)!.cid;
+
+			const tombstone = await signTombstone({ type: 'plc_tombstone', prev: prevCid }, rotationKey);
+			await client.submitOperation(did, tombstone);
+
+			const lastOp = await client.getLastOperation(did);
+			expect(lastOp.type).toBe('plc_tombstone');
+
+			await expect(client.getDocument(did)).rejects.toMatchObject({
+				status: 404,
+				body: { message: `DID not available: ${did}` },
+			});
+			await expect(client.getState(did)).rejects.toMatchObject({
+				status: 404,
+				body: { message: `DID not available: ${did}` },
+			});
+		});
 	});
 
 	describe('error handling', () => {
@@ -154,7 +347,7 @@ describe('PlcClient', () => {
 			const signedOp = await signOperation(unsignedOp, key);
 
 			// submit to wrong DID to trigger an error
-			const wrongDid = 'did:plc:aaaaaaaaaaaaaaaaaaaaaa' as t.DidPlcString;
+			const wrongDid: t.DidPlcString = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 
 			await expect(client.submitOperation(wrongDid, signedOp)).rejects.toThrow(PlcClientError);
 		});
@@ -180,7 +373,7 @@ describe('PlcClient', () => {
 			};
 
 			const signedOp = await signOperation(unsignedOp, key);
-			const wrongDid = 'did:plc:aaaaaaaaaaaaaaaaaaaaaa' as t.DidPlcString;
+			const wrongDid: t.DidPlcString = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 
 			try {
 				await client.submitOperation(wrongDid, signedOp);
@@ -195,11 +388,33 @@ describe('PlcClient', () => {
 				expect(error.body?.message).toBeDefined();
 			}
 		});
+
+		it('throws PlcClientError on unknown DID and non-JSON error responses', async () => {
+			const missingDid: t.DidPlcString = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb';
+			await expect(client.getDocument(missingDid)).rejects.toMatchObject({ status: 404 });
+
+			const plainErrorClient = new PlcClient({
+				serviceUrl: 'https://plc.example',
+				fetch: async () => new Response('internal error', { status: 500 }),
+			});
+
+			try {
+				await plainErrorClient.getDocument(missingDid);
+				expect.fail('should have thrown');
+			} catch (error) {
+				if (!(error instanceof PlcClientError)) {
+					throw error;
+				}
+				expect(error.status).toBe(500);
+				expect(error.body).toBeNull();
+				expect(error.message).toBe('got http 500');
+			}
+		});
 	});
 });
 
 describe('PlcClient document media types', () => {
-	const DID = 'did:plc:ia76kvnndjutgedggx2ibrem' as t.DidPlcString;
+	const DID: t.DidPlcString = 'did:plc:ia76kvnndjutgedggx2ibrem';
 
 	const EXAMPLE_DOCUMENT = {
 		id: DID,
