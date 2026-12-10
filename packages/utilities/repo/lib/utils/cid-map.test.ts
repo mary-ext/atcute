@@ -14,13 +14,21 @@ const cidOf = (head: number, tail: number, codec: 0x55 | 0x71 = CID.CODEC_DCBOR)
 };
 
 describe('CidMap', () => {
-	it('stores and retrieves values', () => {
+	it('stores, checks, and retrieves values while tracking size', () => {
 		const map = new CidMap<string>();
 		const a = cidOf(1, 1);
 		const b = cidOf(2, 1);
 
+		expect(map.size).toBe(0);
+		expect(map.has(a.bytes)).toBe(false);
+
 		map.set(a.bytes, 'a');
 		map.set(b.bytes, 'b');
+
+		expect(map.size).toBe(2);
+		expect(map.has(a.bytes)).toBe(true);
+		expect(map.has(b.bytes)).toBe(true);
+		expect(map.has(cidOf(3, 1).bytes)).toBe(false);
 
 		expect(map.get(a.bytes)).toBe('a');
 		expect(map.get(b.bytes)).toBe('b');
@@ -36,14 +44,18 @@ describe('CidMap', () => {
 		map.set(a.bytes, 'a');
 		// compare the full CID even before a collision is stored
 		expect(map.get(b.bytes)).toBeUndefined();
+		expect(map.has(b.bytes)).toBe(false);
 
 		map.set(b.bytes, 'b');
 		map.set(c.bytes, 'c');
 
+		expect(map.size).toBe(3);
 		expect(map.get(a.bytes)).toBe('a');
 		expect(map.get(b.bytes)).toBe('b');
 		expect(map.get(c.bytes)).toBe('c');
+		expect(map.has(c.bytes)).toBe(true);
 		expect(map.get(cidOf(1, 4).bytes)).toBeUndefined();
+		expect(map.has(cidOf(1, 4).bytes)).toBe(false);
 	});
 
 	it('distinguishes codecs over the same digest', () => {
@@ -55,11 +67,12 @@ describe('CidMap', () => {
 		expect(map.get(raw.bytes)).toBeUndefined();
 
 		map.set(raw.bytes, 'raw');
+		expect(map.size).toBe(2);
 		expect(map.get(cbor.bytes)).toBe('cbor');
 		expect(map.get(raw.bytes)).toBe('raw');
 	});
 
-	it('overwrites the value for the same CID', () => {
+	it('overwrites the value for the same CID without changing size', () => {
 		const map = new CidMap<string>();
 		const a = cidOf(1, 1);
 		const b = cidOf(1, 2);
@@ -67,15 +80,17 @@ describe('CidMap', () => {
 		map.set(a.bytes, 'first');
 		map.set(a.bytes, 'second');
 		expect(map.get(a.bytes)).toBe('second');
+		expect(map.size).toBe(1);
 
 		// overwrite after a collision
 		map.set(b.bytes, 'b');
 		map.set(a.bytes, 'third');
 		expect(map.get(a.bytes)).toBe('third');
+		expect(map.size).toBe(2);
 		expect([...map.entries()]).toHaveLength(2);
 	});
 
-	it('deletes values, including from collided slots', () => {
+	it('deletes values, including from collided slots, returning whether removed', () => {
 		const map = new CidMap<string>();
 		const a = cidOf(1, 1);
 		const b = cidOf(1, 2);
@@ -83,21 +98,39 @@ describe('CidMap', () => {
 
 		map.set(c.bytes, 'c');
 		// a colliding CID must not delete the stored entry
-		map.delete(cidOf(2, 2).bytes);
+		expect(map.delete(cidOf(2, 2).bytes)).toBe(false);
 		expect(map.get(c.bytes)).toBe('c');
+		expect(map.size).toBe(1);
 
-		map.delete(c.bytes);
+		expect(map.delete(c.bytes)).toBe(true);
+		expect(map.delete(c.bytes)).toBe(false);
 		expect(map.get(c.bytes)).toBeUndefined();
+		expect(map.size).toBe(0);
 
 		map.set(a.bytes, 'a');
 		map.set(b.bytes, 'b');
-		map.delete(a.bytes);
+		expect(map.delete(a.bytes)).toBe(true);
+		expect(map.delete(a.bytes)).toBe(false);
 
+		expect(map.size).toBe(1);
 		expect(map.get(a.bytes)).toBeUndefined();
 		expect(map.get(b.bytes)).toBe('b');
+
+		expect(map.delete(b.bytes)).toBe(true);
+		expect(map.size).toBe(0);
 	});
 
-	it('lists entries by CID string', () => {
+	it('clears all entries', () => {
+		const map = new CidMap<string>();
+		map.set(cidOf(1, 1).bytes, 'a');
+		map.set(cidOf(1, 2).bytes, 'b');
+
+		map.clear();
+		expect(map.size).toBe(0);
+		expect([...map.entries()]).toEqual([]);
+	});
+
+	it('lists entries by CID string and raw bytes', () => {
 		const map = new CidMap<string>();
 		const a = cidOf(1, 1);
 		const b = cidOf(1, 2);
@@ -114,5 +147,21 @@ describe('CidMap', () => {
 				[CID.toString(c), 'c'],
 			]),
 		);
+
+		const raw = [...map.rawEntries()];
+		expect(raw).toHaveLength(3);
+		expect(raw.map(([bytes, value]) => [CID.toString(CID.decode(bytes)), value])).toEqual([
+			[CID.toString(a), 'a'],
+			[CID.toString(b), 'b'],
+			[CID.toString(c), 'c'],
+		]);
+	});
+
+	it('rejects non-36-byte CID buffers', () => {
+		const map = new CidMap<string>();
+		expect(() => map.set(new Uint8Array(35), 'short')).toThrow(RangeError);
+		expect(() => map.get(new Uint8Array(37))).toThrow(RangeError);
+		expect(() => map.has(new Uint8Array(0))).toThrow(RangeError);
+		expect(() => map.delete(new Uint8Array(32))).toThrow(RangeError);
 	});
 });

@@ -1,20 +1,32 @@
 import * as CID from '@atcute/cid';
 
 interface Slot<V> {
-	/** raw CID bytes */
+	/** raw 36-byte CID */
 	c: Uint8Array;
 	v: V;
 }
 
 /**
- * a map keyed by raw CID bytes, avoiding base32 encoding on non-colliding lookups
+ * a map keyed by raw 36-byte CID buffers, avoiding base32 encoding on non-colliding lookups
  *
  * @internal
  */
 export class CidMap<V> {
 	// use string-keyed maps for collisions to avoid linear scans on crafted digests
-	#map = new Map<number, Slot<V> | Map<string, V>>();
+	#map = new Map<number, Slot<V> | Map<string, Slot<V>>>();
+	#size = 0;
 
+	/** number of entries stored in the map */
+	get size(): number {
+		return this.#size;
+	}
+
+	/**
+	 * retrieves the value associated with a raw 36-byte CID
+	 *
+	 * @param cid raw 36-byte CID bytes
+	 * @returns stored value, or undefined if absent
+	 */
 	get(cid: Uint8Array): V | undefined {
 		const slot = this.#map.get(keyOf(cid));
 		if (slot === undefined) {
@@ -22,45 +34,118 @@ export class CidMap<V> {
 		}
 
 		if (slot instanceof Map) {
-			return slot.get(cidString(cid));
+			return slot.get(cidString(cid))?.v;
 		}
 
 		return isSameCid(slot.c, cid) ? slot.v : undefined;
 	}
 
+	/**
+	 * checks whether a raw 36-byte CID exists in the map
+	 *
+	 * @param cid raw 36-byte CID bytes
+	 * @returns true if present, false otherwise
+	 */
+	has(cid: Uint8Array): boolean {
+		const slot = this.#map.get(keyOf(cid));
+		if (slot === undefined) {
+			return false;
+		}
+
+		if (slot instanceof Map) {
+			return slot.has(cidString(cid));
+		}
+
+		return isSameCid(slot.c, cid);
+	}
+
+	/**
+	 * stores a value under a raw 36-byte CID
+	 *
+	 * @param cid raw 36-byte CID bytes
+	 * @param value value to store
+	 */
 	set(cid: Uint8Array, value: V): void {
 		const key = keyOf(cid);
 		const slot = this.#map.get(key);
 
 		if (slot instanceof Map) {
-			slot.set(cidString(cid), value);
-		} else if (slot === undefined || isSameCid(slot.c, cid)) {
+			const str = cidString(cid);
+			if (!slot.has(str)) {
+				this.#size++;
+			}
+			slot.set(str, { c: cid, v: value });
+		} else if (slot === undefined) {
 			this.#map.set(key, { c: cid, v: value });
+			this.#size++;
+		} else if (isSameCid(slot.c, cid)) {
+			slot.v = value;
 		} else {
-			const collided = new Map<string, V>();
-			collided.set(cidString(slot.c), slot.v);
-			collided.set(cidString(cid), value);
+			const collided = new Map<string, Slot<V>>();
+			collided.set(cidString(slot.c), slot);
+			collided.set(cidString(cid), { c: cid, v: value });
 
 			this.#map.set(key, collided);
+			this.#size++;
 		}
 	}
 
-	delete(cid: Uint8Array): void {
+	/**
+	 * removes an entry by raw 36-byte CID
+	 *
+	 * @param cid raw 36-byte CID bytes
+	 * @returns true if an entry was removed, false otherwise
+	 */
+	delete(cid: Uint8Array): boolean {
 		const key = keyOf(cid);
 		const slot = this.#map.get(key);
 
 		if (slot instanceof Map) {
-			slot.delete(cidString(cid));
-		} else if (slot !== undefined && isSameCid(slot.c, cid)) {
+			const deleted = slot.delete(cidString(cid));
+			if (deleted) {
+				this.#size--;
+				if (slot.size === 0) {
+					this.#map.delete(key);
+				}
+			}
+			return deleted;
+		}
+
+		if (slot !== undefined && isSameCid(slot.c, cid)) {
 			this.#map.delete(key);
+			this.#size--;
+			return true;
+		}
+
+		return false;
+	}
+
+	/** removes all entries from the map */
+	clear(): void {
+		this.#map.clear();
+		this.#size = 0;
+	}
+
+	/** iterates over entries as raw 36-byte CID buffers and values without base32 encoding */
+	*rawEntries(): Generator<[cid: Uint8Array, value: V]> {
+		for (const slot of this.#map.values()) {
+			if (slot instanceof Map) {
+				for (const item of slot.values()) {
+					yield [item.c, item.v];
+				}
+			} else {
+				yield [slot.c, slot.v];
+			}
 		}
 	}
 
-	/** iterates over the entries as CID strings and values */
+	/** iterates over entries as CID strings and values */
 	*entries(): Generator<[cid: string, value: V]> {
 		for (const slot of this.#map.values()) {
 			if (slot instanceof Map) {
-				yield* slot;
+				for (const [str, item] of slot) {
+					yield [str, item.v];
+				}
 			} else {
 				yield [cidString(slot.c), slot.v];
 			}
@@ -69,12 +154,16 @@ export class CidMap<V> {
 }
 
 const keyOf = (cid: Uint8Array): number => {
+	if (cid.length !== 36) {
+		throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
+	}
+
 	// 30 bits from the start of the digest, keeping the key a small integer
 	return cid[4]! | (cid[5]! << 8) | (cid[6]! << 16) | ((cid[7]! & 0x3f) << 24);
 };
 
 const isSameCid = (a: Uint8Array, b: Uint8Array): boolean => {
-	// every CID the readers accept is 36 bytes long
+	// every CID accepted by CidMap is guarded to 36 bytes
 	for (let i = 0; i < 36; i++) {
 		if (a[i] !== b[i]) {
 			return false;
