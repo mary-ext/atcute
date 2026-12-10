@@ -27,7 +27,7 @@ export const hasRequestBody = (request: Request): boolean => {
 };
 
 const jsonMimeValidator = (() => {
-	const JSON_RE = /^\s*application\/json\s*(?:$|;)/;
+	const JSON_RE = /^\s*application\/json\s*(?:$|;)/i;
 
 	return (request: Request): Result<void, string> => {
 		const type = request.headers.get('content-type');
@@ -53,7 +53,7 @@ export const constructMimeValidator = (param: XRPCLexBodyParam | XRPCBlobBodyPar
 		return null;
 	}
 
-	const pattern = new RegExp(`^\\s*(?:${mimes.map(mimeToRegexp).join('|')})\\s*(?:$|;)`);
+	const pattern = new RegExp(`^\\s*(?:${mimes.map(mimeToRegexp).join('|')})\\s*(?:$|;)`, 'i');
 
 	return (request: Request): Result<void, string> => {
 		const type = request.headers.get('content-type');

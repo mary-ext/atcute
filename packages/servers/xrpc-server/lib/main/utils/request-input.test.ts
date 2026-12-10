@@ -1,3 +1,5 @@
+import * as v from '@atcute/lexicons/validations';
+
 import { describe, expect, it } from 'vitest';
 
 import { constructMimeValidator, hasRequestBody } from './request-input.ts';
@@ -45,9 +47,21 @@ const check = (encoding: string[] | undefined, contentType: string): boolean => 
 };
 
 describe('constructMimeValidator', () => {
-	it('matches exact media types', () => {
+	it('matches exact media types case-insensitively', () => {
 		expect(check(['image/png'], 'image/png')).toBe(true);
+		expect(check(['image/png'], 'IMAGE/PNG')).toBe(true);
+		expect(check(['image/png'], 'Image/Png; charset=binary')).toBe(true);
 		expect(check(['image/png'], 'image/jpeg')).toBe(false);
+
+		const jsonValidator = constructMimeValidator({ type: 'lex', schema: v.object({}) });
+		expect(
+			jsonValidator!(
+				new Request('http://example.com/', {
+					method: 'POST',
+					headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+				}),
+			).ok,
+		).toBe(true);
 	});
 
 	it('honors parameters and surrounding whitespace', () => {
