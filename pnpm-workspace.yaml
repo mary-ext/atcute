@@ -11,16 +11,8 @@ packages:
   - packages/utilities/*
 
 allowBuilds:
-  better-sqlite3: true
   cbor-extract: true
-  core-js: false
-  esbuild: true
-  protobufjs: false
-  sharp: true
 
 minimumReleaseAgeExclude:
   - '@mary-ext/*'
   - '@oomfware/*'
-
-patchedDependencies:
-  '@atproto/pds@0.6.6': patches/@atproto__pds@0.6.6.patch

@@ -32,7 +32,6 @@
 	"devDependencies": {
 		"@atcute/atproto": "workspace:^",
 		"@atcute/bluesky": "workspace:^",
-		"@atcute/internal-dev-env": "workspace:^",
 		"@vitest/coverage-v8": "^5.1.2",
 		"vitest": "^5.1.2"
 	},
