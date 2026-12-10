@@ -185,53 +185,17 @@ export const stageWrites = ({
 	const mstOptions: MstOptions = { verifyBlocks, trusted, cacheSize };
 	const base = prevData !== null ? Mst.open(blocks, prevData, mstOptions) : Mst.empty(blocks, mstOptions);
 
-	const ops: PreparedRepoOp[] = [];
-	const mstOps: MstWriteOp[] = [];
-	const recordBlocks = new BlockMap();
-	const removedLeavesMap = new CidMap<CidLink>();
-	const seenPaths = new Set<string>();
-
-	for (let i = 0, len = writes.length; i < len; i++) {
-		const op = writes[i]!;
-		const path = `${op.collection}/${op.rkey}`;
-		assertMstKey(path);
-
-		if (seenPaths.has(path)) {
-			throw new RepoError(`duplicate write path in commit; path=${path}`);
-		}
-		seenPaths.add(path);
-
-		const currentCid = prevData !== null ? base.get(path) : null;
-		const resolved = resolveWriteOp(op, path, currentCid, recordBlocks, removedLeavesMap);
-		switch (resolved.kind) {
-			case 'set': {
-				mstOps.push({ type: 'set', key: path, value: resolved.cid });
-				ops.push(resolved.op);
-				break;
-			}
-			case 'delete': {
-				mstOps.push({ type: 'delete', key: path });
-				ops.push(resolved.op);
-				break;
-			}
-			case 'noop': {
-				break;
-			}
-		}
-	}
+	const paths = validateWritePaths(writes);
+	const currentCids = prevData !== null ? paths.map((path) => base.get(path)) : null;
+	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, currentCids);
 
 	const next = base.apply(mstOps);
 
-	const diff = base.diff(next);
+	const diff = base._diffBlocks(next);
 	const relevantBlocks = new BlockMap();
 
-	if (ops.length > 0) {
-		for (let i = 0, len = ops.length; i < len; i++) {
-			const covering = next.coveringProof(ops[i]!.path);
-			for (const [cid, bytes] of covering.entries()) {
-				relevantBlocks.set(cid, bytes);
-			}
-		}
+	for (let i = 0, len = ops.length; i < len; i++) {
+		next._collectCovering(ops[i]!.path, relevantBlocks);
 	}
 
 	return finalizeStagedCommit(
@@ -267,53 +231,17 @@ export const stageWritesAsync = async ({
 	const base =
 		prevData !== null ? AsyncMst.open(blocks, prevData, mstOptions) : AsyncMst.empty(blocks, mstOptions);
 
-	const ops: PreparedRepoOp[] = [];
-	const mstOps: MstWriteOp[] = [];
-	const recordBlocks = new BlockMap();
-	const removedLeavesMap = new CidMap<CidLink>();
-	const seenPaths = new Set<string>();
-
-	for (let i = 0, len = writes.length; i < len; i++) {
-		const op = writes[i]!;
-		const path = `${op.collection}/${op.rkey}`;
-		assertMstKey(path);
-
-		if (seenPaths.has(path)) {
-			throw new RepoError(`duplicate write path in commit; path=${path}`);
-		}
-		seenPaths.add(path);
-
-		const currentCid = prevData !== null ? await base.get(path) : null;
-		const resolved = resolveWriteOp(op, path, currentCid, recordBlocks, removedLeavesMap);
-		switch (resolved.kind) {
-			case 'set': {
-				mstOps.push({ type: 'set', key: path, value: resolved.cid });
-				ops.push(resolved.op);
-				break;
-			}
-			case 'delete': {
-				mstOps.push({ type: 'delete', key: path });
-				ops.push(resolved.op);
-				break;
-			}
-			case 'noop': {
-				break;
-			}
-		}
-	}
+	const paths = validateWritePaths(writes);
+	const currentCids = prevData !== null ? await Promise.all(paths.map((path) => base.get(path))) : null;
+	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, currentCids);
 
 	const next = await base.apply(mstOps);
 
-	const diff = await base.diff(next);
+	const diff = await base._diffBlocks(next);
 	const relevantBlocks = new BlockMap();
 
 	if (ops.length > 0) {
-		const proofs = await Promise.all(ops.map((op) => next.coveringProof(op.path)));
-		for (let i = 0, len = proofs.length; i < len; i++) {
-			for (const [cid, bytes] of proofs[i]!.entries()) {
-				relevantBlocks.set(cid, bytes);
-			}
-		}
+		await Promise.all(ops.map((op) => next._collectCovering(op.path, relevantBlocks)));
 	}
 
 	return finalizeStagedCommit(
@@ -469,6 +397,64 @@ export const buildRecordProofCarAsync = async ({
 };
 
 // #region internal helpers
+
+const validateWritePaths = (writes: readonly RepoWriteOp[]): string[] => {
+	const paths: string[] = [];
+	const seenPaths = new Set<string>();
+
+	for (let i = 0, len = writes.length; i < len; i++) {
+		const op = writes[i]!;
+		const path = `${op.collection}/${op.rkey}`;
+		assertMstKey(path);
+
+		if (seenPaths.has(path)) {
+			throw new RepoError(`duplicate write path in commit; path=${path}`);
+		}
+		seenPaths.add(path);
+		paths.push(path);
+	}
+
+	return paths;
+};
+
+const resolveWriteOps = (
+	writes: readonly RepoWriteOp[],
+	paths: readonly string[],
+	currentCids: readonly (CidLink | null)[] | null,
+): {
+	ops: PreparedRepoOp[];
+	mstOps: MstWriteOp[];
+	recordBlocks: BlockMap;
+	removedLeavesMap: CidMap<CidLink>;
+} => {
+	const ops: PreparedRepoOp[] = [];
+	const mstOps: MstWriteOp[] = [];
+	const recordBlocks = new BlockMap();
+	const removedLeavesMap = new CidMap<CidLink>();
+
+	for (let i = 0, len = writes.length; i < len; i++) {
+		const path = paths[i]!;
+		const currentCid = currentCids !== null ? currentCids[i]! : null;
+		const resolved = resolveWriteOp(writes[i]!, path, currentCid, recordBlocks, removedLeavesMap);
+		switch (resolved.kind) {
+			case 'set': {
+				mstOps.push({ type: 'set', key: path, value: resolved.cid });
+				ops.push(resolved.op);
+				break;
+			}
+			case 'delete': {
+				mstOps.push({ type: 'delete', key: path });
+				ops.push(resolved.op);
+				break;
+			}
+			case 'noop': {
+				break;
+			}
+		}
+	}
+
+	return { ops, mstOps, recordBlocks, removedLeavesMap };
+};
 
 type ResolvedWrite =
 	| { kind: 'set'; cid: CidLink; op: PreparedRepoOp }

@@ -946,7 +946,7 @@ describe.each(FACTORIES)('$name', (factory) => {
 			await expect(tree.proof(kAbsent)).rejects.toThrow();
 		});
 
-		it('protects warm interior nodes from one-shot leaf eviction and full-scan thrashing', async () => {
+		it('preserves warm cached paths across full scans', async () => {
 			const ops = Array.from({ length: 120 }, (_, i) => ({
 				type: 'set' as const,
 				key: `app.bsky.feed.post/${String(i).padStart(4, '0')}`,
@@ -957,13 +957,7 @@ describe.each(FACTORIES)('$name', (factory) => {
 
 			const tree = factory.open(built.blocks, built.root, { cacheSize: 6 });
 
-			// fill the cache past capacity so the doorkeeper gates subsequent low-level nodes
-			for (let i = 0; i < 40; i += 4) {
-				expect((await tree.get(ops[i]!.key))!.$link).toBe(VALUE_CID.$link);
-			}
-
-			// warm one key's path twice so it passes the doorkeeper and sits in the cache
-			expect((await tree.get(ops[0]!.key))!.$link).toBe(VALUE_CID.$link);
+			// warm one key's path into the cache
 			expect((await tree.get(ops[0]!.key))!.$link).toBe(VALUE_CID.$link);
 
 			// full unbounded forward and reverse scans must not evict the warm cached path
@@ -973,14 +967,6 @@ describe.each(FACTORIES)('$name', (factory) => {
 			// lookups after scans still hit warm cached nodes
 			getSpy.mockClear();
 			expect((await tree.get(ops[0]!.key))!.$link).toBe(VALUE_CID.$link);
-			expect(getSpy).not.toHaveBeenCalled();
-
-			// doorkeeper admits a repeated leaf on its second access even when cache is full
-			const otherKey = ops[119]!.key;
-			await tree.get(otherKey);
-			await tree.get(otherKey);
-			getSpy.mockClear();
-			expect((await tree.get(otherKey))!.$link).toBe(VALUE_CID.$link);
 			expect(getSpy).not.toHaveBeenCalled();
 		});
 	});

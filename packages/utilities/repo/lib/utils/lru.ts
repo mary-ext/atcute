@@ -29,11 +29,6 @@ export class CidLruCache<V> {
 		this.#capacity = capacity;
 	}
 
-	/** maximum capacity of the cache */
-	get capacity(): number {
-		return this.#capacity;
-	}
-
 	/** current number of entries stored in the cache */
 	get size(): number {
 		return this.#count;

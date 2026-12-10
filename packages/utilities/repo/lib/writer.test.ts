@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { encodeCommit, signCommit } from './commit.ts';
 import { InvalidSwapError, RepoError } from './errors.ts';
+import { AsyncMst } from './mst/async.ts';
 import { EMPTY_NODE_CID } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import { type AsyncBlockSource, BlockMap } from './storage.ts';
@@ -370,5 +371,56 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 
 		// verifyInclusion confirms initial key still intact
 		expect(verifyInclusion(db, initial.data, 'app.bsky.feed.post/a').$link).toBe(initial.ops[0]!.cid!.$link);
+
+		// stageWritesAsync rejects duplicate paths before querying blocks and coalesces concurrent root loads
+		let getCalls = 0;
+		let getManyCalls = 0;
+		const instrumented: AsyncBlockSource = {
+			async get(cid) {
+				getCalls++;
+				return db.get(cid);
+			},
+			async getMany(cids) {
+				getManyCalls++;
+				return cids.map((cid) => db.get(cid));
+			},
+		};
+
+		await expect(
+			stageWritesAsync({
+				blocks: instrumented,
+				prevData: initial.data,
+				writes: [
+					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '1' } },
+					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '2' } },
+				],
+			}),
+		).rejects.toThrow(RepoError);
+		expect(getCalls).toBe(0);
+
+		const multiStaged = await stageWritesAsync({
+			blocks: instrumented,
+			prevData: initial.data,
+			writes: Array.from({ length: 40 }, (_, i) => ({
+				type: 'create' as const,
+				collection: 'app.bsky.feed.post',
+				rkey: `k${String(i).padStart(3, '0')}`,
+				record: { text: `post ${i}` },
+			})),
+		});
+		expect(multiStaged.ops).toHaveLength(40);
+		// all 40 concurrent base.get() calls coalesce onto a single fetch of the cold root block
+		expect(getCalls).toBe(1);
+
+		// verify cold AsyncMst.coveringProof batches merge-boundary loads via getMany and matches sync
+		persistCommit(db, multiStaged.newBlocks, multiStaged.removedNodes);
+		const syncTree = Mst.open(db, multiStaged.data);
+		const asyncTree = AsyncMst.open(instrumented, multiStaged.data);
+		for (const op of multiStaged.ops) {
+			const syncProof = syncTree.coveringProof(op.path);
+			const asyncProof = await asyncTree.coveringProof(op.path);
+			expect(asyncProof.size).toBe(syncProof.size);
+		}
+		expect(getManyCalls).toBeGreaterThan(0);
 	});
 });

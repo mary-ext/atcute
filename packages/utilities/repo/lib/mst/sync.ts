@@ -6,6 +6,7 @@ import { InvalidMstNodeError, MissingBlockError, VisitedCidError } from '../erro
 import { BlockMap, type SyncBlockSource, assertDagCborCid } from '../storage.ts';
 import { CidMap } from '../utils/cid-map.ts';
 import { CidSet } from '../utils/cid-set.ts';
+import { CidLruCache } from '../utils/lru.ts';
 
 import {
 	DEFAULT_CACHE_SIZE,
@@ -13,7 +14,6 @@ import {
 	EMPTY_STRINGS,
 	EMPTY_SUBTREES,
 	EMPTY_SYNC_SOURCE,
-	MstNodeCache,
 	type NodeFrame,
 	type PreparedMstOp,
 	type RangeFrame,
@@ -50,7 +50,7 @@ export class Mst {
 	readonly #root: CidLink;
 	readonly #verifyBlocks: boolean;
 	readonly #trusted: boolean;
-	readonly #cache: MstNodeCache;
+	readonly #cache: CidLruCache<MSTNode>;
 	readonly #staged: CidMap<MSTNode>;
 
 	private constructor(
@@ -58,7 +58,7 @@ export class Mst {
 		root: CidLink,
 		verifyBlocks: boolean,
 		trusted: boolean,
-		cache: MstNodeCache,
+		cache: CidLruCache<MSTNode>,
 		staged: CidMap<MSTNode>,
 	) {
 		this.#source = source;
@@ -84,7 +84,7 @@ export class Mst {
 		const trusted = options?.trusted ?? false;
 		const cacheSize = options?.cacheSize ?? DEFAULT_CACHE_SIZE;
 
-		return new Mst(source, root, verifyBlocks, trusted, new MstNodeCache(cacheSize), new CidMap());
+		return new Mst(source, root, verifyBlocks, trusted, new CidLruCache(cacheSize), new CidMap());
 	}
 
 	/**
@@ -103,7 +103,7 @@ export class Mst {
 		const staged = new CidMap<MSTNode>();
 		staged.set(CID.toLinkBytes(EMPTY_NODE_CID), emptyNode);
 
-		return new Mst(source, EMPTY_NODE_CID, verifyBlocks, trusted, new MstNodeCache(cacheSize), staged);
+		return new Mst(source, EMPTY_NODE_CID, verifyBlocks, trusted, new CidLruCache(cacheSize), staged);
 	}
 
 	/** root MST node CID */
@@ -271,94 +271,6 @@ export class Mst {
 		const unbounded = lower === null && upper === null && limit === Number.POSITIVE_INFINITY;
 		let yielded = 0;
 
-		// unbounded full forward scan: skip range checks, cache writes, and frame allocation for leaves
-		if (!range.reverse && unbounded) {
-			let top: RangeFrame | null = {
-				node: root,
-				lpath: NodeWalker.PATH_MIN,
-				rpath: NodeWalker.PATH_MAX,
-				depth: 0,
-				idx: 0,
-				descended: false,
-				parent: null,
-			};
-
-			while (top !== null) {
-				const frame: RangeFrame = top;
-				const node = frame.node;
-				const keys = node.keys;
-				const len = keys.length;
-				const i = frame.idx;
-				const curHeight = rootHeight - frame.depth;
-
-				let childCid: CidLink | null = null;
-				let childLpath = '';
-				let childRpath = '';
-				let parentFrame: RangeFrame | null = frame;
-
-				if (i < len) {
-					const key = keys[i]!;
-					if (!frame.descended) {
-						frame.descended = true;
-						childCid = node.subtrees[i]!;
-						if (childCid !== null) {
-							childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
-							childRpath = key;
-						}
-					}
-
-					if (childCid === null) {
-						yield [key, node.values[i]!];
-						frame.idx = i + 1;
-						frame.descended = false;
-						continue;
-					}
-				} else {
-					top = frame.parent;
-					parentFrame = top;
-					childCid = node.subtrees[len]!;
-					if (childCid === null) {
-						continue;
-					}
-					childLpath = len === 0 ? frame.lpath : keys[len - 1]!;
-					childRpath = frame.rpath;
-				}
-
-				const child = this.#loadChildVisitedUncached(
-					childCid,
-					curHeight,
-					childLpath,
-					childRpath,
-					frame.depth,
-					visited,
-				);
-				if (!hasChildSubtree(child)) {
-					const cKeys = child.keys;
-					const cVals = child.values;
-					for (let j = 0, cLen = cKeys.length; j < cLen; j++) {
-						yield [cKeys[j]!, cVals[j]!];
-					}
-					if (i < len) {
-						yield [keys[i]!, node.values[i]!];
-						frame.idx = i + 1;
-						frame.descended = false;
-					}
-				} else {
-					top = {
-						node: child,
-						lpath: childLpath,
-						rpath: childRpath,
-						depth: frame.depth + 1,
-						idx: 0,
-						descended: false,
-						parent: parentFrame,
-					};
-				}
-			}
-
-			return;
-		}
-
 		if (range.reverse) {
 			let top: RangeFrame | null = {
 				node: root,
@@ -477,7 +389,9 @@ export class Mst {
 					const sub = node.subtrees[i]!;
 					if (sub !== null && (lower === null || key > lower.value)) {
 						const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
-						const child = this.#loadChildVisited(sub, curHeight, childLpath, key, frame.depth, visited);
+						const child = unbounded
+							? this.#loadChildVisitedUncached(sub, curHeight, childLpath, key, frame.depth, visited)
+							: this.#loadChildVisited(sub, curHeight, childLpath, key, frame.depth, visited);
 						top = {
 							node: child,
 							lpath: childLpath,
@@ -515,14 +429,9 @@ export class Mst {
 			const lastSub = node.subtrees[len]!;
 			if (lastSub !== null && (len === 0 || upper === null || keys[len - 1]! < upper.value)) {
 				const childLpath = len === 0 ? frame.lpath : keys[len - 1]!;
-				const child = this.#loadChildVisited(
-					lastSub,
-					curHeight,
-					childLpath,
-					frame.rpath,
-					frame.depth,
-					visited,
-				);
+				const child = unbounded
+					? this.#loadChildVisitedUncached(lastSub, curHeight, childLpath, frame.rpath, frame.depth, visited)
+					: this.#loadChildVisited(lastSub, curHeight, childLpath, frame.rpath, frame.depth, visited);
 				top = {
 					node: child,
 					lpath: childLpath,
@@ -632,26 +541,77 @@ export class Mst {
 	 * @throws {InvalidMstKeyError} if `key` is invalid
 	 */
 	coveringProof(key: string): BlockMap {
+		const blocks = new BlockMap();
+		this._collectCovering(key, blocks);
+		return blocks;
+	}
+
+	/**
+	 * collects Sync v1.1 covering proof blocks for `key` directly into `blocks`
+	 *
+	 * @param key MST key (`collection/rkey`)
+	 * @param blocks destination block map
+	 * @internal
+	 */
+	_collectCovering(key: string, blocks: BlockMap): void {
 		assertMstKey(key);
 
-		const blocks = new BlockMap();
 		const root = this.#load(this.#root);
 		blocks.set(root.cid, root.bytes);
 
 		if (root.isEmpty) {
-			return blocks;
+			return;
 		}
 
-		this.#collectCovering(
-			root,
-			key,
-			root.requireHeight(),
-			NodeWalker.PATH_MIN,
-			NodeWalker.PATH_MAX,
-			0,
-			blocks,
-		);
-		return blocks;
+		let node = root;
+		let curHeight = root.requireHeight();
+		let lpath = NodeWalker.PATH_MIN;
+		let rpath = NodeWalker.PATH_MAX;
+		let depth = 0;
+
+		while (true) {
+			const idx = node.lowerBound(key);
+			const keys = node.keys;
+			const subtrees = node.subtrees;
+			const len = keys.length;
+
+			if (idx < len && keys[idx] === key) {
+				// merge boundary for inverting an op on `key`: rightmost edge of left subtree, leftmost edge of right
+				const left = subtrees[idx]!;
+				if (left !== null) {
+					this.#collectRightEdge(left, curHeight, idx === 0 ? lpath : keys[idx - 1]!, key, depth, blocks);
+				}
+
+				const right = subtrees[idx + 1]!;
+				if (right !== null) {
+					this.#collectLeftEdge(
+						right,
+						curHeight,
+						key,
+						idx + 1 === len ? rpath : keys[idx + 1]!,
+						depth,
+						blocks,
+					);
+				}
+				return;
+			}
+
+			const subtree = subtrees[idx]!;
+			if (subtree === null) {
+				return;
+			}
+
+			const childLpath = idx === 0 ? lpath : keys[idx - 1]!;
+			const childRpath = idx === len ? rpath : keys[idx]!;
+			const child = this.#loadChild(subtree, curHeight, childLpath, childRpath, depth);
+
+			blocks.set(child.cid, child.bytes);
+			node = child;
+			curHeight -= 1;
+			lpath = childLpath;
+			rpath = childRpath;
+			depth += 1;
+		}
 	}
 
 	/**
@@ -670,6 +630,35 @@ export class Mst {
 			};
 		}
 
+		const { created, deleted, newBlocks, removedNodes } = this.#diffNodes(other);
+		return { newBlocks, removedNodes, ops: computeRecordDeltas(created, deleted) };
+	}
+
+	/**
+	 * computes node-level block changes between this tree and `other` without building record deltas
+	 *
+	 * @param other target MST handle
+	 * @returns new node blocks and removed node CIDs
+	 * @internal
+	 */
+	_diffBlocks(other: Mst): { newBlocks: BlockMap; removedNodes: CidLink[] } {
+		if (isSameCidLink(this.#root, other.#root)) {
+			return {
+				newBlocks: new BlockMap(),
+				removedNodes: [],
+			};
+		}
+
+		const { newBlocks, removedNodes } = this.#diffNodes(other);
+		return { newBlocks, removedNodes };
+	}
+
+	#diffNodes(other: Mst): {
+		created: CidMap<MSTNode>;
+		deleted: CidMap<MSTNode>;
+		newBlocks: BlockMap;
+		removedNodes: CidLink[];
+	} {
 		const created = new CidMap<MSTNode>();
 		const deleted = new CidMap<MSTNode>();
 		const visitedA = new CidSet();
@@ -733,13 +722,7 @@ export class Mst {
 			removedNodes.push(new CID.CidLinkWrapper(cidBytes));
 		}
 
-		const ops = computeRecordDeltas(created, deleted);
-
-		return {
-			newBlocks,
-			removedNodes,
-			ops,
-		};
+		return { created, deleted, newBlocks, removedNodes };
 	}
 
 	/**
@@ -871,84 +854,82 @@ export class Mst {
 				return null;
 			}
 
-			depth += 1;
-			if (depth > MAX_MST_DEPTH) {
-				throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
-			}
-
 			const childLpath = idx === 0 ? lpath : node.keys[idx - 1]!;
 			const childRpath = idx === node.keys.length ? rpath : node.keys[idx]!;
-
-			const child = this.#load(subtree);
-			if (!this.#trusted) {
-				validateChildNode(child, curHeight, childLpath, childRpath);
-			}
-
-			node = child;
+			node = this.#loadChild(subtree, curHeight, childLpath, childRpath, depth);
 			curHeight -= 1;
 			lpath = childLpath;
 			rpath = childRpath;
+			depth += 1;
 		}
 	}
 
-	#collectCovering(
-		node: MSTNode,
-		key: string,
-		curHeight: number,
-		lpath: string,
-		rpath: string,
-		depth: number,
-		blocks: BlockMap,
-	): void {
-		blocks.set(node.cid, node.bytes);
-
-		const idx = node.lowerBound(key);
-		const keys = node.keys;
-		const subtrees = node.subtrees;
-
-		if (idx < keys.length && keys[idx] === key) {
-			const left = subtrees[idx]!;
-			if (left !== null) {
-				const leftLpath = idx === 0 ? lpath : keys[idx - 1]!;
-				this.#descendCovering(left, key, curHeight, leftLpath, key, depth, blocks);
-			}
-
-			const right = subtrees[idx + 1]!;
-			if (right !== null) {
-				const rightRpath = idx + 1 === keys.length ? rpath : keys[idx + 1]!;
-				this.#descendCovering(right, key, curHeight, key, rightRpath, depth, blocks);
-			}
-			return;
-		}
-
-		const subtree = subtrees[idx]!;
-		if (subtree !== null) {
-			const childLpath = idx === 0 ? lpath : keys[idx - 1]!;
-			const childRpath = idx === keys.length ? rpath : keys[idx]!;
-			this.#descendCovering(subtree, key, curHeight, childLpath, childRpath, depth, blocks);
-		}
-	}
-
-	#descendCovering(
-		childCid: CidLink,
-		key: string,
-		parentHeight: number,
-		childLpath: string,
-		childRpath: string,
-		depth: number,
-		blocks: BlockMap,
-	): void {
+	#loadChild(cid: CidLink, parentHeight: number, lpath: string, rpath: string, depth: number): MSTNode {
 		const nextDepth = depth + 1;
 		if (nextDepth > MAX_MST_DEPTH) {
 			throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
 		}
 
-		const child = this.#load(childCid);
+		const child = this.#load(cid);
 		if (!this.#trusted) {
-			validateChildNode(child, parentHeight, childLpath, childRpath);
+			validateChildNode(child, parentHeight, lpath, rpath);
 		}
 
-		this.#collectCovering(child, key, parentHeight - 1, childLpath, childRpath, nextDepth, blocks);
+		return child;
+	}
+
+	#collectRightEdge(
+		startCid: CidLink,
+		parentHeight: number,
+		lpath: string,
+		rpath: string,
+		depth: number,
+		blocks: BlockMap,
+	): void {
+		let curCid: CidLink | null = startCid;
+		let curParentHeight = parentHeight;
+		let curLpath = lpath;
+		let curDepth = depth;
+
+		while (curCid !== null) {
+			const child = this.#loadChild(curCid, curParentHeight, curLpath, rpath, curDepth);
+			blocks.set(child.cid, child.bytes);
+
+			const len = child.keys.length;
+			curCid = child.subtrees[len]!;
+			if (len > 0) {
+				curLpath = child.keys[len - 1]!;
+			}
+			curParentHeight -= 1;
+			curDepth += 1;
+		}
+	}
+
+	#collectLeftEdge(
+		startCid: CidLink,
+		parentHeight: number,
+		lpath: string,
+		rpath: string,
+		depth: number,
+		blocks: BlockMap,
+	): void {
+		let curCid: CidLink | null = startCid;
+		let curParentHeight = parentHeight;
+		let curRpath = rpath;
+		let curDepth = depth;
+
+		while (curCid !== null) {
+			const child = this.#loadChild(curCid, curParentHeight, lpath, curRpath, curDepth);
+			blocks.set(child.cid, child.bytes);
+
+			const len = child.keys.length;
+			curCid = child.subtrees[0]!;
+			if (len > 0) {
+				curRpath = child.keys[0]!;
+			}
+			curParentHeight -= 1;
+			curDepth += 1;
+		}
 	}
 
 	// #region mutations
