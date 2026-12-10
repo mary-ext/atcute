@@ -32,7 +32,8 @@
 	"devDependencies": {
 		"@atcute/atproto": "workspace:^",
 		"@atcute/bluesky": "workspace:^",
-		"@atcute/internal-dev-env": "workspace:^",
+		"@atcute/multibase": "workspace:^",
+		"@atcute/uint8array": "workspace:^",
 		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
