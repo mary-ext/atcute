@@ -10,8 +10,13 @@ import { CidLruCache } from '../utils/lru.ts';
 import {
 	DEFAULT_CACHE_SIZE,
 	EMPTY_SYNC_SOURCE,
+	type NodeFrame,
+	type RangeFrame,
 	computeRecordDeltas,
 	decodeNodeBlock,
+	hasChildSubtree,
+	initialForwardIdx,
+	initialReverseIdx,
 	insertAt,
 	isSameCidLink,
 	removeAt,
@@ -24,7 +29,6 @@ import type { MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './ty
 import {
 	type MstRangeOptions,
 	NodeWalker,
-	type NormalizedRange,
 	matchesLower,
 	matchesUpper,
 	normalizeRange,
@@ -221,30 +225,195 @@ export class Mst {
 		const visited = new CidSet();
 		visited.add(CID.toLinkBytes(this.#root));
 
-		const state = { yielded: 0 };
+		const { lower, upper, limit } = range;
+		let yielded = 0;
 
 		if (range.reverse) {
-			yield* this.#walkRangeReverse(
-				root,
-				rootHeight,
-				NodeWalker.PATH_MIN,
-				NodeWalker.PATH_MAX,
-				0,
-				range,
-				visited,
-				state,
-			);
-		} else {
-			yield* this.#walkRangeForward(
-				root,
-				rootHeight,
-				NodeWalker.PATH_MIN,
-				NodeWalker.PATH_MAX,
-				0,
-				range,
-				visited,
-				state,
-			);
+			const stack: RangeFrame[] = [
+				{
+					node: root,
+					lpath: NodeWalker.PATH_MIN,
+					rpath: NodeWalker.PATH_MAX,
+					depth: 0,
+					idx: initialReverseIdx(root, NodeWalker.PATH_MAX, upper),
+					descended: false,
+				},
+			];
+
+			while (stack.length > 0) {
+				const frame = stack[stack.length - 1]!;
+				const node = frame.node;
+				const keys = node.keys;
+				const len = keys.length;
+				const i = frame.idx;
+				const curHeight = rootHeight - frame.depth;
+
+				if (i >= 0) {
+					const key = keys[i]!;
+
+					if (!frame.descended) {
+						frame.descended = true;
+						const sub = node.subtrees[i + 1]!;
+						if (sub !== null && (upper === null || key < upper.value)) {
+							const childRpath = i + 1 === len ? frame.rpath : keys[i + 1]!;
+							const child = this.#loadChildVisited(
+								sub,
+								curHeight,
+								key,
+								childRpath,
+								frame.depth,
+								visited,
+								this.#trusted,
+							);
+							stack.push({
+								node: child,
+								lpath: key,
+								rpath: childRpath,
+								depth: frame.depth + 1,
+								idx: initialReverseIdx(child, childRpath, upper),
+								descended: false,
+							});
+							continue;
+						}
+					}
+
+					if (!matchesLower(key, lower)) {
+						return;
+					}
+
+					if (matchesUpper(key, upper)) {
+						yield [key, node.values[i]!];
+						if (++yielded >= limit) {
+							return;
+						}
+					}
+
+					if (lower !== null && key === lower.value) {
+						return;
+					}
+
+					frame.idx = i - 1;
+					frame.descended = false;
+					continue;
+				}
+
+				stack.pop();
+				const firstSub = node.subtrees[0]!;
+				if (firstSub !== null && (len === 0 || lower === null || keys[0]! > lower.value)) {
+					const childRpath = len === 0 ? frame.rpath : keys[0]!;
+					const child = this.#loadChildVisited(
+						firstSub,
+						curHeight,
+						frame.lpath,
+						childRpath,
+						frame.depth,
+						visited,
+						this.#trusted,
+					);
+					stack.push({
+						node: child,
+						lpath: frame.lpath,
+						rpath: childRpath,
+						depth: frame.depth + 1,
+						idx: initialReverseIdx(child, childRpath, upper),
+						descended: false,
+					});
+				}
+			}
+
+			return;
+		}
+
+		const stack: RangeFrame[] = [
+			{
+				node: root,
+				lpath: NodeWalker.PATH_MIN,
+				rpath: NodeWalker.PATH_MAX,
+				depth: 0,
+				idx: initialForwardIdx(root, NodeWalker.PATH_MIN, lower),
+				descended: false,
+			},
+		];
+
+		while (stack.length > 0) {
+			const frame = stack[stack.length - 1]!;
+			const node = frame.node;
+			const keys = node.keys;
+			const len = keys.length;
+			const i = frame.idx;
+			const curHeight = rootHeight - frame.depth;
+
+			if (i < len) {
+				const key = keys[i]!;
+
+				if (!frame.descended) {
+					frame.descended = true;
+					const sub = node.subtrees[i]!;
+					if (sub !== null && (lower === null || key > lower.value)) {
+						const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
+						const child = this.#loadChildVisited(
+							sub,
+							curHeight,
+							childLpath,
+							key,
+							frame.depth,
+							visited,
+							this.#trusted,
+						);
+						stack.push({
+							node: child,
+							lpath: childLpath,
+							rpath: key,
+							depth: frame.depth + 1,
+							idx: initialForwardIdx(child, childLpath, lower),
+							descended: false,
+						});
+						continue;
+					}
+				}
+
+				if (!matchesUpper(key, upper)) {
+					return;
+				}
+
+				if (matchesLower(key, lower)) {
+					yield [key, node.values[i]!];
+					if (++yielded >= limit) {
+						return;
+					}
+				}
+
+				if (upper !== null && key === upper.value) {
+					return;
+				}
+
+				frame.idx = i + 1;
+				frame.descended = false;
+				continue;
+			}
+
+			stack.pop();
+			const lastSub = node.subtrees[len]!;
+			if (lastSub !== null && (len === 0 || upper === null || keys[len - 1]! < upper.value)) {
+				const childLpath = len === 0 ? frame.lpath : keys[len - 1]!;
+				const child = this.#loadChildVisited(
+					lastSub,
+					curHeight,
+					childLpath,
+					frame.rpath,
+					frame.depth,
+					visited,
+					this.#trusted,
+				);
+				stack.push({
+					node: child,
+					lpath: childLpath,
+					rpath: frame.rpath,
+					depth: frame.depth + 1,
+					idx: initialForwardIdx(child, childLpath, lower),
+					descended: false,
+				});
+			}
 		}
 	}
 
@@ -265,7 +434,62 @@ export class Mst {
 			return;
 		}
 
-		yield* this.#walkNodes(root, root.requireHeight(), NodeWalker.PATH_MIN, NodeWalker.PATH_MAX, 0, visited);
+		const rootHeight = root.requireHeight();
+		const stack: NodeFrame[] = [
+			{
+				node: root,
+				lpath: NodeWalker.PATH_MIN,
+				rpath: NodeWalker.PATH_MAX,
+				depth: 0,
+				idx: 0,
+			},
+		];
+
+		while (stack.length > 0) {
+			const frame = stack[stack.length - 1]!;
+			const node = frame.node;
+			const keys = node.keys;
+			const subtrees = node.subtrees;
+			const len = keys.length;
+
+			let i = frame.idx;
+			while (i <= len && subtrees[i] === null) {
+				i++;
+			}
+
+			if (i > len) {
+				stack.pop();
+				continue;
+			}
+
+			if (i === len) {
+				stack.pop();
+			} else {
+				frame.idx = i + 1;
+			}
+
+			const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
+			const childRpath = i === len ? frame.rpath : keys[i]!;
+			const child = this.#loadChildVisited(
+				subtrees[i]!,
+				rootHeight - frame.depth,
+				childLpath,
+				childRpath,
+				frame.depth,
+				visited,
+				this.#trusted,
+			);
+			yield child;
+			if (hasChildSubtree(child)) {
+				stack.push({
+					node: child,
+					lpath: childLpath,
+					rpath: childRpath,
+					depth: frame.depth + 1,
+					idx: 0,
+				});
+			}
+		}
 	}
 
 	/**
@@ -808,200 +1032,6 @@ export class Mst {
 	// #endregion
 
 	// #region traversals & diff
-
-	*#walkRangeForward(
-		node: MSTNode,
-		curHeight: number,
-		lpath: string,
-		rpath: string,
-		depth: number,
-		range: NormalizedRange,
-		visited: CidSet,
-		state: { yielded: number },
-	): IterableIterator<[key: string, value: CidLink]> {
-		const keys = node.keys;
-		const values = node.values;
-		const subtrees = node.subtrees;
-		const len = keys.length;
-		const { lower, upper, limit } = range;
-
-		for (let i = 0; i < len; i++) {
-			const key = keys[i]!;
-			const sub = subtrees[i]!;
-
-			if (sub !== null && (lower === null || key > lower.value)) {
-				const childLpath = i === 0 ? lpath : keys[i - 1]!;
-				const child = this.#loadChildVisited(sub, curHeight, childLpath, key, depth, visited, this.#trusted);
-				yield* this.#walkRangeForward(
-					child,
-					curHeight - 1,
-					childLpath,
-					key,
-					depth + 1,
-					range,
-					visited,
-					state,
-				);
-				if (state.yielded >= limit) {
-					return;
-				}
-			}
-
-			if (!matchesUpper(key, upper)) {
-				return;
-			}
-
-			if (matchesLower(key, lower)) {
-				yield [key, values[i]!];
-				state.yielded += 1;
-				if (state.yielded >= limit) {
-					return;
-				}
-			}
-
-			if (upper !== null && key === upper.value) {
-				return;
-			}
-		}
-
-		const lastSub = subtrees[len]!;
-		if (lastSub !== null && (len === 0 || upper === null || keys[len - 1]! < upper.value)) {
-			const childLpath = len === 0 ? lpath : keys[len - 1]!;
-			const child = this.#loadChildVisited(
-				lastSub,
-				curHeight,
-				childLpath,
-				rpath,
-				depth,
-				visited,
-				this.#trusted,
-			);
-			yield* this.#walkRangeForward(
-				child,
-				curHeight - 1,
-				childLpath,
-				rpath,
-				depth + 1,
-				range,
-				visited,
-				state,
-			);
-		}
-	}
-
-	*#walkRangeReverse(
-		node: MSTNode,
-		curHeight: number,
-		lpath: string,
-		rpath: string,
-		depth: number,
-		range: NormalizedRange,
-		visited: CidSet,
-		state: { yielded: number },
-	): IterableIterator<[key: string, value: CidLink]> {
-		const keys = node.keys;
-		const values = node.values;
-		const subtrees = node.subtrees;
-		const len = keys.length;
-		const { lower, upper, limit } = range;
-
-		for (let i = len - 1; i >= 0; i--) {
-			const key = keys[i]!;
-			const sub = subtrees[i + 1]!;
-
-			if (sub !== null && (upper === null || key < upper.value)) {
-				const childRpath = i + 1 === len ? rpath : keys[i + 1]!;
-				const child = this.#loadChildVisited(sub, curHeight, key, childRpath, depth, visited, this.#trusted);
-				yield* this.#walkRangeReverse(
-					child,
-					curHeight - 1,
-					key,
-					childRpath,
-					depth + 1,
-					range,
-					visited,
-					state,
-				);
-				if (state.yielded >= limit) {
-					return;
-				}
-			}
-
-			if (!matchesLower(key, lower)) {
-				return;
-			}
-
-			if (matchesUpper(key, upper)) {
-				yield [key, values[i]!];
-				state.yielded += 1;
-				if (state.yielded >= limit) {
-					return;
-				}
-			}
-
-			if (lower !== null && key === lower.value) {
-				return;
-			}
-		}
-
-		const firstSub = subtrees[0]!;
-		if (firstSub !== null && (len === 0 || lower === null || keys[0]! > lower.value)) {
-			const childRpath = len === 0 ? rpath : keys[0]!;
-			const child = this.#loadChildVisited(
-				firstSub,
-				curHeight,
-				lpath,
-				childRpath,
-				depth,
-				visited,
-				this.#trusted,
-			);
-			yield* this.#walkRangeReverse(
-				child,
-				curHeight - 1,
-				lpath,
-				childRpath,
-				depth + 1,
-				range,
-				visited,
-				state,
-			);
-		}
-	}
-
-	*#walkNodes(
-		node: MSTNode,
-		curHeight: number,
-		lpath: string,
-		rpath: string,
-		depth: number,
-		visited: CidSet,
-	): IterableIterator<MSTNode> {
-		const keys = node.keys;
-		const subtrees = node.subtrees;
-		const len = keys.length;
-
-		for (let i = 0; i <= len; i++) {
-			const sub = subtrees[i]!;
-			if (sub === null) {
-				continue;
-			}
-
-			const childLpath = i === 0 ? lpath : keys[i - 1]!;
-			const childRpath = i === len ? rpath : keys[i]!;
-			const child = this.#loadChildVisited(
-				sub,
-				curHeight,
-				childLpath,
-				childRpath,
-				depth,
-				visited,
-				this.#trusted,
-			);
-			yield child;
-			yield* this.#walkNodes(child, curHeight - 1, childLpath, childRpath, depth + 1, visited);
-		}
-	}
 
 	#verifySubtree(
 		node: MSTNode,

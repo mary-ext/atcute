@@ -10,8 +10,8 @@ import {
 	RepoError,
 	VisitedCidError,
 } from './errors.ts';
-import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, decodeMstKey, parseMstKey } from './mst/key.ts';
-import { isNodeData } from './mst/types.ts';
+import { MAX_MST_DEPTH, parseMstKey } from './mst/key.ts';
+import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
 import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
@@ -141,38 +141,59 @@ export function* walkMstEntries(
 	depth: number = 0,
 	visited: CidSet = new CidSet(),
 ): Generator<NodeEntry> {
-	if (depth > MAX_MST_DEPTH) {
-		throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+	interface Frame {
+		keys: readonly string[];
+		values: readonly CidLink[];
+		subtrees: readonly (CidLink | null)[];
+		idx: number;
+		depth: number;
 	}
 
-	const cidBytes = assertDagCborCid(pointer);
-	if (!visited.add(cidBytes)) {
-		throw new VisitedCidError(pointer.$link);
-	}
+	const stack: Frame[] = [];
 
-	const data = readEntry(map, pointer, isNodeData, 'mst-node');
-	const entries = data.e;
+	const descend = (link: CidLink, curDepth: number): void => {
+		let cur: CidLink | null = link;
+		let d = curDepth;
 
-	if (entries.length > MAX_NODE_ENTRIES) {
-		throw new InvalidMstNodeError(`mst node has too many entries; count=${entries.length}`, pointer.$link);
-	}
+		while (cur !== null) {
+			if (d > MAX_MST_DEPTH) {
+				throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
+			}
 
-	let lastKey = '';
+			const cidBytes = assertDagCborCid(cur);
+			if (!visited.add(cidBytes)) {
+				throw new VisitedCidError(cur.$link);
+			}
 
-	if (data.l !== null) {
-		yield* walkMstEntries(map, data.l, depth + 1, visited);
-	}
+			const carEntry = map.get(cidBytes);
+			if (carEntry === undefined) {
+				throw new MissingBlockError(cur.$link, 'mst-node');
+			}
 
-	for (let i = 0, il = entries.length; i < il; i++) {
-		const entry = entries[i]!;
+			const node = deserializeMstNode(carEntry.bytes, false, cur);
 
-		const key = decodeMstKey(lastKey, entry);
-		lastKey = key;
+			stack.push({ keys: node.keys, values: node.values, subtrees: node.subtrees, idx: 0, depth: d });
+			cur = node.subtrees[0]!;
+			d++;
+		}
+	};
 
-		yield { key: key, cid: entry.v };
+	descend(pointer, depth);
 
-		if (entry.t !== null) {
-			yield* walkMstEntries(map, entry.t, depth + 1, visited);
+	while (stack.length > 0) {
+		const frame = stack[stack.length - 1]!;
+		const i = frame.idx;
+		if (i >= frame.keys.length) {
+			stack.pop();
+			continue;
+		}
+
+		frame.idx = i + 1;
+		yield { key: frame.keys[i]!, cid: frame.values[i]! };
+
+		const right = frame.subtrees[i + 1]!;
+		if (right !== null) {
+			descend(right, frame.depth + 1);
 		}
 	}
 }

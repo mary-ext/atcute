@@ -14,6 +14,7 @@ import type { CidMap } from '../utils/cid-map.ts';
 import { getKeyHeight } from './key.ts';
 import { type MSTNode, deserializeMstNode } from './node.ts';
 import type { RecordDelta } from './types.ts';
+import type { RangeBound } from './walker.ts';
 
 /** @internal */
 export const DEFAULT_CACHE_SIZE = 1024;
@@ -90,6 +91,76 @@ export const validateNodeHeights = (node: MSTNode): void => {
 			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
 		}
 	}
+};
+
+/** @internal */
+export interface RangeFrame {
+	node: MSTNode;
+	lpath: string;
+	rpath: string;
+	depth: number;
+	idx: number;
+	descended: boolean;
+}
+
+/** @internal */
+export interface NodeFrame {
+	node: MSTNode;
+	lpath: string;
+	rpath: string;
+	depth: number;
+	idx: number;
+}
+
+/**
+ * computes the starting key index for a forward range scan within `node`
+ *
+ * @param node MST node to enter
+ * @param lpath exclusive lower key bound of `node`
+ * @param lower normalized range lower bound
+ * @returns starting index in `[0, node.keys.length]`
+ * @internal
+ */
+export const initialForwardIdx = (node: MSTNode, lpath: string, lower: RangeBound | null): number => {
+	if (lower === null || lpath >= lower.value) {
+		return 0;
+	}
+	return node.lowerBound(lower.value);
+};
+
+/**
+ * computes the starting key index for a reverse range scan within `node`
+ *
+ * @param node MST node to enter
+ * @param rpath exclusive upper key bound of `node`
+ * @param upper normalized range upper bound
+ * @returns starting index in `[-1, node.keys.length - 1]`
+ * @internal
+ */
+export const initialReverseIdx = (node: MSTNode, rpath: string, upper: RangeBound | null): number => {
+	const len = node.keys.length;
+	if (upper === null || rpath <= upper.value) {
+		return len - 1;
+	}
+	const bound = node.lowerBound(upper.value);
+	return bound < len ? bound : len - 1;
+};
+
+/**
+ * checks whether `node` has at least one non-null child subtree
+ *
+ * @param node MST node to inspect
+ * @returns true if any child subtree is non-null
+ * @internal
+ */
+export const hasChildSubtree = (node: MSTNode): boolean => {
+	const subtrees = node.subtrees;
+	for (let i = 0, len = subtrees.length; i < len; i++) {
+		if (subtrees[i] !== null) {
+			return true;
+		}
+	}
+	return false;
 };
 
 /**
