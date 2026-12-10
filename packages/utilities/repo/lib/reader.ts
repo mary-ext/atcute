@@ -10,10 +10,12 @@ import {
 	RepoError,
 	VisitedCidError,
 } from './errors.ts';
-import { MAX_MST_DEPTH, parseMstKey } from './mst/key.ts';
+import { hasChildSubtree } from './mst/internal.ts';
+import { MAX_MST_DEPTH } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
 import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
+import { CAR_INDEX_MAX_BYTES, CarBlockIndex, toPlainUint8Array } from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
 import { CidSet } from './utils/cid-set.ts';
 
@@ -26,6 +28,20 @@ interface NodeEntry {
 	cid: CidLink;
 }
 
+interface WalkFrame {
+	keys: readonly string[];
+	values: readonly CidLink[];
+	subtrees: readonly (CidLink | null)[];
+	idx: number;
+	depth: number;
+	parent: WalkFrame | null;
+}
+
+interface BlockLookup {
+	getBytes(cidBytes: Uint8Array): Uint8Array | null;
+	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
+}
+
 /** synchronous repository CAR reader */
 export interface SyncRepoReader {
 	/** root commit */
@@ -35,6 +51,17 @@ export interface SyncRepoReader {
 
 	[Symbol.iterator](): IterableIterator<RepoEntry>;
 }
+
+const createRecordEntry = (lookup: BlockLookup, key: string, cid: CidLink): RepoEntry => {
+	const slash = key.indexOf('/');
+	const cidBytes = assertDagCborCid(cid);
+	const carEntry = lookup.getCarEntry(cidBytes);
+	if (carEntry === undefined) {
+		throw new MissingBlockError(cid.$link, 'record');
+	}
+
+	return new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, carEntry);
+};
 
 /**
  * reads a repository CAR from a buffer
@@ -46,18 +73,34 @@ export interface SyncRepoReader {
  * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
  */
 export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): SyncRepoReader => {
-	const car = CAR.fromUint8Array(buf, options);
+	const plain = toPlainUint8Array(buf);
+	const car = CAR.fromUint8Array(plain, options);
 	const roots = car.roots;
 
 	if (roots.length < 1) {
 		throw new RepoError(`expected at least 1 root in the car archive; got=${roots.length}`);
 	}
 
-	const map: EntryMap = new CidMap();
+	let lookup: BlockLookup;
 	let count = 0;
-	for (const entry of car) {
-		map.set(entry.cid.bytes, entry);
-		count++;
+
+	if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
+		const index = new CarBlockIndex(plain);
+		for (const entry of car) {
+			index.add(entry.entryStart, entry.cidStart, entry.bytesEnd);
+			count++;
+		}
+		lookup = index;
+	} else {
+		const map: EntryMap = new CidMap();
+		for (const entry of car) {
+			map.set(entry.cid.bytes, entry);
+			count++;
+		}
+		lookup = {
+			getBytes: (cidBytes) => map.get(cidBytes)?.bytes ?? null,
+			getCarEntry: (cidBytes) => map.get(cidBytes),
+		};
 	}
 
 	// [commit, mst node, record?]
@@ -66,7 +109,15 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 	}
 
 	const commitCid = roots[0]!;
-	const commit = readEntry(map, commitCid, isCommit, 'commit');
+	const commitBytes = lookup.getBytes(assertDagCborCid(commitCid));
+	if (commitBytes === null) {
+		throw new MissingBlockError(commitCid.$link, 'commit');
+	}
+
+	const commit = CBOR.decode(commitBytes);
+	if (!isCommit(commit)) {
+		throw new CommitVerificationError(`expected commit block; cid=${commitCid.$link}`);
+	}
 
 	return {
 		commit,
@@ -74,17 +125,94 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 
 		*[Symbol.iterator](): IterableIterator<RepoEntry> {
 			const visited = new CidSet();
+			let top: WalkFrame | null = null;
 
-			for (const { key, cid } of walkMstEntries(map, commit.data, 0, visited)) {
-				const { collection, rkey } = parseMstKey(key);
-
-				const cidBytes = assertDagCborCid(cid);
-				const carEntry = map.get(cidBytes);
-				if (carEntry === undefined) {
-					throw new MissingBlockError(cid.$link, 'record');
+			const loadNode = (link: CidLink, d: number) => {
+				if (d > MAX_MST_DEPTH) {
+					throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
 				}
 
-				yield new RepoEntry(collection, rkey, cid, carEntry);
+				const cidBytes = assertDagCborCid(link);
+				if (!visited.add(cidBytes)) {
+					throw new VisitedCidError(link.$link);
+				}
+
+				const bytes = lookup.getBytes(cidBytes);
+				if (bytes === null) {
+					throw new MissingBlockError(link.$link, 'mst-node');
+				}
+
+				return deserializeMstNode(bytes, false, link);
+			};
+
+			const descend = (link: CidLink, curDepth: number): void => {
+				let cur: CidLink | null = link;
+				let d = curDepth;
+
+				while (cur !== null) {
+					const node = loadNode(cur, d);
+					top = {
+						keys: node.keys,
+						values: node.values,
+						subtrees: node.subtrees,
+						idx: 0,
+						depth: d,
+						parent: top,
+					};
+					cur = node.subtrees[0]!;
+					d++;
+				}
+			};
+
+			descend(commit.data, 0);
+
+			frameLoop: while (top !== null) {
+				const frame: WalkFrame = top;
+				const keys = frame.keys;
+				const values = frame.values;
+				const subtrees = frame.subtrees;
+				const len = keys.length;
+
+				for (let i = frame.idx; i < len;) {
+					yield createRecordEntry(lookup, keys[i]!, values[i]!);
+
+					const right = subtrees[i + 1]!;
+					i++;
+					if (right === null) {
+						continue;
+					}
+
+					const child = loadNode(right, frame.depth + 1);
+					if (!hasChildSubtree(child)) {
+						const cKeys = child.keys;
+						const cVals = child.values;
+						for (let j = 0, cLen = cKeys.length; j < cLen; j++) {
+							yield createRecordEntry(lookup, cKeys[j]!, cVals[j]!);
+						}
+						continue;
+					}
+
+					const parentFrame = i >= len ? frame.parent : frame;
+					if (i < len) {
+						frame.idx = i;
+					}
+
+					top = {
+						keys: child.keys,
+						values: child.values,
+						subtrees: child.subtrees,
+						idx: 0,
+						depth: frame.depth + 1,
+						parent: parentFrame,
+					};
+					const childLeft = child.subtrees[0]!;
+					if (childLeft !== null) {
+						descend(childLeft, frame.depth + 2);
+					}
+					continue frameLoop;
+				}
+
+				top = frame.parent;
 			}
 		},
 	};
@@ -141,15 +269,7 @@ export function* walkMstEntries(
 	depth: number = 0,
 	visited: CidSet = new CidSet(),
 ): Generator<NodeEntry> {
-	interface Frame {
-		keys: readonly string[];
-		values: readonly CidLink[];
-		subtrees: readonly (CidLink | null)[];
-		idx: number;
-		depth: number;
-	}
-
-	const stack: Frame[] = [];
+	let top: WalkFrame | null = null;
 
 	const descend = (link: CidLink, curDepth: number): void => {
 		let cur: CidLink | null = link;
@@ -172,7 +292,14 @@ export function* walkMstEntries(
 
 			const node = deserializeMstNode(carEntry.bytes, false, cur);
 
-			stack.push({ keys: node.keys, values: node.values, subtrees: node.subtrees, idx: 0, depth: d });
+			top = {
+				keys: node.keys,
+				values: node.values,
+				subtrees: node.subtrees,
+				idx: 0,
+				depth: d,
+				parent: top,
+			};
 			cur = node.subtrees[0]!;
 			d++;
 		}
@@ -180,11 +307,11 @@ export function* walkMstEntries(
 
 	descend(pointer, depth);
 
-	while (stack.length > 0) {
-		const frame = stack[stack.length - 1]!;
+	while (top !== null) {
+		const frame: WalkFrame = top;
 		const i = frame.idx;
 		if (i >= frame.keys.length) {
-			stack.pop();
+			top = frame.parent;
 			continue;
 		}
 

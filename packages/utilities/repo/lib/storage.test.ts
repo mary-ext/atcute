@@ -54,8 +54,51 @@ describe('BlockMap', () => {
 		expect(roots).toHaveLength(1);
 		expect(roots[0]!.$link).toBe(cidA.$link);
 		expect(blocks.size).toBe(2);
+		expect(blocks.has(cidA)).toBe(true);
 		expect(blocks.get(cidA)).toEqual(bytesA);
 		expect(blocks.get(cidB)).toEqual(bytesB);
+
+		// verify mutations layered over a CAR-backed BlockMap
+		const bytesC = CBOR.encode({ c: 3 });
+		const cidC = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, bytesC));
+		const bytesA2 = CBOR.encode({ a: 2 });
+
+		// overwrite existing CAR block
+		blocks.set(cidA, bytesA2);
+		expect(blocks.size).toBe(2);
+		expect(blocks.get(cidA)).toEqual(bytesA2);
+
+		// add new block not in CAR
+		blocks.set(cidC, bytesC);
+		expect(blocks.size).toBe(3);
+		expect(blocks.has(cidC)).toBe(true);
+
+		// delete CAR block (including double delete) and verify iteration skips it
+		expect(blocks.delete(cidB)).toBe(true);
+		expect(blocks.delete(cidB)).toBe(false);
+		expect(blocks.has(cidB)).toBe(false);
+		expect(blocks.get(cidB)).toBeNull();
+		expect(blocks.size).toBe(2);
+
+		expect([...blocks.cids()].map((c) => c.$link).toSorted()).toEqual([cidA.$link, cidC.$link].toSorted());
+		expect([...blocks.entries()]).toHaveLength(2);
+		expect([...blocks]).toHaveLength(2);
+
+		// re-insert previously deleted CAR block
+		blocks.set(cidB, bytesB);
+		expect(blocks.size).toBe(3);
+		expect(blocks.get(cidB)).toEqual(bytesB);
+
+		// delete overlay-only block and overwritten CAR block
+		expect(blocks.delete(cidC)).toBe(true);
+		expect(blocks.delete(cidC)).toBe(false);
+		expect(blocks.delete(cidA)).toBe(true);
+		expect(blocks.size).toBe(1);
+
+		blocks.clear();
+		expect(blocks.size).toBe(0);
+		expect(blocks.has(cidB)).toBe(false);
+		expect([...blocks]).toEqual([]);
 	});
 });
 

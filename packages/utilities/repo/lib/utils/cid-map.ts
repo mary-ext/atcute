@@ -28,6 +28,14 @@ export class CidMap<V> {
 	 * @returns stored value, or undefined if absent
 	 */
 	get(cid: Uint8Array): V | undefined {
+		if (cid.length !== 36) {
+			throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
+		}
+
+		if (this.#size === 0) {
+			return undefined;
+		}
+
 		const slot = this.#map.get(keyOf(cid));
 		if (slot === undefined) {
 			return undefined;
@@ -47,6 +55,14 @@ export class CidMap<V> {
 	 * @returns true if present, false otherwise
 	 */
 	has(cid: Uint8Array): boolean {
+		if (cid.length !== 36) {
+			throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
+		}
+
+		if (this.#size === 0) {
+			return false;
+		}
+
 		const slot = this.#map.get(keyOf(cid));
 		if (slot === undefined) {
 			return false;
@@ -66,6 +82,10 @@ export class CidMap<V> {
 	 * @param value value to store
 	 */
 	set(cid: Uint8Array, value: V): void {
+		if (cid.length !== 36) {
+			throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
+		}
+
 		const key = keyOf(cid);
 		const slot = this.#map.get(key);
 
@@ -97,7 +117,16 @@ export class CidMap<V> {
 	 * @returns true if an entry was removed, false otherwise
 	 */
 	delete(cid: Uint8Array): boolean {
+		if (cid.length !== 36) {
+			throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
+		}
+
+		if (this.#size === 0) {
+			return false;
+		}
+
 		const key = keyOf(cid);
+
 		const slot = this.#map.get(key);
 
 		if (slot instanceof Map) {
@@ -154,23 +183,23 @@ export class CidMap<V> {
 }
 
 const keyOf = (cid: Uint8Array): number => {
-	if (cid.length !== 36) {
-		throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
-	}
-
 	// 30 bits from the start of the digest, keeping the key a small integer
 	return cid[4]! | (cid[5]! << 8) | (cid[6]! << 16) | ((cid[7]! & 0x3f) << 24);
 };
 
 const isSameCid = (a: Uint8Array, b: Uint8Array): boolean => {
-	// every CID accepted by CidMap is guarded to 36 bytes
-	for (let i = 0; i < 36; i++) {
+	if (a === b) {
+		return true;
+	}
+
+	// check digest bytes (4..35) before the 4-byte CID header (0..3), which is identical across DAG-CBOR CIDs
+	for (let i = 4; i < 36; i++) {
 		if (a[i] !== b[i]) {
 			return false;
 		}
 	}
 
-	return true;
+	return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 };
 
 const cidString = (cid: Uint8Array): string => {

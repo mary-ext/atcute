@@ -12,15 +12,18 @@ import {
 	MissingBlockError,
 } from './errors.ts';
 import { isSameCidLink } from './mst/internal.ts';
-import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, assertMstKey, decodeMstKey, parseMstKey } from './mst/key.ts';
-import { EMPTY_NODE_CID } from './mst/node.ts';
+import { MAX_MST_DEPTH, assertMstKey, parseMstKey } from './mst/key.ts';
+import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
-import { type MstWriteOp, isNodeData } from './mst/types.ts';
+import type { MstWriteOp } from './mst/types.ts';
 import { BlockMap, type SyncBlockSource, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, isCommit } from './types.ts';
+import { CAR_INDEX_MAX_BYTES, CarBlockIndex, toPlainUint8Array } from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
 
-type EntryMap = CidMap<CarEntry>;
+interface VerifyLookup {
+	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
+}
 
 /** result returned by {@link verifyRecord} */
 export interface VerifiedRecord {
@@ -159,16 +162,31 @@ export const verifyRecord = async ({
 }: VerifyRecordOptions): Promise<VerifiedRecord> => {
 	// index blocks without hashing them; the descent verifies each block it actually reads, so an unrelated
 	// bad block never costs work and partial proofs (with unlinked blocks omitted) are fine
-	const reader = CAR.fromUint8Array(carBytes, { verifyBlocks: false });
+	const plain = toPlainUint8Array(carBytes);
+	const reader = CAR.fromUint8Array(plain, { verifyBlocks: false });
 	if (reader.header.data.roots.length < 1) {
 		throw new InvalidProofError(`car must have at least one root`);
 	}
 
-	const blockmap: EntryMap = new CidMap();
+	let lookup: VerifyLookup;
 	let count = 0;
-	for (const entry of reader) {
-		blockmap.set(entry.cid.bytes, entry);
-		count++;
+
+	if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
+		const index = new CarBlockIndex(plain);
+		for (const entry of reader) {
+			index.add(entry.entryStart, entry.cidStart, entry.bytesEnd);
+			count++;
+		}
+		lookup = index;
+	} else {
+		const map = new CidMap<CarEntry>();
+		for (const entry of reader) {
+			map.set(entry.cid.bytes, entry);
+			count++;
+		}
+		lookup = {
+			getCarEntry: (cidBytes) => map.get(cidBytes),
+		};
 	}
 
 	if (count < 1) {
@@ -176,7 +194,7 @@ export const verifyRecord = async ({
 	}
 
 	const root = reader.header.data.roots[0]!;
-	const commitEntry = loadVerified(blockmap, root);
+	const commitEntry = loadVerified(lookup, root);
 	if (commitEntry === undefined) {
 		throw new MissingBlockError(root.$link, 'commit');
 	}
@@ -198,7 +216,7 @@ export const verifyRecord = async ({
 	}
 
 	const targetKey = `${collection}/${rkey}`;
-	const found = descend(blockmap, commit.data, targetKey);
+	const found = descend(lookup, commit.data, targetKey);
 	if (found === null) {
 		throw new InvalidProofError(`could not find record in car`);
 	}
@@ -459,9 +477,9 @@ export const verifyInductiveCommit = async ({
 	};
 };
 
-const loadVerified = (blockmap: EntryMap, link: CidLink): CarEntry | undefined => {
+const loadVerified = (lookup: VerifyLookup, link: CidLink): CarEntry | undefined => {
 	const cidBytes = assertDagCborCid(link);
-	const entry = blockmap.get(cidBytes);
+	const entry = lookup.getCarEntry(cidBytes);
 	if (entry !== undefined) {
 		CAR.verifyBlock(entry.cid, entry.bytes);
 	}
@@ -470,57 +488,39 @@ const loadVerified = (blockmap: EntryMap, link: CidLink): CarEntry | undefined =
 };
 
 const descend = (
-	blockmap: EntryMap,
+	lookup: VerifyLookup,
 	pointer: CidLink,
 	targetKey: string,
-	depth: number = 0,
 ): { cid: string; record: unknown } | null => {
-	if (depth > MAX_MST_DEPTH) {
-		throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
-	}
+	let cur: CidLink | null = pointer;
+	let d = 0;
 
-	const block = loadVerified(blockmap, pointer);
-	if (block === undefined) {
-		// a node on the path is absent (e.g. a proof that does not cover this key)
-		return null;
-	}
-
-	const node = CBOR.decode(block.bytes);
-	if (!isNodeData(node)) {
-		throw new InvalidMstNodeError(`invalid mst node`, pointer.$link);
-	}
-
-	const entries = node.e;
-	if (entries.length > MAX_NODE_ENTRIES) {
-		throw new InvalidMstNodeError(`mst node has too many entries; count=${entries.length}`, pointer.$link);
-	}
-
-	// scan entries in key order; `subtree` tracks the sub-tree holding keys just before the current entry. the
-	// target either matches an entry exactly, or falls into the one sub-tree whose range covers it
-	let lastKey = '';
-	let subtree: CidLink | null = node.l;
-
-	for (let i = 0, il = entries.length; i < il; i++) {
-		const entry = entries[i]!;
-		const key = decodeMstKey(lastKey, entry);
-		lastKey = key;
-
-		if (key === targetKey) {
-			return loadRecord(blockmap, entry.v);
+	while (cur !== null) {
+		if (d > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
 		}
 
-		if (key > targetKey) {
-			break;
+		const block = loadVerified(lookup, cur);
+		if (block === undefined) {
+			// a node on the path is absent (e.g. a proof that does not cover this key)
+			return null;
 		}
 
-		subtree = entry.t;
+		const node = deserializeMstNode(block.bytes, false, cur);
+		const idx = node.lowerBound(targetKey);
+		if (idx < node.keys.length && node.keys[idx] === targetKey) {
+			return loadRecord(lookup, node.values[idx]!);
+		}
+
+		cur = node.subtrees[idx]!;
+		d++;
 	}
 
-	return subtree !== null ? descend(blockmap, subtree, targetKey, depth + 1) : null;
+	return null;
 };
 
-const loadRecord = (blockmap: EntryMap, pointer: CidLink): { cid: string; record: unknown } | null => {
-	const block = loadVerified(blockmap, pointer);
+const loadRecord = (lookup: VerifyLookup, pointer: CidLink): { cid: string; record: unknown } | null => {
+	const block = loadVerified(lookup, pointer);
 	if (block === undefined) {
 		return null;
 	}

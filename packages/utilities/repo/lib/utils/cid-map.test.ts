@@ -150,11 +150,50 @@ describe('CidMap', () => {
 
 		const raw = [...map.rawEntries()];
 		expect(raw).toHaveLength(3);
-		expect(raw.map(([bytes, value]) => [CID.toString(CID.decode(bytes)), value])).toEqual([
-			[CID.toString(a), 'a'],
-			[CID.toString(b), 'b'],
-			[CID.toString(c), 'c'],
-		]);
+		expect(new Map(raw.map(([bytes, value]) => [CID.toString(CID.decode(bytes)), value]))).toEqual(
+			new Map([
+				[CID.toString(a), 'a'],
+				[CID.toString(b), 'b'],
+				[CID.toString(c), 'c'],
+			]),
+		);
+	});
+
+	it('handles heavy insert, delete, and reinsert churn', () => {
+		const map = new CidMap<number>();
+		const ref = new Map<number, Uint8Array>();
+
+		for (let i = 0; i < 400; i++) {
+			const digest = new Uint8Array(32);
+			digest[0] = i & 0xff;
+			digest[1] = (i >>> 8) & 0xff;
+			digest[31] = (i * 37) & 0xff;
+			const bytes = CID.fromDigest(CID.CODEC_DCBOR, digest).bytes;
+			map.set(bytes, i);
+			ref.set(i, bytes);
+		}
+
+		for (let i = 0; i < 400; i += 2) {
+			expect(map.delete(ref.get(i)!)).toBe(true);
+			expect(map.delete(ref.get(i)!)).toBe(false);
+		}
+
+		expect(map.size).toBe(200);
+		for (let i = 0; i < 400; i++) {
+			const expected = i % 2 === 0 ? undefined : i;
+			expect(map.get(ref.get(i)!)).toBe(expected);
+			expect(map.has(ref.get(i)!)).toBe(expected !== undefined);
+		}
+
+		// reinsert deleted entries
+		for (let i = 0; i < 400; i += 2) {
+			map.set(ref.get(i)!, i + 1000);
+		}
+
+		expect(map.size).toBe(400);
+		for (let i = 0; i < 400; i++) {
+			expect(map.get(ref.get(i)!)).toBe(i % 2 === 0 ? i + 1000 : i);
+		}
 	});
 
 	it('rejects non-36-byte CID buffers', () => {

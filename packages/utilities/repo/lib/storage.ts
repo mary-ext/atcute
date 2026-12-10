@@ -5,6 +5,7 @@ import * as CID from '@atcute/cid';
 import { toSha256Sync } from '@atcute/uint8array';
 
 import { BlockMismatchError, RepoError } from './errors.ts';
+import { CAR_INDEX_MAX_BYTES, CarBlockIndex, toPlainUint8Array } from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
 
 /** synchronous read-only block source */
@@ -97,7 +98,11 @@ export const verifyBlockBytes = (cid: CidLink, bytes: Uint8Array): void => {
 
 /** in-memory block map */
 export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
-	#map = new CidMap<Uint8Array>();
+	// optional compact offset index when created via `BlockMap.fromCar`
+	#base: CarBlockIndex | null = null;
+	// direct storage when `#base === null`, or mutations/tombstones (`null`) layered over `#base`
+	#map = new CidMap<Uint8Array | null>();
+	#size = 0;
 
 	/**
 	 * creates a block map
@@ -123,11 +128,21 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 		carBytes: Uint8Array,
 		options?: { verifyBlocks?: boolean },
 	): { roots: CidLink[]; blocks: BlockMap } {
-		const car = CAR.fromUint8Array(carBytes, options);
+		const plain = toPlainUint8Array(carBytes);
+		const car = CAR.fromUint8Array(plain, options);
 		const blocks = new BlockMap();
 
-		for (const entry of car) {
-			blocks.#map.set(entry.cid.bytes, entry.bytes);
+		if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
+			const index = new CarBlockIndex(plain);
+			for (const entry of car) {
+				index.add(entry.entryStart, entry.cidStart, entry.bytesEnd);
+			}
+			blocks.#base = index;
+			blocks.#size = index.size;
+		} else {
+			for (const entry of car) {
+				blocks.#setRaw(entry.cid.bytes, entry.bytes);
+			}
 		}
 
 		return {
@@ -138,7 +153,7 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 
 	/** number of stored blocks */
 	get size(): number {
-		return this.#map.size;
+		return this.#size;
 	}
 
 	/**
@@ -148,7 +163,15 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns block bytes, or null if not found
 	 */
 	get(cid: CidLink): Uint8Array | null {
-		return this.#map.get(CID.toLinkBytes(cid)) ?? null;
+		const raw = CID.toLinkBytes(cid);
+		if (this.#map.size > 0) {
+			const overlay = this.#map.get(raw);
+			if (overlay !== undefined) {
+				return overlay;
+			}
+		}
+
+		return this.#base !== null ? this.#base.getBytes(raw) : null;
 	}
 
 	/**
@@ -158,7 +181,15 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns true if present
 	 */
 	has(cid: CidLink): boolean {
-		return this.#map.has(CID.toLinkBytes(cid));
+		const raw = CID.toLinkBytes(cid);
+		if (this.#map.size > 0) {
+			const overlay = this.#map.get(raw);
+			if (overlay !== undefined) {
+				return overlay !== null;
+			}
+		}
+
+		return this.#base !== null ? this.#base.has(raw) : false;
 	}
 
 	/**
@@ -169,7 +200,7 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns this block map
 	 */
 	set(cid: CidLink, bytes: Uint8Array): this {
-		this.#map.set(CID.toLinkBytes(cid), bytes);
+		this.#setRaw(CID.toLinkBytes(cid), bytes);
 		return this;
 	}
 
@@ -180,12 +211,44 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns true if removed
 	 */
 	delete(cid: CidLink): boolean {
-		return this.#map.delete(CID.toLinkBytes(cid));
+		const raw = CID.toLinkBytes(cid);
+		if (this.#base === null) {
+			const removed = this.#map.delete(raw);
+			if (removed) {
+				this.#size--;
+			}
+			return removed;
+		}
+
+		const overlay = this.#map.get(raw);
+		if (overlay === null) {
+			return false;
+		}
+
+		const inBase = this.#base.has(raw);
+		if (overlay === undefined && !inBase) {
+			return false;
+		}
+
+		if (inBase) {
+			this.#map.set(raw, null);
+		} else {
+			this.#map.delete(raw);
+		}
+
+		this.#size--;
+		if (this.#size === 0) {
+			this.#base = null;
+			this.#map.clear();
+		}
+		return true;
 	}
 
 	/** removes all blocks */
 	clear(): void {
+		this.#base = null;
 		this.#map.clear();
+		this.#size = 0;
 	}
 
 	/**
@@ -194,7 +257,7 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns iterator of `[cid, bytes]` tuples
 	 */
 	*entries(): IterableIterator<[cid: CidLink, bytes: Uint8Array]> {
-		for (const [rawCid, bytes] of this.#map.rawEntries()) {
+		for (const [rawCid, bytes] of this.#rawEntries()) {
 			yield [new CID.CidLinkWrapper(rawCid), bytes];
 		}
 	}
@@ -205,8 +268,20 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns iterator of CID links
 	 */
 	*cids(): IterableIterator<CidLink> {
-		for (const [rawCid] of this.#map.rawEntries()) {
-			yield new CID.CidLinkWrapper(rawCid);
+		if (this.#base !== null) {
+			const hasOverlay = this.#map.size > 0;
+			for (const rawCid of this.#base.rawCids()) {
+				if (hasOverlay && this.#map.has(rawCid)) {
+					continue;
+				}
+				yield new CID.CidLinkWrapper(rawCid);
+			}
+		}
+
+		for (const [rawCid, bytes] of this.#map.rawEntries()) {
+			if (bytes !== null) {
+				yield new CID.CidLinkWrapper(rawCid);
+			}
 		}
 	}
 
@@ -216,8 +291,46 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns iterator of {@link CarBlock}
 	 */
 	*[Symbol.iterator](): IterableIterator<CarBlock> {
-		for (const [rawCid, data] of this.#map.rawEntries()) {
-			yield { cid: rawCid, data };
+		for (const [cid, data] of this.#rawEntries()) {
+			yield { cid, data };
+		}
+	}
+
+	#setRaw(rawCid: Uint8Array, bytes: Uint8Array): void {
+		if (this.#base === null) {
+			const prevSize = this.#map.size;
+			this.#map.set(rawCid, bytes);
+			this.#size += this.#map.size - prevSize;
+			return;
+		}
+
+		const overlay = this.#map.get(rawCid);
+		if (overlay === undefined) {
+			if (!this.#base.has(rawCid)) {
+				this.#size++;
+			}
+		} else if (overlay === null) {
+			this.#size++;
+		}
+
+		this.#map.set(rawCid, bytes);
+	}
+
+	*#rawEntries(): IterableIterator<[rawCid: Uint8Array, bytes: Uint8Array]> {
+		if (this.#base !== null) {
+			const hasOverlay = this.#map.size > 0;
+			for (const entry of this.#base.rawEntries()) {
+				if (hasOverlay && this.#map.has(entry[0])) {
+					continue;
+				}
+				yield entry;
+			}
+		}
+
+		for (const [rawCid, bytes] of this.#map.rawEntries()) {
+			if (bytes !== null) {
+				yield [rawCid, bytes];
+			}
 		}
 	}
 }
