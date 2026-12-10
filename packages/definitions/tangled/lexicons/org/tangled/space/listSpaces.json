@@ -37,7 +37,7 @@
 					}
 				}
 			},
-			"description": "Private repos the caller can read. An indexer gets the repos where it holds a live lease, with its `expiresAt`. Anyone else gets the private repos they're a member of."
+			"description": "Private repos the caller can read. An indexer gets the repos where it holds a live lease, with its remaining lease duration and `expiresAt`. Anyone else gets the private repos they're a member of."
 		},
 		"spaceView": {
 			"type": "object",
@@ -52,6 +52,11 @@
 					"type": "string",
 					"format": "datetime",
 					"description": "When the indexer's lease expires unless refreshed. Omitted for users."
+				},
+				"leaseSeconds": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Whole seconds left on the lease when the knot prepares the response, rounded down. Omitted for users."
 				}
 			}
 		}

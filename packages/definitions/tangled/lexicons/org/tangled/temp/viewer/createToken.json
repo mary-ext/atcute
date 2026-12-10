@@ -20,6 +20,10 @@
 						"token": {
 							"type": "string"
 						},
+						"issuedAt": {
+							"type": "string",
+							"format": "datetime"
+						},
 						"expiresAt": {
 							"type": "string",
 							"format": "datetime"

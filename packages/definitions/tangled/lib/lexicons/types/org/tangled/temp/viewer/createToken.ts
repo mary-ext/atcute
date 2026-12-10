@@ -9,6 +9,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.temp.viewer.createTok
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
 			expiresAt: /*#__PURE__*/ v.datetimeString(),
+			issuedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 			token: /*#__PURE__*/ v.string(),
 		}),
 	},

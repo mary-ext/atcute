@@ -52,6 +52,11 @@
 					"type": "string",
 					"format": "datetime",
 					"description": "When this lease expires unless refreshed."
+				},
+				"leaseSeconds": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Whole seconds left on the lease when the knot prepares the response, rounded down."
 				}
 			}
 		}

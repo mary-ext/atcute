@@ -7,6 +7,12 @@ const _leaseSchema = /*#__PURE__*/ v.object({
 	/** When this lease expires unless refreshed. */
 	expiresAt: /*#__PURE__*/ v.datetimeString(),
 	indexer: /*#__PURE__*/ v.didString(),
+	/**
+	 * Whole seconds left on the lease when the knot prepares the response, rounded down.
+	 *
+	 * @minimum 0
+	 */
+	leaseSeconds: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 });
 const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.space.refreshLease', {
 	params: null,

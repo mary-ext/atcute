@@ -31,6 +31,12 @@ const _spaceViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.space.listSpaces#spaceView')),
 	/** When the indexer's lease expires unless refreshed. Omitted for users. */
 	expiresAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
+	/**
+	 * Whole seconds left on the lease when the knot prepares the response, rounded down. Omitted for users.
+	 *
+	 * @minimum 0
+	 */
+	leaseSeconds: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/** Private repo DID. */
 	uri: /*#__PURE__*/ v.didString(),
 });
