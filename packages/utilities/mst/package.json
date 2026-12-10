@@ -25,7 +25,6 @@
 		"access": "public"
 	},
 	"scripts": {
-		"generate-tests": "cd mst-test-suite && mise exec -- uv run python scripts/generate_exhaustive_cars.py",
 		"build": "tsrs",
 		"test": "vitest",
 		"prepublish": "rm -rf dist; pnpm run build"
@@ -36,11 +35,9 @@
 		"@atcute/uint8array": "workspace:^"
 	},
 	"devDependencies": {
-		"@atcute/car": "workspace:^",
 		"@atcute/tid": "workspace:^",
 		"@types/node": "^26.6.11",
 		"@vitest/coverage-v8": "^5.1.2",
-		"valibot": "^1.6.0",
 		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {

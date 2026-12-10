@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { DeltaType, mstDiff, recordDiff, verySlowMstDiff } from './diff.ts';
 import { NodeStore } from './node-store.ts';
 import { NodeWrangler } from './node-wrangler.ts';
-import { MemoryBlockStore } from './stores.ts';
+import { buildExclusionProof, buildInclusionProof, verifyExclusion, verifyInclusion } from './proof.ts';
+import { MemoryBlockStore, OverlayBlockStore } from './stores.ts';
+import { computeKeyHeight } from './utils/key-height.ts';
 
 const createCid = async (data: string) => {
 	const bytes = encodeUtf8(data);
@@ -254,6 +256,186 @@ describe('verySlowMstDiff', () => {
 
 		for (const cid of deletedFast) {
 			expect(deletedSlow.has(cid)).toBe(true);
+		}
+	});
+});
+
+const setsEqual = (a: Set<string>, b: Set<string>): boolean => {
+	if (a.size !== b.size) {
+		return false;
+	}
+	for (const item of a) {
+		if (!b.has(item)) {
+			return false;
+		}
+	}
+	return true;
+};
+
+describe('exhaustive multi-level invariants', () => {
+	it('verifies diff, proofs, and inductive inversion across all 32x32 3-level trees', async () => {
+		const targetHeights = [0, 1, 0, 2, 0];
+		const keys: string[] = [];
+		let counter = 0;
+		for (const height of targetHeights) {
+			while (true) {
+				const key = `k/${String(counter++).padStart(2, '0')}`;
+				if (computeKeyHeight(key) === height) {
+					keys.push(key);
+					break;
+				}
+			}
+		}
+
+		const values = await Promise.all(keys.map((k) => createCid(`value-${k}`)));
+		const blocks = new MemoryBlockStore();
+		const store = new NodeStore(blocks);
+		const wrangler = new NodeWrangler(store);
+
+		const emptyRoot = (await store.get(null).then((n) => n.cid())).$link;
+		const treeCount = 1 << keys.length;
+		const roots: string[] = [];
+
+		for (let mask = 0; mask < treeCount; mask++) {
+			let root = emptyRoot;
+			for (let bit = 0; bit < keys.length; bit++) {
+				if ((mask >> bit) & 1) {
+					root = await wrangler.putRecord(root, keys[bit]!, values[bit]!);
+				}
+			}
+			roots.push(root);
+		}
+
+		for (let a = 0; a < treeCount; a++) {
+			for (let b = 0; b < treeCount; b++) {
+				const rootA = roots[a]!;
+				const rootB = roots[b]!;
+				const label = `tree ${a} -> ${b}`;
+
+				const [created, deleted] = await mstDiff(store, rootA, rootB);
+				const [slowCreated, slowDeleted] = await verySlowMstDiff(store, rootA, rootB);
+
+				if (!setsEqual(created, slowCreated)) {
+					expect(created, `${label}: created`).toEqual(slowCreated);
+				}
+				if (!setsEqual(deleted, slowDeleted)) {
+					expect(deleted, `${label}: deleted`).toEqual(slowDeleted);
+				}
+
+				// verify recordDiff matches exact bitmask difference
+				const deltas = await Array.fromAsync(recordDiff(store, created, deleted));
+				deltas.sort((x, y) => +(x.path > y.path) - +(x.path < y.path));
+
+				const expectedOps: Array<{
+					path: string;
+					deltaType: DeltaType;
+					priorValue: string | null;
+					laterValue: string | null;
+				}> = [];
+				for (let bit = 0; bit < keys.length; bit++) {
+					const inA = ((a >> bit) & 1) === 1;
+					const inB = ((b >> bit) & 1) === 1;
+					if (!inA && inB) {
+						expectedOps.push({
+							path: keys[bit]!,
+							deltaType: DeltaType.CREATED,
+							priorValue: null,
+							laterValue: values[bit]!.$link,
+						});
+					} else if (inA && !inB) {
+						expectedOps.push({
+							path: keys[bit]!,
+							deltaType: DeltaType.DELETED,
+							priorValue: values[bit]!.$link,
+							laterValue: null,
+						});
+					}
+				}
+
+				if (deltas.length !== expectedOps.length) {
+					expect(deltas.length, `${label}: delta count`).toBe(expectedOps.length);
+				}
+
+				// verify inclusion/exclusion proofs and no-deletion subset property
+				const proofCids = new Set<string>();
+				let hasDeletion = false;
+
+				for (let i = 0; i < deltas.length; i++) {
+					const delta = deltas[i]!;
+					const exp = expectedOps[i]!;
+					const prior = delta.priorValue?.$link ?? null;
+					const later = delta.laterValue?.$link ?? null;
+
+					if (
+						delta.path !== exp.path ||
+						delta.deltaType !== exp.deltaType ||
+						prior !== exp.priorValue ||
+						later !== exp.laterValue
+					) {
+						expect(
+							{ path: delta.path, deltaType: delta.deltaType, priorValue: prior, laterValue: later },
+							`${label}: delta[${i}]`,
+						).toEqual(exp);
+					}
+
+					const proof =
+						delta.deltaType === DeltaType.DELETED
+							? await buildExclusionProof(store, rootB, delta.path)
+							: await buildInclusionProof(store, rootB, delta.path);
+
+					if (delta.deltaType === DeltaType.DELETED) {
+						hasDeletion = true;
+					}
+					for (const cid of proof) {
+						proofCids.add(cid);
+					}
+				}
+
+				if (!hasDeletion) {
+					for (const cid of proofCids) {
+						if (!created.has(cid)) {
+							expect(created.has(cid), `${label}: proof cid ${cid} should be in created`).toBe(true);
+						}
+					}
+				}
+
+				// verify proofs against a minimal proof-only blockstore
+				if (deltas.length > 0) {
+					const proofBlocks = new MemoryBlockStore();
+					for (const cid of proofCids) {
+						const bytes = blocks.blocks.get(cid);
+						if (bytes !== undefined) {
+							proofBlocks.blocks.set(cid, bytes);
+						}
+					}
+					const proofStore = new NodeStore(proofBlocks);
+					for (const delta of deltas) {
+						if (delta.deltaType === DeltaType.DELETED) {
+							await verifyExclusion(proofStore, rootB, delta.path);
+						} else {
+							await verifyInclusion(proofStore, rootB, delta.path);
+						}
+					}
+				}
+
+				// verify inductive inversion reproduces rootA from rootB
+				const overlay = new OverlayBlockStore(new MemoryBlockStore(), blocks);
+				const invWrangler = new NodeWrangler(new NodeStore(overlay));
+
+				let currentRoot = rootB;
+				for (let i = deltas.length - 1; i >= 0; i--) {
+					const delta = deltas[i]!;
+					if (delta.priorValue === null) {
+						currentRoot = await invWrangler.deleteRecord(currentRoot, delta.path);
+					} else {
+						currentRoot = await invWrangler.putRecord(currentRoot, delta.path, delta.priorValue);
+					}
+				}
+
+				if (currentRoot !== rootA) {
+					expect(currentRoot, `${label}: inverted root`).toBe(rootA);
+				}
+			}
 		}
 	});
 });
