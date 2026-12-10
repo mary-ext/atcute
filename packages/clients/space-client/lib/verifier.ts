@@ -15,7 +15,7 @@ export type SpaceCredentialVerifyErrorCode = SpaceCredentialErrorCode | 'DidReso
 export type SpaceCredentialVerifyResult =
 	| {
 			readonly ok: true;
-			/** verified credential claims and request bindings */
+			/** verified credential claims and bindings */
 			readonly value: VerifiedSpaceCredential;
 	  }
 	| {
@@ -26,17 +26,14 @@ export type SpaceCredentialVerifyResult =
 			readonly message: string;
 	  };
 
-/** options for constructing a {@link SpaceCredentialVerifier} */
+/** options for {@link SpaceCredentialVerifier} */
 export interface SpaceCredentialVerifierOptions {
-	/** DID document resolver for fetching space authority `#atproto` signing keys */
+	/** DID document resolver */
 	readonly didResolver: DidDocumentResolver;
-	/**
-	 * default expected `Atproto-Space-Audience` DID (such as your service's DID). pass `null` to validate
-	 * `result.value.audience` per request instead.
-	 */
+	/** default expected `Atproto-Space-Audience` DID, or `null` to validate `result.value.audience` yourself */
 	readonly audience: Did | null;
 	/**
-	 * timeout in milliseconds for each authority DID resolution, or `null` to disable
+	 * timeout in milliseconds for DID resolution, or `null` to disable
 	 *
 	 * @default 5_000
 	 */
@@ -45,11 +42,11 @@ export interface SpaceCredentialVerifierOptions {
 
 /** per-request options for {@link SpaceCredentialVerifier.verify} */
 export interface VerifySpaceCredentialCallOptions {
-	/** expected space ref; if set, the credential's `sub` must match it */
+	/** expected space ref */
 	readonly space?: SpaceRef;
-	/** override the verifier's default `audience` for this request, or `null` to skip audience validation */
+	/** override default `audience`, or `null` to skip audience validation */
 	readonly audience?: Did | null;
-	/** abort signal forwarded to authority DID resolution */
+	/** abort signal */
 	readonly signal?: AbortSignal;
 }
 
@@ -73,11 +70,10 @@ const extractAtprotoKey = (doc: DidDocument): FoundPublicKey | undefined => {
 };
 
 /**
- * verifies incoming HTTP requests authenticated with `Authorization: Atproto-Space-Credential`, resolving
- * each space authority's `#atproto` signing key via a {@link DidDocumentResolver}.
+ * verifies incoming space credential requests using a {@link DidDocumentResolver}.
  *
- * returns a discriminated {@link SpaceCredentialVerifyResult} for protocol failures; only invalid options and
- * caller aborts throw.
+ * returns a {@link SpaceCredentialVerifyResult} for protocol failures; invalid options and caller aborts
+ * throw.
  */
 export class SpaceCredentialVerifier {
 	readonly #didResolver: DidDocumentResolver;
@@ -85,11 +81,11 @@ export class SpaceCredentialVerifier {
 	readonly #didResolveTimeout: number | null;
 
 	/**
-	 * creates a new `SpaceCredentialVerifier`.
+	 * creates a credential verifier
 	 *
 	 * @param options verifier options
-	 * @throws {TypeError} if `options.audience` is non-null and not a valid DID
-	 * @throws {RangeError} if `options.didResolveTimeout` is not a positive finite number or `null`
+	 * @throws {TypeError} if `options.audience` is invalid
+	 * @throws {RangeError} if `options.didResolveTimeout` is invalid
 	 */
 	constructor(options: SpaceCredentialVerifierOptions) {
 		if (options.audience !== null && !isDid(options.audience)) {
@@ -107,14 +103,12 @@ export class SpaceCredentialVerifier {
 	}
 
 	/**
-	 * verifies a request's credential JWT, authority binding, `Atproto-Space-Audience`, and RFC 9421
-	 * proof-of-possession signature.
+	 * verifies an incoming space credential request
 	 *
-	 * @param headers incoming request headers
-	 * @param options per-request verification options
-	 * @returns verified credential claims, or a typed failure
-	 * @throws {TypeError} if `options.audience` is non-null and not a valid DID, or `options.space` is not a
-	 *   valid space ref
+	 * @param headers request headers
+	 * @param options verification options
+	 * @returns verified credential claims, or a failure result
+	 * @throws {TypeError} if `options.audience` or `options.space` is invalid
 	 */
 	async verify(
 		headers: HttpHeadersLike,

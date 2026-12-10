@@ -139,20 +139,19 @@ memory.
 fetch individual records, record listings, or blobs directly from a writer's repository:
 
 ```ts
-// verified record (`null` on RecordNotFound)
+// returns null if not found
 const post = await reader.getRecord(writerDid, 'com.example.forum.post', '3kbcq3p7ad42b');
 
-// single unverified page of records
 const { records, cursor } = await reader.listRecords(writerDid, {
 	collection: 'com.example.forum.post',
 });
 
-// CID-verified blob with a byte cap (`null` on BlobNotFound)
+// returns null if not found
 const blob = await reader.getBlob(writerDid, cid, { maxBytes: 10 * 1024 * 1024 });
 ```
 
-`listRecords()`, `listBlobs()`, and `streamBlob()` are not verified; use `streamBlob()` when you
-need to stream large blobs without buffering.
+`listRecords()`, `listBlobs()`, and `streamBlob()` do not verify responses; use `streamBlob()` when
+you need to stream large blobs without buffering.
 
 ### update notifications
 
@@ -231,9 +230,8 @@ app.post('/xrpc/com.atproto.space.notifySpaceUpdate', async (c) => {
 });
 ```
 
-registrations expire with their credential (~10 minutes). you can rely on `registration_expired`
-notices to wake idle spaces, or keep active spaces renewed ahead of `credential.renewAt` with
-`SpaceCredentialKeepalive`:
+keep active spaces renewed ahead of `credential.renewAt` with `SpaceCredentialKeepalive`, or rely on
+`registration_expired` notices to wake idle spaces:
 
 ```ts
 const keepalive = new SpaceCredentialKeepalive({

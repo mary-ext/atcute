@@ -42,97 +42,99 @@ import { assertValidPdsUrl } from './internal/pds.ts';
 
 // #region public types
 
-/** minted space credential paired with the P-256 key it is bound to */
+/** space credential paired with its bound P-256 keypair */
 export interface SpaceCredential {
-	/** signed space credential JWT */
+	/** credential JWT */
 	readonly token: string;
-	/** space ref the credential authorizes */
+	/** space ref */
 	readonly space: SpaceRef;
-	/** P-256 keypair the credential is bound to */
+	/** bound P-256 keypair */
 	readonly keypair: P256PrivateKey;
 	/** `did:key` of {@link keypair} */
 	readonly keyId: DidKeyString;
-	/** issuance timestamp in milliseconds since Unix epoch */
+	/** issuance timestamp in milliseconds */
 	readonly issuedAt: number;
-	/** expiration timestamp in milliseconds since Unix epoch */
+	/** expiration timestamp in milliseconds */
 	readonly expiresAt: number;
-	/** recommended renewal timestamp in milliseconds since Unix epoch */
+	/** recommended renewal timestamp in milliseconds */
 	readonly renewAt: number;
-	/** space revision returned by `authorizeSpaceSync`, omitted before the first update */
+	/** space revision from `authorizeSpaceSync`, omitted before the first update */
 	readonly spaceRev?: Tid;
 }
 
-/** webhook notification endpoint and secret registered during `authorizeSpaceSync` */
+/** webhook registration for `authorizeSpaceSync` */
 export interface NotifyRegistration {
-	/** base HTTPS URL receiving notification XRPC requests */
+	/** base HTTPS URL for notification requests */
 	readonly endpoint: GenericUri;
-	/** opaque secret echoed back in notification bodies */
+	/** secret echoed in notification bodies */
 	readonly token: string;
 }
 
-/** produces a delegation token for `space`, or `undefined` for anonymous reads of public-read spaces */
+/** produces a delegation token for `space`, or undefined for anonymous reads */
 export type DelegationTokenProvider = (
 	space: SpaceRef,
 	options?: { signal?: AbortSignal },
 ) => Promise<string | undefined>;
 
-/** produces an OAuth client attestation JWT for a space host audience */
+/** produces a client attestation JWT for a space host audience */
 export type ClientAttestationProvider = (
 	aud: `${Did}#atproto_pds`,
 	options?: { signal?: AbortSignal },
 ) => Promise<string | undefined>;
 
-/** produces a webhook registration renewed with each credential obtained for `space` */
+/** produces a webhook registration for `space` */
 export type NotifyRegistrationProvider = (
 	space: SpaceRef,
 	options?: { signal?: AbortSignal },
 ) => Promise<NotifyRegistration | undefined>;
 
-/** options passed when resolving a space credential */
+/** options for resolving a space credential */
 export interface ResolveSpaceCredentialOptions {
-	/** abort signal for cancelling resolution */
+	/** abort signal */
 	readonly signal?: AbortSignal;
-	/** bypass cached credentials and re-authorize with the space authority */
+	/** bypass cached credentials and re-authorize */
 	readonly noCache?: boolean;
 }
 
 /** resolves space credentials for a single principal */
 export interface SpaceCredentialResolver {
 	/**
-	 * resolves an active space credential for `space`.
+	 * resolves an active credential for `space`
 	 *
-	 * @param space space ref to authorize
+	 * @param space space ref
 	 * @param options resolution options
 	 * @returns active space credential
 	 */
 	resolve(space: SpaceRef, options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential>;
 	/**
-	 * removes a cached credential for `space`. when `failed` is provided, only evicts if the cached entry
-	 * matches `failed` and leaves any in-flight refresh running.
+	 * evicts a cached credential for `space`.
 	 *
-	 * @param space space ref to evict
+	 * when `failed` is provided, only evicts if the cached entry matches `failed` and leaves any in-flight
+	 * refresh running.
+	 *
+	 * @param space space ref
 	 * @param failed failed credential for compare-and-evict
 	 */
 	evict?(space: SpaceRef, failed?: SpaceCredential): void;
 }
 
-/** shared exchange options for {@link authorizeSpaceSync} and {@link XrpcSpaceCredentialResolver} */
+/** shared options for {@link authorizeSpaceSync} and {@link XrpcSpaceCredentialResolver} */
 export interface SpaceCredentialExchangeOptions {
-	/** DID document resolver for locating the space authority's `#atproto_pds` endpoint */
+	/** DID document resolver */
 	readonly didResolver: DidDocumentResolver;
-	/** delegation token provider; omit for anonymous reads of public-read spaces */
+	/** delegation token provider; omit for anonymous reads */
 	readonly delegationTokenProvider?: DelegationTokenProvider;
-	/** client attestation provider for spaces restricted to specific OAuth clients */
+	/** client attestation provider */
 	readonly clientAttestationProvider?: ClientAttestationProvider;
-	/** webhook registration provider renewed with every credential */
+	/** webhook registration provider */
 	readonly notifyRegistrationProvider?: NotifyRegistrationProvider;
 	/**
-	 * renew credentials when within this many milliseconds of expiry, capped at half the credential's lifetime
+	 * renew credentials when within this many milliseconds of expiry, capped at half the lifetime
 	 *
 	 * @default 60_000
 	 */
 	readonly leeway?: number;
-	/** custom `fetch` implementation for `authorizeSpaceSync` requests */
+	/** custom `fetch` implementation */
 	readonly fetch?: typeof globalThis.fetch;
 }
 
@@ -143,14 +145,14 @@ export interface AuthorizeSpaceSyncOptions
 /** options for {@link XrpcSpaceCredentialResolver} */
 export interface XrpcSpaceCredentialResolverOptions extends SpaceCredentialExchangeOptions {
 	/**
-	 * maximum cached credentials to retain before evicting expired or oldest entries
+	 * maximum cached credentials
 	 *
 	 * @default 1024
 	 */
 	readonly maxEntries?: number;
 }
 
-/** options for constructing a {@link SpaceCredentialKeepalive} */
+/** options for {@link SpaceCredentialKeepalive} */
 export interface SpaceCredentialKeepaliveOptions {
 	/** credential resolver to keep warm */
 	readonly credentialResolver: SpaceCredentialResolver;
@@ -176,7 +178,7 @@ export interface SpaceCredentialKeepaliveOptions {
 	readonly maxRetryDelay?: number;
 	/** abort signal to stop the keepalive */
 	readonly signal?: AbortSignal;
-	/** called when a space's credential is obtained or renewed */
+	/** called when a credential is obtained or renewed */
 	readonly onRenew?: (space: SpaceRef, credential: SpaceCredential) => void;
 	/** called on renewal failure; terminal errors stop tracking the space */
 	readonly onError?: (space: SpaceRef, error: unknown) => void;
@@ -252,16 +254,15 @@ const computeRenewAt = (issuedAt: number, expiresAt: number, leeway: number): nu
 };
 
 /**
- * performs an uncached `com.atproto.space.authorizeSpaceSync` exchange against the space authority's PDS,
- * retrying once on rejected tokens or authority PDS migration.
+ * performs an uncached `com.atproto.space.authorizeSpaceSync` exchange
  *
- * @param space space ref to authorize
- * @param options exchange and call options
- * @returns minted space credential bound to a fresh P-256 keypair
- * @throws {TypeError} if `space` is not a valid space ref
+ * @param space space ref
+ * @param options exchange options
+ * @returns minted space credential
+ * @throws {TypeError} if `space` is invalid
  * @throws {SpaceDeletedError} if the space was deleted
  * @throws {SpaceAccessDeniedError} if the space authority refuses access
- * @throws {SpaceSuspendedError} if the space authority account is taken down, deactivated, or suspended
+ * @throws {SpaceSuspendedError} if the space authority account is unavailable
  * @throws {SpaceTokenRejectedError} if the authority rejects the delegation or client attestation token
  * @throws {SpaceDelegationError} if `delegationTokenProvider` throws
  * @throws {FailedSpaceCredentialResolutionError} if DID resolution, network, or credential validation fails
@@ -487,8 +488,7 @@ interface InflightEntry {
 /**
  * caching credential resolver backed by `com.atproto.space.authorizeSpaceSync`.
  *
- * deduplicates in-flight requests, renews credentials before expiry, and evicts entries on deletion or access
- * denial. create one instance per principal.
+ * create one instance per principal.
  */
 export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	readonly #config: SpaceCredentialExchangeOptions;
@@ -497,7 +497,7 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	readonly #inflight = new Map<SpaceRef, InflightEntry>();
 
 	/**
-	 * creates a new XRPC space credential resolver.
+	 * creates a credential resolver
 	 *
 	 * @param options resolver options
 	 */
@@ -514,12 +514,12 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	}
 
 	/**
-	 * resolves an active space credential for `space`, returning a cached credential when fresh.
+	 * resolves an active credential for `space`
 	 *
-	 * @param space space ref to authorize
+	 * @param space space ref
 	 * @param options resolution options
 	 * @returns active space credential
-	 * @throws {TypeError} if `space` is not a valid space ref
+	 * @throws {TypeError} if `space` is invalid
 	 * @throws {SpaceCredentialResolutionError} if authorization fails
 	 */
 	resolve(space: SpaceRef, options?: ResolveSpaceCredentialOptions): Promise<SpaceCredential> {
@@ -590,12 +590,12 @@ export class XrpcSpaceCredentialResolver implements SpaceCredentialResolver {
 	}
 
 	/**
-	 * removes a cached credential for `space`.
+	 * evicts a cached credential for `space`.
 	 *
 	 * when `failed` is provided, only evicts if the cached entry matches `failed` and leaves any in-flight
 	 * refresh running; when omitted, also drops any in-flight refresh.
 	 *
-	 * @param space space ref to evict
+	 * @param space space ref
 	 * @param failed failed credential for compare-and-evict
 	 */
 	evict(space: SpaceRef, failed?: SpaceCredential): void {
@@ -707,7 +707,7 @@ const unrefTimer = (timer: ReturnType<typeof setTimeout>): void => {
 };
 
 /**
- * keeps a set of spaces authorized by resolving each at its credential's {@link SpaceCredential.renewAt}.
+ * keeps a set of spaces authorized by renewing each at {@link SpaceCredential.renewAt}.
  *
  * timers are unref'd when supported; call {@link stop} or pass a `signal` to cancel in-flight renewals.
  */
@@ -726,11 +726,11 @@ export class SpaceCredentialKeepalive {
 	#active = 0;
 
 	/**
-	 * creates a new `SpaceCredentialKeepalive`.
+	 * creates a credential keepalive
 	 *
 	 * @param options keepalive options
 	 * @throws {RangeError} if `concurrency`, `retryDelay`, or `maxRetryDelay` is invalid
-	 * @throws {TypeError} if any space in `spaces` is not a valid space ref
+	 * @throws {TypeError} if any space in `spaces` is invalid
 	 */
 	constructor(options: SpaceCredentialKeepaliveOptions) {
 		const concurrency = options.concurrency ?? DEFAULT_KEEPALIVE_CONCURRENCY;
@@ -805,20 +805,20 @@ export class SpaceCredentialKeepalive {
 	}
 
 	/**
-	 * checks whether `space` is tracked.
+	 * checks whether `space` is tracked
 	 *
-	 * @param space space ref to check
-	 * @returns whether `space` is tracked
+	 * @param space space ref
+	 * @returns true if tracked
 	 */
 	has(space: SpaceRef): boolean {
 		return this.#entries.has(space);
 	}
 
 	/**
-	 * starts keeping `space` authorized.
+	 * starts tracking `space`
 	 *
-	 * @param space space ref to add
-	 * @throws {TypeError} if `space` is not a valid space ref
+	 * @param space space ref
+	 * @throws {TypeError} if `space` is invalid
 	 */
 	add(space: SpaceRef): void {
 		if (!isSpaceRef(space)) {
@@ -843,10 +843,10 @@ export class SpaceCredentialKeepalive {
 	}
 
 	/**
-	 * stops keeping `space` authorized and cancels any pending renewal.
+	 * stops tracking `space` and cancels any pending renewal
 	 *
-	 * @param space space ref to remove
-	 * @returns whether `space` was tracked
+	 * @param space space ref
+	 * @returns true if `space` was tracked
 	 */
 	delete(space: SpaceRef): boolean {
 		const entry = this.#entries.get(space);
@@ -868,14 +868,14 @@ export class SpaceCredentialKeepalive {
 		return true;
 	}
 
-	/** stops renewing all spaces and cancels pending renewals. */
+	/** stops tracking all spaces and cancels pending renewals */
 	stop(): void {
 		if (!this.#signal.aborted) {
 			this.#controller.abort();
 		}
 	}
 
-	/** disposes the keepalive by calling {@link stop}. */
+	/** disposes the keepalive by calling {@link stop} */
 	[Symbol.dispose](): void {
 		this.stop();
 	}
@@ -1008,15 +1008,13 @@ export class SpaceCredentialKeepalive {
 const popHeaderCache = new WeakMap<SpaceCredential, Map<Did, Promise<Record<string, string>>>>();
 
 /**
- * creates RFC 9421 proof-of-possession headers (`Authorization`, `Atproto-Space-Audience`, `Signature-Input`,
- * `Signature`) presenting `credential` to `audience`.
+ * creates proof-of-possession headers presenting `credential` to `audience`.
  *
- * headers are cached per `(credential, audience)` for the lifetime of `credential`; each call returns a fresh
- * shallow copy.
+ * headers are cached per `(credential, audience)` and returned as a fresh copy.
  *
  * @param credential active space credential
- * @param audience target DID (repo owner, space authority, or service DID)
- * @returns request headers record
+ * @param audience target DID
+ * @returns request headers
  * @throws {TypeError} if `audience` is not a valid DID
  */
 export const credentialHeaders = async (
@@ -1060,8 +1058,7 @@ export const credentialHeaders = async (
 // #region token provider helpers
 
 /**
- * creates a {@link DelegationTokenProvider} backed by `com.atproto.space.getDelegationToken` on a user's PDS
- * client.
+ * creates a {@link DelegationTokenProvider} backed by `com.atproto.space.getDelegationToken`
  *
  * @param client authenticated user PDS client
  * @returns delegation token provider
@@ -1080,8 +1077,7 @@ export const delegationTokenProviderFromClient = (client: Client): DelegationTok
 };
 
 /**
- * creates a {@link DelegationTokenProvider} that self-signs `atproto-space-delegation+jwt` tokens with a
- * service account's `#atproto` keypair.
+ * creates a {@link DelegationTokenProvider} that self-signs delegation tokens
  *
  * @param options signing options
  * @returns delegation token provider
@@ -1111,8 +1107,7 @@ export const delegationTokenProviderFromKeypair = (options: {
 };
 
 /**
- * creates a {@link ClientAttestationProvider} that signs `atproto-client-attestation+jwt` tokens with an
- * `@atcute/crypto` keypair.
+ * creates a {@link ClientAttestationProvider} that signs attestations with a keypair
  *
  * @param options signing options
  * @returns client attestation provider
@@ -1143,8 +1138,7 @@ export const clientAttestationProviderFromKeypair = (options: {
 };
 
 /**
- * creates a {@link ClientAttestationProvider} backed by an external JWT signer (such as
- * `@atcute/oauth-crypto`, `jose`, or a KMS).
+ * creates a {@link ClientAttestationProvider} backed by an external JWT signer
  *
  * @param options signing options
  * @returns client attestation provider
@@ -1152,7 +1146,7 @@ export const clientAttestationProviderFromKeypair = (options: {
 export const clientAttestationProviderFromSigner = (options: {
 	/** OAuth client ID */
 	readonly clientId: string;
-	/** callback that signs the unsigned token header and payload into a compact JWS */
+	/** callback signing the unsigned token into a compact JWS */
 	readonly sign: (
 		token: UnsignedSpaceToken<'client_attestation'>,
 		options?: { signal?: AbortSignal },
