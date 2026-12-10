@@ -15,6 +15,7 @@ import { isNodeData } from './mst/types.ts';
 import { assertDagCborCid } from './storage.ts';
 import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
+import { CidSet } from './utils/cid-set.ts';
 
 /** @internal */
 type EntryMap = CidMap<CarEntry>;
@@ -72,7 +73,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 		commitCid,
 
 		*[Symbol.iterator](): IterableIterator<RepoEntry> {
-			const visited = new CidMap<boolean>();
+			const visited = new CidSet();
 
 			for (const { key, cid } of walkMstEntries(map, commit.data, 0, visited)) {
 				const { collection, rkey } = parseMstKey(key);
@@ -138,17 +139,16 @@ export function* walkMstEntries(
 	map: EntryMap,
 	pointer: CidLink,
 	depth: number = 0,
-	visited: CidMap<boolean> = new CidMap(),
+	visited: CidSet = new CidSet(),
 ): Generator<NodeEntry> {
 	if (depth > MAX_MST_DEPTH) {
 		throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
 	}
 
 	const cidBytes = assertDagCborCid(pointer);
-	if (visited.has(cidBytes)) {
+	if (!visited.add(cidBytes)) {
 		throw new VisitedCidError(pointer.$link);
 	}
-	visited.set(cidBytes, true);
 
 	const data = readEntry(map, pointer, isNodeData, 'mst-node');
 	const entries = data.e;

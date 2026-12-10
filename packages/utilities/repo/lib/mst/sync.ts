@@ -4,6 +4,7 @@ import * as CID from '@atcute/cid';
 import { InvalidMstNodeError, MissingBlockError, VisitedCidError } from '../errors.ts';
 import { BlockMap, type SyncBlockSource, assertDagCborCid } from '../storage.ts';
 import { CidMap } from '../utils/cid-map.ts';
+import { CidSet } from '../utils/cid-set.ts';
 import { CidLruCache } from '../utils/lru.ts';
 
 import {
@@ -216,8 +217,8 @@ export class Mst {
 		}
 
 		const rootHeight = root.requireHeight();
-		const visited = new CidMap<boolean>();
-		visited.set(CID.toLinkBytes(this.#root), true);
+		const visited = new CidSet();
+		visited.add(CID.toLinkBytes(this.#root));
 
 		const state = { yielded: 0 };
 
@@ -255,8 +256,8 @@ export class Mst {
 	 */
 	*nodes(): IterableIterator<MSTNode> {
 		const root = this.#load(this.#root);
-		const visited = new CidMap<boolean>();
-		visited.set(CID.toLinkBytes(this.#root), true);
+		const visited = new CidSet();
+		visited.add(CID.toLinkBytes(this.#root));
 
 		yield root;
 		if (root.isEmpty) {
@@ -327,14 +328,14 @@ export class Mst {
 
 		const created = new CidMap<MSTNode>();
 		const deleted = new CidMap<MSTNode>();
-		const visitedA = new CidMap<boolean>();
-		const visitedB = new CidMap<boolean>();
+		const visitedA = new CidSet();
+		const visitedB = new CidSet();
 
 		const rootA = this.#load(this.#root);
 		const rootB = other.#load(other.#root);
 
-		visitedA.set(CID.toLinkBytes(this.#root), true);
-		visitedB.set(CID.toLinkBytes(other.#root), true);
+		visitedA.add(CID.toLinkBytes(this.#root));
+		visitedB.add(CID.toLinkBytes(other.#root));
 
 		if (rootA.isEmpty) {
 			deleted.set(CID.toLinkBytes(rootA.cid), rootA);
@@ -411,8 +412,8 @@ export class Mst {
 			return;
 		}
 
-		const visited = new CidMap<boolean>();
-		visited.set(CID.toLinkBytes(this.#root), true);
+		const visited = new CidSet();
+		visited.add(CID.toLinkBytes(this.#root));
 
 		this.#verifySubtree(root, root.requireHeight(), NodeWalker.PATH_MIN, NodeWalker.PATH_MAX, 0, visited);
 	}
@@ -807,7 +808,7 @@ export class Mst {
 		rpath: string,
 		depth: number,
 		range: NormalizedRange,
-		visited: CidMap<boolean>,
+		visited: CidSet,
 		state: { yielded: number },
 	): IterableIterator<[key: string, value: CidLink]> {
 		const keys = node.keys;
@@ -887,7 +888,7 @@ export class Mst {
 		rpath: string,
 		depth: number,
 		range: NormalizedRange,
-		visited: CidMap<boolean>,
+		visited: CidSet,
 		state: { yielded: number },
 	): IterableIterator<[key: string, value: CidLink]> {
 		const keys = node.keys;
@@ -966,7 +967,7 @@ export class Mst {
 		lpath: string,
 		rpath: string,
 		depth: number,
-		visited: CidMap<boolean>,
+		visited: CidSet,
 	): IterableIterator<MSTNode> {
 		const keys = node.keys;
 		const subtrees = node.subtrees;
@@ -1000,7 +1001,7 @@ export class Mst {
 		lpath: string,
 		rpath: string,
 		depth: number,
-		visited: CidMap<boolean>,
+		visited: CidSet,
 	): void {
 		const keys = node.keys;
 		const subtrees = node.subtrees;
@@ -1026,7 +1027,7 @@ export class Mst {
 		rpath: string,
 		depth: number,
 		out: CidMap<MSTNode>,
-		visited: CidMap<boolean>,
+		visited: CidSet,
 	): void {
 		out.set(CID.toLinkBytes(node.cid), node);
 
@@ -1061,7 +1062,7 @@ export class Mst {
 		lpath: string,
 		rpath: string,
 		depth: number,
-		visited: CidMap<boolean>,
+		visited: CidSet,
 		trusted: boolean,
 	): MSTNode {
 		const nextDepth = depth + 1;
@@ -1070,10 +1071,9 @@ export class Mst {
 		}
 
 		const cidBytes = assertDagCborCid(cid);
-		if (visited.has(cidBytes)) {
+		if (!visited.add(cidBytes)) {
 			throw new VisitedCidError(cid.$link);
 		}
-		visited.set(cidBytes, true);
 
 		const child = this.#load(cid);
 		if (!trusted) {
@@ -1090,8 +1090,8 @@ export class Mst {
 		b: NodeWalker,
 		created: CidMap<MSTNode>,
 		deleted: CidMap<MSTNode>,
-		visitedA: CidMap<boolean>,
-		visitedB: CidMap<boolean>,
+		visitedA: CidSet,
+		visitedB: CidSet,
 	): void {
 		const aNode = a.frame.node;
 		const bNode = b.frame.node;
@@ -1109,10 +1109,9 @@ export class Mst {
 					const aSub = a.subtree;
 					if (aSub !== null) {
 						const cidBytes = assertDagCborCid(aSub);
-						if (visitedA.has(cidBytes)) {
+						if (!visitedA.add(cidBytes)) {
 							throw new VisitedCidError(aSub.$link);
 						}
-						visitedA.set(cidBytes, true);
 
 						const child = treeA.#load(aSub);
 						a.down(child, treeA.#trusted);
@@ -1126,10 +1125,9 @@ export class Mst {
 					const bSub = b.subtree;
 					if (bSub !== null) {
 						const cidBytes = assertDagCborCid(bSub);
-						if (visitedB.has(cidBytes)) {
+						if (!visitedB.add(cidBytes)) {
 							throw new VisitedCidError(bSub.$link);
 						}
-						visitedB.set(cidBytes, true);
 
 						const child = treeB.#load(bSub);
 						b.down(child, treeB.#trusted);
@@ -1148,15 +1146,13 @@ export class Mst {
 				const aBytes = assertDagCborCid(aSub);
 				const bBytes = assertDagCborCid(bSub);
 
-				if (visitedA.has(aBytes)) {
+				if (!visitedA.add(aBytes)) {
 					throw new VisitedCidError(aSub.$link);
 				}
-				visitedA.set(aBytes, true);
 
-				if (visitedB.has(bBytes)) {
+				if (!visitedB.add(bBytes)) {
 					throw new VisitedCidError(bSub.$link);
 				}
-				visitedB.set(bBytes, true);
 
 				if (!isSameCidLink(aSub, bSub)) {
 					const aChild = treeA.#load(aSub);

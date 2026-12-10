@@ -18,6 +18,7 @@ import { isNodeData } from './mst/types.ts';
 import { assertDagCborCid } from './storage.ts';
 import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
+import { CidSet } from './utils/cid-set.ts';
 
 type EntryMeta = { t: 0 } | { t: 1; d: number } | { t: 2; k: string };
 
@@ -128,7 +129,7 @@ export const fromStream = (
 
 	const pending = new CidMap<EntryMeta[]>();
 	const strays = new CidMap<CarEntry>();
-	const visitedNodes = new CidMap<boolean>();
+	const visitedNodes = new CidSet();
 	const queue = new Queue<Task>();
 
 	let missingBlocks: MissingBlockEntry[] = [];
@@ -155,10 +156,9 @@ export const fromStream = (
 				throw new InvalidMstNodeError(`mst is too deep; depth=${meta.d}`);
 			}
 
-			if (visitedNodes.has(cid)) {
+			if (!visitedNodes.add(cid)) {
 				throw new VisitedCidError(link.$link);
 			}
-			visitedNodes.set(cid, true);
 		}
 
 		const entry = strays.get(cid);
