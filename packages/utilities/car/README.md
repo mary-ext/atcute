@@ -63,6 +63,23 @@ for (const entry of car) {
 
 ### writing
 
+for small archives (such as record proofs or firehose commits), `writeCar` encodes synchronously
+into a single buffer:
+
+```ts
+import { writeCar } from '@atcute/car';
+
+const carBytes = writeCar(
+	[rootCid],
+	[
+		{ cid: commitCid.bytes, data: commitBytes },
+		{ cid: nodeCid.bytes, data: nodeBytes },
+	],
+);
+```
+
+for larger exports, `writeCarStream` yields chunks incrementally:
+
 ```ts
 import { writeCarStream } from '@atcute/car';
 
