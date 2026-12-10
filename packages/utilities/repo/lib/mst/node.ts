@@ -12,10 +12,14 @@ import {
 	decodeMstKey,
 	encodeKey,
 	getKeyHeight,
+	getKeyHeightBytes,
 } from './key.ts';
 import { type NodeData, type TreeEntry, isNodeData } from './types.ts';
 
 const PREFIX_SCRATCH = /* @__PURE__ */ new Uint16Array(MAX_NODE_ENTRIES);
+const KEY_BUF = /* @__PURE__ */ new Uint8Array(1024);
+// oxlint-disable-next-line typescript/unbound-method -- called via .call() to bypass Node Buffer.prototype.slice
+const u8Slice = Uint8Array.prototype.slice;
 
 /** node in a Merkle Search Tree (MST) */
 export class MSTNode {
@@ -365,6 +369,50 @@ const writeCborHeader = (out: Uint8Array, p: number, majorShift: number, val: nu
 	return p;
 };
 
+// copies a 36-byte CID out of `buf` into a detached Uint8Array (avoids Node Buffer.slice views)
+const copyCidBytes = (buf: Uint8Array, start: number): Uint8Array => {
+	return u8Slice.call(buf, start, start + 36);
+};
+
+// decodes validated ASCII bytes without UTF-8 replacement checks; keys > 24 bytes stay off utf8Slice
+const decodeAscii = (buf: Uint8Array, start: number, len: number): string => {
+	if (len <= 24) {
+		return decodeUtf8From(buf, start, len);
+	}
+
+	let out = '';
+	let p = start;
+	const end = start + len;
+
+	while (p + 16 <= end) {
+		out += String.fromCharCode(
+			buf[p]!,
+			buf[p + 1]!,
+			buf[p + 2]!,
+			buf[p + 3]!,
+			buf[p + 4]!,
+			buf[p + 5]!,
+			buf[p + 6]!,
+			buf[p + 7]!,
+			buf[p + 8]!,
+			buf[p + 9]!,
+			buf[p + 10]!,
+			buf[p + 11]!,
+			buf[p + 12]!,
+			buf[p + 13]!,
+			buf[p + 14]!,
+			buf[p + 15]!,
+		);
+		p += 16;
+	}
+
+	if (p < end) {
+		out += decodeUtf8From(buf, p, end - p);
+	}
+
+	return out;
+};
+
 // decodes canonical DAG-CBOR MST nodes (`{ e: [{ k, p, t, v }...], l }`) without intermediate objects;
 // returns null on any non-standard or invalid input so `deserializeNodeSlow` produces exact errors
 const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode | null => {
@@ -407,15 +455,28 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 			return null;
 		}
 
+		const prevLen = prevKey.length;
 		const prefixLen = readCborUint16(buf, p + 2, len, 0);
-		if (prefixLen < 0 || prefixLen > prevKey.length) {
+		if (prefixLen < 0 || prefixLen > prevLen) {
 			return null;
 		}
 		p = readCborPos;
 
+		// new key is `KEY_BUF[0..prefixLen] + suffix`: maximal prefix and strict ascending order hold iff
+		// `suffix` is non-empty and, when `prefixLen < prevLen`, its first byte is strictly greater than `prevKey[prefixLen]`
+		if (i > 0 && (kLen === 0 || (prefixLen < prevLen && buf[kStart]! <= KEY_BUF[prefixLen]!))) {
+			return null;
+		}
+
+		const keyLen = prefixLen + kLen;
+		if (keyLen < 3 || keyLen > 1024) {
+			return null;
+		}
+
 		let curSlash = prevSlash !== -1 && prevSlash < prefixLen ? prevSlash : -1;
 		for (let j = 0; j < kLen; j++) {
-			const cls = KEY_CHAR_LUT[buf[kStart + j]!]!;
+			const b = buf[kStart + j]!;
+			const cls = KEY_CHAR_LUT[b]!;
 			if (cls === 0) {
 				return null;
 			}
@@ -425,30 +486,23 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 				}
 				curSlash = prefixLen + j;
 			}
+			KEY_BUF[prefixLen + j] = b;
 		}
 
-		const keyLen = prefixLen + kLen;
-		if (keyLen < 3 || keyLen > 1024 || curSlash <= 0 || curSlash >= keyLen - 1) {
-			return null;
-		}
-
-		if (prefixLen < prevKey.length && kLen > 0 && prevKey.charCodeAt(prefixLen) === buf[kStart]) {
-			return null;
-		}
-
-		const suffix = decodeUtf8From(buf, kStart, kLen);
-		const key = prefixLen === 0 ? suffix : prevKey.slice(0, prefixLen) + suffix;
-		if (i > 0 && key <= prevKey) {
+		if (curSlash <= 0 || curSlash >= keyLen - 1) {
 			return null;
 		}
 
 		if (validateHeights) {
-			const height = getKeyHeight(key);
+			const height = getKeyHeightBytes(KEY_BUF, keyLen);
 			expectedHeight ??= height;
 			if (height !== expectedHeight) {
 				return null;
 			}
 		}
+
+		const suffix = decodeAscii(buf, kStart, kLen);
+		const key = prefixLen === 0 ? suffix : prevKey.slice(0, prefixLen) + suffix;
 
 		if (p + 46 > len || buf[p] !== 0x61 || buf[p + 1] !== 0x74) {
 			return null;
@@ -460,7 +514,7 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 			tLink = null;
 			p += 1;
 		} else if (p + 41 <= len && isDagCborCidTag(buf, p)) {
-			tLink = new CID.CidLinkWrapper(buf.slice(p + 5, p + 41));
+			tLink = new CID.CidLinkWrapper(copyCidBytes(buf, p + 5));
 			p += 41;
 		} else {
 			return null;
@@ -469,7 +523,7 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 		if (p + 43 > len || buf[p] !== 0x61 || buf[p + 1] !== 0x76 || !isDagCborCidTag(buf, p + 2)) {
 			return null;
 		}
-		const vLink = new CID.CidLinkWrapper(buf.slice(p + 7, p + 43));
+		const vLink = new CID.CidLinkWrapper(copyCidBytes(buf, p + 7));
 		p += 43;
 
 		keys.push(key);
@@ -488,7 +542,7 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 		subtrees[0] = null;
 		p += 1;
 	} else if (p + 41 === len && isDagCborCidTag(buf, p)) {
-		subtrees[0] = new CID.CidLinkWrapper(buf.slice(p + 5, p + 41));
+		subtrees[0] = new CID.CidLinkWrapper(copyCidBytes(buf, p + 5));
 		p += 41;
 	} else {
 		return null;

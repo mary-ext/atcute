@@ -113,4 +113,26 @@ describe('MSTNode.deserialize', () => {
 	it('rejects non-NodeData CBOR payloads', () => {
 		expect(() => MSTNode.deserialize(CBOR.encode({ hello: 'world' }))).toThrow(InvalidMstNodeError);
 	});
+
+	it('decodes long keys (>= 56 bytes) and detaches CID bytes from view-slicing Uint8Array subclasses', () => {
+		const longA = 'com.example.very.long.collection.name.for.testing/000000000001';
+		const longB = 'com.example.very.long.collection.name.for.testing/000000000002';
+		const node = MSTNode.create([longA, longB], [VALUE_CID, VALUE_CID], [null, null, null]);
+
+		// simulate Node Buffer.prototype.slice returning a subarray view into a shared backing buffer
+		class ViewSliceUint8Array extends Uint8Array {
+			override slice(start?: number, end?: number): Uint8Array<ArrayBuffer> {
+				return this.subarray(start, end);
+			}
+		}
+
+		const wrapped = new ViewSliceUint8Array(node.bytes);
+		const decoded = MSTNode.deserialize(wrapped);
+
+		expect(decoded.keys).toEqual([longA, longB]);
+		expect(decoded.values[0]!.$link).toBe(VALUE_CID.$link);
+		const rawCid = CID.toLinkBytes(decoded.values[0]!);
+		expect(rawCid.buffer).not.toBe(wrapped.buffer);
+		expect(rawCid.byteLength).toBe(36);
+	});
 });

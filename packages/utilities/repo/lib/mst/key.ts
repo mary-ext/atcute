@@ -133,56 +133,9 @@ const SHA256_K = /* @__PURE__ */ new Int32Array([
 ]);
 const SHA256_W = /* @__PURE__ */ new Int32Array(64);
 
-// single-block SHA-256 for ASCII keys < 56 bytes (avoids key & digest allocations); returns -1 if non-ASCII
-const computeShortAsciiKeyHeight = (key: string): number => {
-	const len = key.length;
+// pads and completes single-block SHA-256 on `SHA256_W[0..tailWord]` and returns leading zero 2-bit pairs
+const computeWHeight = (tailWord: number, tail: number, len: number): number => {
 	const w = SHA256_W;
-	let nonAscii = 0;
-	let i = 0;
-
-	for (; i + 3 < len; i += 4) {
-		const c0 = key.charCodeAt(i);
-		const c1 = key.charCodeAt(i + 1);
-		const c2 = key.charCodeAt(i + 2);
-		const c3 = key.charCodeAt(i + 3);
-		nonAscii |= c0 | c1 | c2 | c3;
-		w[i >>> 2] = (c0 << 24) | (c1 << 16) | (c2 << 8) | c3;
-	}
-
-	let tail: number;
-	switch (len & 3) {
-		case 0: {
-			tail = 0x80000000 | 0;
-			break;
-		}
-		case 1: {
-			const c0 = key.charCodeAt(i);
-			nonAscii |= c0;
-			tail = (c0 << 24) | 0x00800000;
-			break;
-		}
-		case 2: {
-			const c0 = key.charCodeAt(i);
-			const c1 = key.charCodeAt(i + 1);
-			nonAscii |= c0 | c1;
-			tail = (c0 << 24) | (c1 << 16) | 0x00008000;
-			break;
-		}
-		default: {
-			const c0 = key.charCodeAt(i);
-			const c1 = key.charCodeAt(i + 1);
-			const c2 = key.charCodeAt(i + 2);
-			nonAscii |= c0 | c1 | c2;
-			tail = (c0 << 24) | (c1 << 16) | (c2 << 8) | 0x80;
-			break;
-		}
-	}
-
-	if ((nonAscii & ~0x7f) !== 0) {
-		return -1;
-	}
-
-	const tailWord = i >>> 2;
 	w[tailWord] = tail;
 	for (let j = tailWord + 1; j < 15; j++) {
 		w[j] = 0;
@@ -254,6 +207,115 @@ const computeShortAsciiKeyHeight = (key: string): number => {
 	return (224 + Math.clz32(h7)) >>> 1;
 };
 
+const heightFromDigest = (hash: Uint8Array): number => {
+	let lz = 0;
+	for (let idx = 0; idx < 32; idx++) {
+		const byte = hash[idx]!;
+		lz += Math.clz32(byte) - 24;
+
+		if (byte !== 0) {
+			break;
+		}
+	}
+
+	return lz >>> 1;
+};
+
+// single-block SHA-256 for ASCII keys < 56 bytes (avoids key & digest allocations); returns -1 if non-ASCII
+const computeShortAsciiKeyHeight = (key: string): number => {
+	const len = key.length;
+	const w = SHA256_W;
+	let nonAscii = 0;
+	let i = 0;
+
+	for (; i + 3 < len; i += 4) {
+		const c0 = key.charCodeAt(i);
+		const c1 = key.charCodeAt(i + 1);
+		const c2 = key.charCodeAt(i + 2);
+		const c3 = key.charCodeAt(i + 3);
+		nonAscii |= c0 | c1 | c2 | c3;
+		w[i >>> 2] = (c0 << 24) | (c1 << 16) | (c2 << 8) | c3;
+	}
+
+	let tail: number;
+	switch (len & 3) {
+		case 0: {
+			tail = 0x80000000 | 0;
+			break;
+		}
+		case 1: {
+			const c0 = key.charCodeAt(i);
+			nonAscii |= c0;
+			tail = (c0 << 24) | 0x00800000;
+			break;
+		}
+		case 2: {
+			const c0 = key.charCodeAt(i);
+			const c1 = key.charCodeAt(i + 1);
+			nonAscii |= c0 | c1;
+			tail = (c0 << 24) | (c1 << 16) | 0x00008000;
+			break;
+		}
+		default: {
+			const c0 = key.charCodeAt(i);
+			const c1 = key.charCodeAt(i + 1);
+			const c2 = key.charCodeAt(i + 2);
+			nonAscii |= c0 | c1 | c2;
+			tail = (c0 << 24) | (c1 << 16) | (c2 << 8) | 0x80;
+			break;
+		}
+	}
+
+	if ((nonAscii & ~0x7f) !== 0) {
+		return -1;
+	}
+
+	return computeWHeight(i >>> 2, tail, len);
+};
+
+/**
+ * computes the MST layer height directly from UTF-8 key bytes `buf[0..len)`
+ *
+ * @param buf buffer containing key bytes at offset 0
+ * @param len byte length of the key
+ * @returns layer height
+ * @internal
+ */
+export const getKeyHeightBytes = (buf: Uint8Array, len: number): number => {
+	if (len >= 56) {
+		return heightFromDigest(toSha256Sync(buf.subarray(0, len)));
+	}
+
+	const w = SHA256_W;
+	let i = 0;
+
+	for (; i + 3 < len; i += 4) {
+		w[i >>> 2] = (buf[i]! << 24) | (buf[i + 1]! << 16) | (buf[i + 2]! << 8) | buf[i + 3]!;
+	}
+
+	let tail: number;
+	switch (len & 3) {
+		case 0: {
+			tail = 0x80000000 | 0;
+			break;
+		}
+		case 1: {
+			tail = (buf[i]! << 24) | 0x00800000;
+			break;
+		}
+		case 2: {
+			tail = (buf[i]! << 24) | (buf[i + 1]! << 16) | 0x00008000;
+			break;
+		}
+		default: {
+			tail = (buf[i]! << 24) | (buf[i + 1]! << 16) | (buf[i + 2]! << 8) | 0x80;
+			break;
+		}
+	}
+
+	return computeWHeight(i >>> 2, tail, len);
+};
+
 /**
  * computes the MST layer height for a key
  *
@@ -268,19 +330,7 @@ export const getKeyHeight = (key: string): number => {
 		}
 	}
 
-	const hash = toSha256Sync(encodeKey(key));
-
-	let lz = 0;
-	for (let idx = 0; idx < 32; idx++) {
-		const byte = hash[idx]!;
-		lz += Math.clz32(byte) - 24;
-
-		if (byte !== 0) {
-			break;
-		}
-	}
-
-	return lz >>> 1;
+	return heightFromDigest(toSha256Sync(encodeKey(key)));
 };
 
 /**
