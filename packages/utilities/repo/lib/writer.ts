@@ -468,6 +468,155 @@ interface ExportFrame {
 	parent: ExportFrame | null;
 }
 
+interface AsyncExportFrame extends ExportFrame {
+	parent: AsyncExportFrame | null;
+	subtreeBytes: (Uint8Array | null)[];
+	recordBytes: (Uint8Array | null)[];
+}
+
+const parseExportCommit = (
+	commitCid: CidLink,
+	commitBytes: Uint8Array | null,
+	verifyBlocks: boolean,
+): { commit: Commit; raw: Uint8Array; bytes: Uint8Array } => {
+	const raw = assertDagCborCid(commitCid);
+	if (commitBytes === null) {
+		throw new MissingBlockError(commitCid.$link, 'commit');
+	}
+	if (verifyBlocks) {
+		verifyBlockBytes(commitCid, commitBytes);
+	}
+
+	return {
+		commit: decodeCommit(commitBytes, commitCid),
+		raw,
+		bytes: commitBytes,
+	};
+};
+
+const parseExportNode = (
+	cid: CidLink,
+	bytes: Uint8Array | null,
+	depth: number,
+	visited: CidSet,
+	verifyBlocks: boolean,
+	trusted: boolean,
+): { raw: Uint8Array; node: MSTNode; bytes: Uint8Array } => {
+	if (depth > MAX_MST_DEPTH) {
+		throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+	}
+
+	const raw = assertDagCborCid(cid);
+	if (!visited.add(raw)) {
+		throw new VisitedCidError(cid.$link);
+	}
+
+	if (bytes === null) {
+		throw new MissingBlockError(cid.$link, 'mst-node');
+	}
+
+	const node = decodeNodeBlock(cid, bytes, { verifyBlocks, validateHeights: !trusted });
+	return { raw, node, bytes };
+};
+
+const parseExportChildNode = (
+	cid: CidLink,
+	bytes: Uint8Array | null,
+	parentHeight: number,
+	lpath: string,
+	rpath: string,
+	depth: number,
+	visited: CidSet,
+	verifyBlocks: boolean,
+	trusted: boolean,
+): { raw: Uint8Array; node: MSTNode; bytes: Uint8Array } => {
+	const loaded = parseExportNode(cid, bytes, depth, visited, verifyBlocks, trusted);
+	if (!trusted) {
+		validateChildNode(loaded.node, parentHeight, lpath, rpath);
+	}
+	return loaded;
+};
+
+const parseExportRecord = (
+	cid: CidLink,
+	bytes: Uint8Array | null,
+	verifyBlocks: boolean,
+): { raw: Uint8Array; bytes: Uint8Array } => {
+	const raw = assertDagCborCid(cid);
+	if (bytes === null) {
+		throw new MissingBlockError(cid.$link, 'record');
+	}
+	if (verifyBlocks) {
+		verifyBlockBytes(cid, bytes);
+	}
+	return { raw, bytes };
+};
+
+const prefetchExportNodeBlocks = async (
+	blocks: AsyncBlockSource,
+	node: MSTNode,
+): Promise<{ subtreeBytes: (Uint8Array | null)[]; recordBytes: (Uint8Array | null)[] }> => {
+	const subtrees = node.subtrees;
+	const values = node.values;
+	const subLen = subtrees.length;
+	const valLen = values.length;
+
+	const uniqueCids: CidLink[] = [];
+	const dedup = new CidMap<number>();
+	const subtreeSlots = new Int32Array(subLen).fill(-1);
+	const recordSlots = new Int32Array(valLen).fill(-1);
+
+	const enqueue = (cid: CidLink): number => {
+		const raw = CID.toLinkBytes(cid);
+		const existing = dedup.get(raw);
+		if (existing !== undefined) {
+			return existing;
+		}
+		const slot = uniqueCids.length;
+		dedup.set(raw, slot);
+		uniqueCids.push(cid);
+		return slot;
+	};
+
+	for (let i = 0; i < subLen; i++) {
+		const sub = subtrees[i]!;
+		if (sub !== null) {
+			subtreeSlots[i] = enqueue(sub);
+		}
+	}
+	for (let i = 0; i < valLen; i++) {
+		recordSlots[i] = enqueue(values[i]!);
+	}
+
+	const subtreeBytes: (Uint8Array | null)[] = Array.from({ length: subLen }, () => null);
+	const recordBytes: (Uint8Array | null)[] = Array.from({ length: valLen }, () => null);
+
+	if (uniqueCids.length === 0) {
+		return { subtreeBytes, recordBytes };
+	}
+
+	let fetched: (Uint8Array | null)[];
+	if (uniqueCids.length === 1) {
+		fetched = [await blocks.get(uniqueCids[0]!)];
+	} else if (blocks.getMany !== undefined) {
+		fetched = await blocks.getMany(uniqueCids);
+	} else {
+		fetched = await Promise.all(uniqueCids.map((cid) => blocks.get(cid)));
+	}
+
+	for (let i = 0; i < subLen; i++) {
+		const slot = subtreeSlots[i]!;
+		if (slot !== -1) {
+			subtreeBytes[i] = fetched[slot] ?? null;
+		}
+	}
+	for (let i = 0; i < valLen; i++) {
+		recordBytes[i] = fetched[recordSlots[i]!] ?? null;
+	}
+
+	return { subtreeBytes, recordBytes };
+};
+
 /**
  * streams a repository as CAR v1 chunks in preorder: commit block first, then MST nodes in preorder with each
  * record block emitted immediately after its entry (repeating shared record blocks in place)
@@ -486,41 +635,14 @@ export function* exportRepoCar({
 	verifyBlocks = true,
 	trusted = false,
 }: ExportRepoCarOptions): Generator<Uint8Array<ArrayBuffer>> {
-	const commitRaw = assertDagCborCid(commitCid);
-	const commitBytes = blocks.get(commitCid);
-	if (commitBytes === null) {
-		throw new MissingBlockError(commitCid.$link, 'commit');
-	}
-	if (verifyBlocks) {
-		verifyBlockBytes(commitCid, commitBytes);
-	}
-
-	const commit = decodeCommit(commitBytes);
+	const parsedCommit = parseExportCommit(commitCid, blocks.get(commitCid), verifyBlocks);
 
 	yield encodeCarHeader([commitCid]);
-	yield encodeCarEntry(commitRaw, commitBytes);
+	yield encodeCarEntry(parsedCommit.raw, parsedCommit.bytes);
 
 	const visited = new CidSet();
-	const loadNode = (cid: CidLink, depth: number): { raw: Uint8Array; node: MSTNode; bytes: Uint8Array } => {
-		if (depth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
-		}
-
-		const raw = assertDagCborCid(cid);
-		if (!visited.add(raw)) {
-			throw new VisitedCidError(cid.$link);
-		}
-
-		const bytes = blocks.get(cid);
-		if (bytes === null) {
-			throw new MissingBlockError(cid.$link, 'mst-node');
-		}
-
-		const node = decodeNodeBlock(cid, bytes, { verifyBlocks, validateHeights: !trusted });
-		return { raw, node, bytes };
-	};
-
-	const rootLoaded = loadNode(commit.data, 0);
+	const rootCid = parsedCommit.commit.data;
+	const rootLoaded = parseExportNode(rootCid, blocks.get(rootCid), 0, visited, verifyBlocks, trusted);
 	yield encodeCarEntry(rootLoaded.raw, rootLoaded.bytes);
 
 	if (rootLoaded.node.isEmpty) {
@@ -537,32 +659,48 @@ export function* exportRepoCar({
 		parent: null,
 	};
 
+	const descend = (
+		frame: ExportFrame,
+		cid: CidLink,
+		lpath: string,
+		rpath: string,
+	): { entry: Uint8Array<ArrayBuffer>; childFrame: ExportFrame } => {
+		const child = parseExportChildNode(
+			cid,
+			blocks.get(cid),
+			rootHeight - frame.depth,
+			lpath,
+			rpath,
+			frame.depth + 1,
+			visited,
+			verifyBlocks,
+			trusted,
+		);
+		return {
+			entry: encodeCarEntry(child.raw, child.bytes),
+			childFrame: {
+				node: child.node,
+				lpath,
+				rpath,
+				depth: frame.depth + 1,
+				idx: -1,
+				parent: frame,
+			},
+		};
+	};
+
 	while (top !== null) {
 		const frame: ExportFrame = top;
-		const node = frame.node;
-		const keys = node.keys;
-		const values = node.values;
-		const subtrees = node.subtrees;
+		const { keys, values, subtrees } = frame.node;
 		const len = keys.length;
 
 		if (frame.idx === -1) {
 			frame.idx = 0;
 			const left = subtrees[0]!;
 			if (left !== null) {
-				const childRpath = len === 0 ? frame.rpath : keys[0]!;
-				const child = loadNode(left, frame.depth + 1);
-				if (!trusted) {
-					validateChildNode(child.node, rootHeight - frame.depth, frame.lpath, childRpath);
-				}
-				yield encodeCarEntry(child.raw, child.bytes);
-				top = {
-					node: child.node,
-					lpath: frame.lpath,
-					rpath: childRpath,
-					depth: frame.depth + 1,
-					idx: -1,
-					parent: frame,
-				};
+				const { entry, childFrame } = descend(frame, left, frame.lpath, len === 0 ? frame.rpath : keys[0]!);
+				yield entry;
+				top = childFrame;
 				continue;
 			}
 		}
@@ -576,33 +714,19 @@ export function* exportRepoCar({
 		frame.idx = i + 1;
 
 		const recCid = values[i]!;
-		const recRaw = assertDagCborCid(recCid);
-		const recBytes = blocks.get(recCid);
-		if (recBytes === null) {
-			throw new MissingBlockError(recCid.$link, 'record');
-		}
-		if (verifyBlocks) {
-			verifyBlockBytes(recCid, recBytes);
-		}
-		yield encodeCarEntry(recRaw, recBytes);
+		const rec = parseExportRecord(recCid, blocks.get(recCid), verifyBlocks);
+		yield encodeCarEntry(rec.raw, rec.bytes);
 
 		const right = subtrees[i + 1]!;
 		if (right !== null) {
-			const childLpath = keys[i]!;
-			const childRpath = i + 1 === len ? frame.rpath : keys[i + 1]!;
-			const child = loadNode(right, frame.depth + 1);
-			if (!trusted) {
-				validateChildNode(child.node, rootHeight - frame.depth, childLpath, childRpath);
-			}
-			yield encodeCarEntry(child.raw, child.bytes);
-			top = {
-				node: child.node,
-				lpath: childLpath,
-				rpath: childRpath,
-				depth: frame.depth + 1,
-				idx: -1,
-				parent: frame,
-			};
+			const { entry, childFrame } = descend(
+				frame,
+				right,
+				keys[i]!,
+				i + 1 === len ? frame.rpath : keys[i + 1]!,
+			);
+			yield entry;
+			top = childFrame;
 		}
 	}
 }
@@ -626,44 +750,14 @@ export async function* exportRepoCarAsync({
 	verifyBlocks = true,
 	trusted = false,
 }: ExportRepoCarAsyncOptions): AsyncGenerator<Uint8Array<ArrayBuffer>> {
-	const commitRaw = assertDagCborCid(commitCid);
-	const commitBytes = await blocks.get(commitCid);
-	if (commitBytes === null) {
-		throw new MissingBlockError(commitCid.$link, 'commit');
-	}
-	if (verifyBlocks) {
-		verifyBlockBytes(commitCid, commitBytes);
-	}
-
-	const commit = decodeCommit(commitBytes);
+	const parsedCommit = parseExportCommit(commitCid, await blocks.get(commitCid), verifyBlocks);
 
 	yield encodeCarHeader([commitCid]);
-	yield encodeCarEntry(commitRaw, commitBytes);
+	yield encodeCarEntry(parsedCommit.raw, parsedCommit.bytes);
 
 	const visited = new CidSet();
-	const loadNode = async (
-		cid: CidLink,
-		depth: number,
-	): Promise<{ raw: Uint8Array; node: MSTNode; bytes: Uint8Array }> => {
-		if (depth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
-		}
-
-		const raw = assertDagCborCid(cid);
-		if (!visited.add(raw)) {
-			throw new VisitedCidError(cid.$link);
-		}
-
-		const bytes = await blocks.get(cid);
-		if (bytes === null) {
-			throw new MissingBlockError(cid.$link, 'mst-node');
-		}
-
-		const node = decodeNodeBlock(cid, bytes, { verifyBlocks, validateHeights: !trusted });
-		return { raw, node, bytes };
-	};
-
-	const rootLoaded = await loadNode(commit.data, 0);
+	const rootCid = parsedCommit.commit.data;
+	const rootLoaded = parseExportNode(rootCid, await blocks.get(rootCid), 0, visited, verifyBlocks, trusted);
 	yield encodeCarEntry(rootLoaded.raw, rootLoaded.bytes);
 
 	if (rootLoaded.node.isEmpty) {
@@ -671,41 +765,73 @@ export async function* exportRepoCarAsync({
 	}
 
 	const rootHeight = rootLoaded.node.requireHeight();
-	let top: ExportFrame | null = {
+	const rootPrefetched = await prefetchExportNodeBlocks(blocks, rootLoaded.node);
+	let top: AsyncExportFrame | null = {
 		node: rootLoaded.node,
 		lpath: PATH_MIN,
 		rpath: PATH_MAX,
 		depth: 0,
 		idx: -1,
 		parent: null,
+		subtreeBytes: rootPrefetched.subtreeBytes,
+		recordBytes: rootPrefetched.recordBytes,
+	};
+
+	const descend = async (
+		frame: AsyncExportFrame,
+		subIdx: number,
+		cid: CidLink,
+		lpath: string,
+		rpath: string,
+	): Promise<{ entry: Uint8Array<ArrayBuffer>; childFrame: AsyncExportFrame }> => {
+		const bytes = frame.subtreeBytes[subIdx]!;
+		frame.subtreeBytes[subIdx] = null;
+
+		const child = parseExportChildNode(
+			cid,
+			bytes,
+			rootHeight - frame.depth,
+			lpath,
+			rpath,
+			frame.depth + 1,
+			visited,
+			verifyBlocks,
+			trusted,
+		);
+		const prefetched = await prefetchExportNodeBlocks(blocks, child.node);
+		return {
+			entry: encodeCarEntry(child.raw, child.bytes),
+			childFrame: {
+				node: child.node,
+				lpath,
+				rpath,
+				depth: frame.depth + 1,
+				idx: -1,
+				parent: frame,
+				subtreeBytes: prefetched.subtreeBytes,
+				recordBytes: prefetched.recordBytes,
+			},
+		};
 	};
 
 	while (top !== null) {
-		const frame: ExportFrame = top;
-		const node = frame.node;
-		const keys = node.keys;
-		const values = node.values;
-		const subtrees = node.subtrees;
+		const frame: AsyncExportFrame = top;
+		const { keys, values, subtrees } = frame.node;
 		const len = keys.length;
 
 		if (frame.idx === -1) {
 			frame.idx = 0;
 			const left = subtrees[0]!;
 			if (left !== null) {
-				const childRpath = len === 0 ? frame.rpath : keys[0]!;
-				const child = await loadNode(left, frame.depth + 1);
-				if (!trusted) {
-					validateChildNode(child.node, rootHeight - frame.depth, frame.lpath, childRpath);
-				}
-				yield encodeCarEntry(child.raw, child.bytes);
-				top = {
-					node: child.node,
-					lpath: frame.lpath,
-					rpath: childRpath,
-					depth: frame.depth + 1,
-					idx: -1,
-					parent: frame,
-				};
+				const { entry, childFrame } = await descend(
+					frame,
+					0,
+					left,
+					frame.lpath,
+					len === 0 ? frame.rpath : keys[0]!,
+				);
+				yield entry;
+				top = childFrame;
 				continue;
 			}
 		}
@@ -718,34 +844,22 @@ export async function* exportRepoCarAsync({
 
 		frame.idx = i + 1;
 
-		const recCid = values[i]!;
-		const recRaw = assertDagCborCid(recCid);
-		const recBytes = await blocks.get(recCid);
-		if (recBytes === null) {
-			throw new MissingBlockError(recCid.$link, 'record');
-		}
-		if (verifyBlocks) {
-			verifyBlockBytes(recCid, recBytes);
-		}
-		yield encodeCarEntry(recRaw, recBytes);
+		const recBytes = frame.recordBytes[i]!;
+		frame.recordBytes[i] = null;
+		const rec = parseExportRecord(values[i]!, recBytes, verifyBlocks);
+		yield encodeCarEntry(rec.raw, rec.bytes);
 
 		const right = subtrees[i + 1]!;
 		if (right !== null) {
-			const childLpath = keys[i]!;
-			const childRpath = i + 1 === len ? frame.rpath : keys[i + 1]!;
-			const child = await loadNode(right, frame.depth + 1);
-			if (!trusted) {
-				validateChildNode(child.node, rootHeight - frame.depth, childLpath, childRpath);
-			}
-			yield encodeCarEntry(child.raw, child.bytes);
-			top = {
-				node: child.node,
-				lpath: childLpath,
-				rpath: childRpath,
-				depth: frame.depth + 1,
-				idx: -1,
-				parent: frame,
-			};
+			const { entry, childFrame } = await descend(
+				frame,
+				i + 1,
+				right,
+				keys[i]!,
+				i + 1 === len ? frame.rpath : keys[i + 1]!,
+			);
+			yield entry;
+			top = childFrame;
 		}
 	}
 }

@@ -477,11 +477,26 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		persistCommit(db, populated.newBlocks, populated.removedNodes);
 
 		const syncCar = concat(Array.from(exportRepoCar({ blocks: db, commitCid: populated.cid })));
+		let getCalls = 0;
+		let getManyCalls = 0;
+		const batchedAsyncSource: AsyncBlockSource = {
+			async get(cid) {
+				getCalls++;
+				return db.get(cid);
+			},
+			async getMany(cids) {
+				getManyCalls++;
+				return cids.map((cid) => db.get(cid));
+			},
+		};
 		const asyncCar = concat(
-			await Array.fromAsync(exportRepoCarAsync({ blocks: toAsyncSource(db), commitCid: populated.cid })),
+			await Array.fromAsync(exportRepoCarAsync({ blocks: batchedAsyncSource, commitCid: populated.cid })),
 		);
 		// sync and async exporters produce byte-for-byte identical CARs
 		expect(asyncCar).toEqual(syncCar);
+		// async exporter batches per-node records and children via getMany instead of N+1 sequential gets
+		expect(getManyCalls).toBeGreaterThan(0);
+		expect(getCalls + getManyCalls).toBeLessThan(35);
 
 		// verify commit is first block and root MST node is second block
 		const rawEntries = Array.from(CAR.fromUint8Array(syncCar));
