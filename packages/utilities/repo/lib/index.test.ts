@@ -13,18 +13,15 @@ import {
 	InvalidMstKeyError,
 	InvalidMstNodeError,
 	InvalidProofError,
-	MAX_MST_DEPTH,
-	MAX_NODE_ENTRIES,
-	MSTNode,
 	MissingBlockError,
 	RepoError,
-	type TreeEntry,
 	VisitedCidError,
 	fromStream,
 	fromUint8Array,
 	repoEntryTransform,
 	verifyRecord,
 } from './index.ts';
+import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, MSTNode, type TreeEntry } from './mst/index.ts';
 import type { Commit } from './types.ts';
 
 const suffix = (str: string): TreeEntry['k'] => toBytes(encodeUtf8(str));

@@ -6,8 +6,8 @@ AT Protocol repository, MST, commit, and proof utilities.
 npm install @atcute/repo
 ```
 
-this package reads repository CAR exports, reads and modifies Merkle Search Trees (MST), builds and
-signs commits, and verifies record proofs and Sync v1.1 `#commit` events.
+this package reads and exports repository CAR archives, reads and modifies Merkle Search Trees
+(MST), builds and signs commits, and verifies record proofs and Sync v1.1 `#commit` events.
 
 ## usage
 
@@ -45,16 +45,26 @@ for runtimes without `await using`, wrap iteration in
 #### sync usage
 
 ```ts
-import { fromUint8Array } from '@atcute/repo';
+import { fromUint8Array, verifyCommitSignature } from '@atcute/repo';
 
 const repo = fromUint8Array(buffer);
 
 repo.commit.did;
 repo.commit.rev;
 
+// verify the commit signature without re-parsing the CAR
+await verifyCommitSignature(repo.commit, publicKey);
+
+// iterate all records
 for (const entry of repo) {
 	entry;
 	// ^? RepoEntry { collection: 'app.bsky.feed.post', rkey: '3lprcc55bb222', ... }
+}
+
+// or query the indexed MST directly for a single record or collection slice
+const profileCid = repo.tree.get('app.bsky.actor.profile/self');
+for (const [key, cid] of repo.tree.entries({ prefix: 'app.bsky.feed.post/' })) {
+	const rawBytes = repo.blocks.get(cid);
 }
 ```
 
@@ -76,9 +86,10 @@ for await (const entry of readable) {
 
 ### working with MSTs
 
-`Mst` reads blocks from a `SyncBlockSource` (or an in-memory `BlockMap`). mutations return a new
-handle with newly created nodes staged in memory; use `diff()` to collect blocks to persist and
-obsolete nodes to prune:
+`Mst` is a read-only handle over a `SyncBlockSource` (or an in-memory `BlockMap`). `apply()` applies
+a batch of writes without mutating the handle or underlying store, returning the new root CID, an
+updated handle backed by an overlay of `newBlocks`, the newly created node blocks, and the replaced
+node CIDs:
 
 ```ts
 import { Mst } from '@atcute/repo/mst/sync';
@@ -87,9 +98,15 @@ const tree = Mst.open(blockSource, commit.data);
 
 const recordCid = tree.get('app.bsky.feed.post/3k...');
 
-const next = tree.set('app.bsky.feed.post/3k...', newCid).delete('app.bsky.feed.post/old');
-
-const { newBlocks, removedNodes, ops } = tree.diff(next);
+const {
+	root,
+	tree: next,
+	newBlocks,
+	removedNodes,
+} = tree.apply([
+	{ action: 'set', key: 'app.bsky.feed.post/3k...', value: newCid },
+	{ action: 'delete', key: 'app.bsky.feed.post/old' },
+]);
 
 // range query (e.g. newest-first pagination for a collection)
 for (const [key, cid] of next.entries({
@@ -102,11 +119,8 @@ for (const [key, cid] of next.entries({
 }
 ```
 
-on long-lived handles, call `next.clearStaged()` after persisting `newBlocks` to release staged
-nodes while keeping the read cache.
-
 for async block sources, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API and uses
-optional `AsyncBlockSource.getMany` to batch parallel reads.
+optional `AsyncBlockSource.getMany` to batch parallel reads per tree level.
 
 for bulk imports or rebuilds from pre-sorted entries, `buildMstFromEntries` builds a tree in a
 single pass:
@@ -117,7 +131,7 @@ import { buildMstFromEntries } from '@atcute/repo/mst';
 const { root, blocks } = buildMstFromEntries(sortedEntries);
 ```
 
-### preparing and signing commits
+### preparing, signing, and exporting commits
 
 `prepareCommit` stages writes, signs and encodes the commit, and includes the commit block in both
 `newBlocks` (for persistence) and `relevantBlocks` (for firehose CAR payloads). it accepts either a
@@ -132,7 +146,7 @@ const prepared = await prepareCommit({
 	rev,
 	prevData: currentCommit?.data ?? null,
 	blocks: blockSource,
-	writes,
+	writes: [{ action: 'create', collection: 'app.bsky.feed.post', rkey: '3k...', record }],
 	signer: privateKey,
 });
 
@@ -191,17 +205,51 @@ const proofCar = buildRecordProofCar({
 });
 ```
 
+to stream a full repository CAR in preorder (commit, then MST nodes in preorder with each record
+immediately after its entry), use `exportRepoCar` or `exportRepoCarAsync`:
+
+```ts
+import { exportRepoCar } from '@atcute/repo/writer';
+
+for (const chunk of exportRepoCar({ blocks: blockSource, commitCid })) {
+	output.write(chunk);
+}
+```
+
 ### verification
 
-#### single record proof
+#### single record proofs
 
-verify a record's inclusion in a repository or proof CAR, with optional commit signature and DID
-checks:
+use `verifyRecordProof` to verify either inclusion or proven exclusion from a `getRecord` CAR
+(missing path nodes or record blocks throw `MissingBlockError` rather than reporting absence):
+
+```ts
+import { verifyRecordProof } from '@atcute/repo/verify';
+
+const result = await verifyRecordProof({
+	collection: 'app.bsky.feed.post',
+	rkey: '3lprcc55bb222',
+	carBytes,
+	publicKey,
+	did: 'did:plc:...',
+});
+
+if (result.status === 'present') {
+	result.cid;
+	result.record;
+	result.commit;
+} else {
+	// cryptographically proven absent under result.commit
+}
+```
+
+if you only want present records and prefer throwing `InvalidProofError` on absence, use
+`verifyRecord`:
 
 ```ts
 import { verifyRecord } from '@atcute/repo/verify';
 
-const { cid, record, commit } = await verifyRecord({
+const { cid, bytes, record, commit, commitCid } = await verifyRecord({
 	collection: 'app.bsky.feed.post',
 	rkey: '3lprcc55bb222',
 	carBytes,
@@ -209,9 +257,6 @@ const { cid, record, commit } = await verifyRecord({
 	did: 'did:plc:...',
 });
 ```
-
-for verifying inclusion or exclusion directly against an MST root and `SyncBlockSource`, use
-`verifyInclusion` and `verifyExclusion`.
 
 #### Sync v1.1 inductive `#commit` events
 

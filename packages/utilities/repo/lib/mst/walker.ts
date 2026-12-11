@@ -6,7 +6,11 @@ import { Stack } from '../utils/stack.ts';
 import { MAX_MST_DEPTH } from './key.ts';
 import type { MSTNode } from './node.ts';
 
-/** single frame in the {@link NodeWalker} stack */
+/**
+ * single frame in the {@link NodeWalker} stack
+ *
+ * @internal
+ */
 export interface StackFrame {
 	/** current MST node */
 	node: MSTNode;
@@ -18,7 +22,11 @@ export interface StackFrame {
 	idx: number;
 }
 
-/** options for {@link NodeWalker.create} */
+/**
+ * options for {@link NodeWalker.create}
+ *
+ * @internal
+ */
 export interface NodeWalkerOptions {
 	/**
 	 * exclusive left boundary path
@@ -44,6 +52,8 @@ export interface NodeWalkerOptions {
  *     keys:     lpath (0, 1, 2, 3) rpath
  *     values:         (0, 1, 2, 3)
  *     subtrees:      (0, 1, 2, 3, 4)
+ *
+ * @internal
  */
 export class NodeWalker {
 	/** sentinel less than every valid MST key */

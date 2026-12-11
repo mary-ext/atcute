@@ -2,5 +2,5 @@
 '@atcute/repo': minor
 ---
 
-add `verifyInclusion()`, `verifyExclusion()`, and `verifyInductiveCommit()` for Sync v1.1 `#commit`
-verification
+add `verifyRecordProof()` (distinguishing inclusion, proven absence, and missing blocks) and
+`verifyInductiveCommit()` for Sync v1.1 `#commit` verification
