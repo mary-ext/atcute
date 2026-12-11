@@ -1,10 +1,11 @@
 import * as CBOR from '@atcute/cbor';
-import type { CidLink } from '@atcute/cid';
+import { BytesWrapper } from '@atcute/cbor';
+import { type CidLink, CidLinkWrapper } from '@atcute/cid';
 import * as CID from '@atcute/cid';
 import type { VerifyOptions } from '@atcute/crypto';
 
 import { CommitVerificationError } from './errors.ts';
-import { type Commit, type UnsignedCommit, isCommit, isDecodedCommit } from './types.ts';
+import { type Commit, type UnsignedCommit, isCommit } from './types.ts';
 
 export { type Commit, type UnsignedCommit, isCommit };
 
@@ -53,17 +54,37 @@ export const encodeCommit = (commit: Commit): EncodedCommit => {
 	return { cid, bytes };
 };
 
+const isDecodedCommit = (value: unknown): value is Commit => {
+	if (value === null || typeof value !== 'object') {
+		return false;
+	}
+
+	const obj: Partial<Record<keyof Commit, unknown>> = value;
+
+	return (
+		obj.version === 3 &&
+		typeof obj.did === 'string' &&
+		obj.data instanceof CidLinkWrapper &&
+		typeof obj.rev === 'string' &&
+		(obj.prev === null || obj.prev instanceof CidLinkWrapper) &&
+		obj.sig instanceof BytesWrapper
+	);
+};
+
 /**
  * decodes a signed commit from DAG-CBOR bytes
  *
  * @param bytes encoded commit bytes
+ * @param cid optional commit CID included in error messages
  * @returns decoded commit
  * @throws {CommitVerificationError} if the bytes are not a valid v3 commit
  */
-export const decodeCommit = (bytes: Uint8Array): Commit => {
+export const decodeCommit = (bytes: Uint8Array, cid?: CidLink): Commit => {
 	const value = CBOR.decode(bytes);
 	if (!isDecodedCommit(value)) {
-		throw new CommitVerificationError(`expected signed v3 commit block`);
+		throw new CommitVerificationError(
+			cid !== undefined ? `expected commit block; cid=${cid.$link}` : `expected signed v3 commit block`,
+		);
 	}
 
 	return value;

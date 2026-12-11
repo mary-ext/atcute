@@ -1,18 +1,12 @@
-import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 
-import {
-	CommitVerificationError,
-	InvalidMstNodeError,
-	MissingBlockError,
-	RepoError,
-	VisitedCidError,
-} from './errors.ts';
+import { decodeCommit } from './commit.ts';
+import { InvalidMstNodeError, MissingBlockError, RepoError, VisitedCidError } from './errors.ts';
 import { MAX_MST_DEPTH } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import { BlockMap, assertDagCborCid } from './storage.ts';
-import { type Commit, RepoEntry, type RepoReaderOptions, isDecodedCommit } from './types.ts';
+import { type Commit, RepoEntry, type RepoReaderOptions } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 import { CidSet } from './utils/cid-set.ts';
 
@@ -77,10 +71,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 		throw new MissingBlockError(commitCid.$link, 'commit');
 	}
 
-	const commit = CBOR.decode(commitBytes);
-	if (!isDecodedCommit(commit)) {
-		throw new CommitVerificationError(`expected commit block; cid=${commitCid.$link}`);
-	}
+	const commit = decodeCommit(commitBytes, commitCid);
 
 	let blocks: BlockMap | undefined;
 	let tree: Mst | undefined;

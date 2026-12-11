@@ -1,22 +1,16 @@
 import type { CarEntry } from '@atcute/car';
 import * as CAR from '@atcute/car';
-import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
 
 import { Queue } from '@mary-ext/ds-queue';
 
-import {
-	CommitVerificationError,
-	InvalidMstNodeError,
-	MissingBlockError,
-	RepoError,
-	VisitedCidError,
-} from './errors.ts';
+import { decodeCommit } from './commit.ts';
+import { InvalidMstNodeError, MissingBlockError, RepoError, VisitedCidError } from './errors.ts';
 import { MAX_MST_DEPTH, parseMstKey } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
-import { type Commit, RepoEntry, type RepoReaderOptions, isDecodedCommit } from './types.ts';
+import { type Commit, RepoEntry, type RepoReaderOptions } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
 import { CidSet } from './utils/cid-set.ts';
 
@@ -249,13 +243,11 @@ export const fromStream = (
 	};
 
 	const handleCommitTask = (entry: CarEntry): StreamedRepoCommit => {
-		const commit = CBOR.decode(entry.bytes);
-		if (!isDecodedCommit(commit)) {
-			throw new CommitVerificationError(`expected commit block; cid=${CID.toString(entry.cid)}`);
-		}
+		const cid = CID.toCidLink(entry.cid);
+		const commit = decodeCommit(entry.bytes, cid);
 
 		const result: StreamedRepoCommit = {
-			cid: CID.toCidLink(entry.cid),
+			cid,
 			commit,
 		};
 		resolvedCommit = result;

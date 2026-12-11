@@ -1,7 +1,7 @@
 import type { CarEntry } from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
-import { type Bytes, BytesWrapper, isBytes } from '@atcute/cbor';
-import { type CidLink, CidLinkWrapper, isCidLink } from '@atcute/cid';
+import { type Bytes, isBytes } from '@atcute/cbor';
+import { type CidLink, isCidLink } from '@atcute/cid';
 
 /** record entry read from a repository CAR archive */
 export class RepoEntry {
@@ -83,29 +83,5 @@ export const isCommit = (value: unknown): value is Commit => {
 		typeof obj.rev === 'string' &&
 		(obj.prev === null || isCidLink(obj.prev)) &&
 		isBytes(obj.sig)
-	);
-};
-
-/**
- * checks if a CBOR-decoded value is a signed v3 commit with real tag-42 links and byte-string signature
- *
- * @param value decoded CBOR value to check
- * @returns true if the value is a valid CBOR-decoded commit
- * @internal
- */
-export const isDecodedCommit = (value: unknown): value is Commit => {
-	if (value === null || typeof value !== 'object') {
-		return false;
-	}
-
-	const obj: Partial<Record<keyof Commit, unknown>> = value;
-
-	return (
-		obj.version === 3 &&
-		typeof obj.did === 'string' &&
-		obj.data instanceof CidLinkWrapper &&
-		typeof obj.rev === 'string' &&
-		(obj.prev === null || obj.prev instanceof CidLinkWrapper) &&
-		obj.sig instanceof BytesWrapper
 	);
 };

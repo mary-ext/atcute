@@ -17,7 +17,7 @@ import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
 import { NodeWalker } from './mst/walker.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
-import { type Commit, isDecodedCommit } from './types.ts';
+import type { Commit } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 
 /** result returned by {@link verifyRecord} */
@@ -210,10 +210,7 @@ export const verifyRecordProof = async ({
 		throw new MissingBlockError(commitCid.$link, 'commit');
 	}
 
-	const commit = CBOR.decode(commitEntry.bytes);
-	if (!isDecodedCommit(commit)) {
-		throw new CommitVerificationError(`expected commit block; cid=${commitCid.$link}`);
-	}
+	const commit = decodeCommit(commitEntry.bytes, commitCid);
 
 	if (did !== undefined && commit.did !== did) {
 		throw new CommitVerificationError(`did in commit does not match expected did`);
