@@ -36,9 +36,9 @@ const permutations = <T>(items: readonly T[]): T[][] => {
 describe('verifyInclusion / verifyExclusion', () => {
 	it('verifies inclusion and exclusion proofs and rejects false claims or tampered blocks', () => {
 		const val = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ text: 'hello' })));
-		const tree = Mst.empty().apply([
-			{ type: 'set', key: 'app.bsky.feed.post/aaaa', value: val },
-			{ type: 'set', key: 'app.bsky.feed.post/cccc', value: val },
+		const { tree } = Mst.empty().apply([
+			{ action: 'set', key: 'app.bsky.feed.post/aaaa', value: val },
+			{ action: 'set', key: 'app.bsky.feed.post/cccc', value: val },
 		]);
 
 		const incProof = tree.proof('app.bsky.feed.post/aaaa');
@@ -78,10 +78,10 @@ describe('verifyInductiveCommit', () => {
 			blocks: db,
 			signer: keypair,
 			writes: [
-				{ type: 'create', collection: 'A0', rkey: '374913', record: { n: 1 } },
-				{ type: 'create', collection: 'B2', rkey: '827649', record: { n: 2 } },
-				{ type: 'create', collection: 'D2', rkey: '269196', record: { n: 3 } },
-				{ type: 'create', collection: 'E0', rkey: '670489', record: { n: 4 } },
+				{ action: 'create', collection: 'A0', rkey: '374913', record: { n: 1 } },
+				{ action: 'create', collection: 'B2', rkey: '827649', record: { n: 2 } },
+				{ action: 'create', collection: 'D2', rkey: '269196', record: { n: 3 } },
+				{ action: 'create', collection: 'E0', rkey: '670489', record: { n: 4 } },
 			],
 		});
 		for (const [cid, bytes] of seed.newBlocks.entries()) {
@@ -96,10 +96,10 @@ describe('verifyInductiveCommit', () => {
 			blocks: db,
 			signer: keypair,
 			writes: [
-				{ type: 'delete', collection: 'B2', rkey: '827649' },
-				{ type: 'delete', collection: 'D2', rkey: '269196' },
-				{ type: 'create', collection: 'C2', rkey: '014073', record: { n: 5 } },
-				{ type: 'update', collection: 'E0', rkey: '670489', record: { n: 40 } },
+				{ action: 'delete', collection: 'B2', rkey: '827649' },
+				{ action: 'delete', collection: 'D2', rkey: '269196' },
+				{ action: 'create', collection: 'C2', rkey: '014073', record: { n: 5 } },
+				{ action: 'update', collection: 'E0', rkey: '670489', record: { n: 40 } },
 			],
 		});
 
@@ -133,7 +133,7 @@ describe('verifyInductiveCommit', () => {
 			prevData: null,
 			blocks: db,
 			signer: keypair,
-			writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: '1', record: { text: 'one' } }],
+			writes: [{ action: 'create', collection: 'app.bsky.feed.post', rkey: '1', record: { text: 'one' } }],
 		});
 		for (const [cid, bytes] of c1.newBlocks.entries()) {
 			db.set(cid, bytes);
@@ -146,8 +146,8 @@ describe('verifyInductiveCommit', () => {
 			blocks: db,
 			signer: keypair,
 			writes: [
-				{ type: 'update', collection: 'app.bsky.feed.post', rkey: '1', record: { text: 'two' } },
-				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '2', record: { text: 'new' } },
+				{ action: 'update', collection: 'app.bsky.feed.post', rkey: '1', record: { text: 'two' } },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: '2', record: { text: 'new' } },
 			],
 		});
 

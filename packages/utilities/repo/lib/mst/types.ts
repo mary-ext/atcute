@@ -82,29 +82,41 @@ export interface MstOptions {
 /** write operation for {@link Mst.apply} and {@link AsyncMst.apply} */
 export type MstWriteOp =
 	| {
-			type: 'set';
+			action: 'set';
 			/** MST key (`collection/rkey`) */
 			key: string;
 			/** record value CID */
 			value: CidLink;
 	  }
 	| {
-			type: 'delete';
+			action: 'delete';
 			/** MST key (`collection/rkey`) */
 			key: string;
 	  };
 
+/** result of applying write operations to an MST */
+export interface MstApplyResult<TTree> {
+	/** resulting root MST node CID */
+	root: CidLink;
+	/** read-only MST handle backed by an overlay of `newBlocks` over the original source */
+	tree: TTree;
+	/** MST node blocks created by this batch */
+	newBlocks: BlockMap;
+	/** MST node CIDs replaced or removed by this batch */
+	removedNodes: CidLink[];
+}
+
 /** record-level difference between two MST states */
 export type RecordDelta =
 	| {
-			type: 'create';
+			action: 'create';
 			/** MST key (`collection/rkey`) */
 			key: string;
 			/** record value CID */
 			value: CidLink;
 	  }
 	| {
-			type: 'update';
+			action: 'update';
 			/** MST key (`collection/rkey`) */
 			key: string;
 			/** previous record value CID */
@@ -113,7 +125,7 @@ export type RecordDelta =
 			value: CidLink;
 	  }
 	| {
-			type: 'delete';
+			action: 'delete';
 			/** MST key (`collection/rkey`) */
 			key: string;
 			/** deleted record value CID */

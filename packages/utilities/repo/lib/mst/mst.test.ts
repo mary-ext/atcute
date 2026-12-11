@@ -18,7 +18,7 @@ import { buildMstFromEntries } from './build.ts';
 import { getKeyHeight } from './key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
 import { Mst } from './sync.ts';
-import type { MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './types.ts';
+import type { MstApplyResult, MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './types.ts';
 import type { MstRangeOptions } from './walker.ts';
 
 const VALUE_CID: CidLink = {
@@ -32,11 +32,11 @@ const VALUE_CID_2: CidLink = CID.toCidLink(
 /** unified async test harness wrapping either sync `Mst` or `AsyncMst` */
 interface TreeHandle {
 	readonly root: CidLink;
-	clearStaged(): TreeHandle;
 	get(key: string): Promise<CidLink | null>;
 	set(key: string, value: CidLink): Promise<TreeHandle>;
 	delete(key: string): Promise<TreeHandle>;
 	apply(ops: Iterable<MstWriteOp>): Promise<TreeHandle>;
+	applyResult(ops: Iterable<MstWriteOp>): Promise<MstApplyResult<TreeHandle>>;
 	entries(options?: MstRangeOptions): Promise<[string, CidLink][]>;
 	nodes(): Promise<MSTNode[]>;
 	proof(key: string): Promise<MstProofResult>;
@@ -56,20 +56,21 @@ const wrapSync = (mst: Mst): TreeHandle => ({
 	get root() {
 		return mst.root;
 	},
-	clearStaged() {
-		return wrapSync(mst.clearStaged());
-	},
 	async get(key) {
 		return mst.get(key);
 	},
 	async set(key, value) {
-		return wrapSync(mst.set(key, value));
+		return wrapSync(mst.apply([{ action: 'set', key, value }]).tree);
 	},
 	async delete(key) {
-		return wrapSync(mst.delete(key));
+		return wrapSync(mst.apply([{ action: 'delete', key }]).tree);
 	},
 	async apply(ops) {
-		return wrapSync(mst.apply(ops));
+		return wrapSync(mst.apply(ops).tree);
+	},
+	async applyResult(ops) {
+		const res = mst.apply(ops);
+		return { ...res, tree: wrapSync(res.tree) };
 	},
 	async entries(options) {
 		return Array.from(mst.entries(options));
@@ -99,20 +100,21 @@ const wrapAsync = (mst: AsyncMst): TreeHandle => ({
 	get root() {
 		return mst.root;
 	},
-	clearStaged() {
-		return wrapAsync(mst.clearStaged());
-	},
 	get(key) {
 		return mst.get(key);
 	},
 	async set(key, value) {
-		return wrapAsync(await mst.set(key, value));
+		return wrapAsync((await mst.apply([{ action: 'set', key, value }])).tree);
 	},
 	async delete(key) {
-		return wrapAsync(await mst.delete(key));
+		return wrapAsync((await mst.apply([{ action: 'delete', key }])).tree);
 	},
 	async apply(ops) {
-		return wrapAsync(await mst.apply(ops));
+		return wrapAsync((await mst.apply(ops)).tree);
+	},
+	async applyResult(ops) {
+		const res = await mst.apply(ops);
+		return { ...res, tree: wrapAsync(res.tree) };
 	},
 	entries(options) {
 		return Array.fromAsync(mst.entries(options));
@@ -253,7 +255,7 @@ const buildRangeTree = async (factory: TreeFactory) => {
 		...Array.from({ length: 15 }, (_, i) => `app.bsky.graph.follow/${String(i).padStart(4, '0')}`),
 	];
 
-	const tree = await factory.empty().apply(keys.map((key) => ({ type: 'set', key, value: VALUE_CID })));
+	const tree = await factory.empty().apply(keys.map((key) => ({ action: 'set', key, value: VALUE_CID })));
 	return { tree, keys: keys.toSorted() };
 };
 
@@ -288,11 +290,11 @@ describe.each(FACTORIES)('$name', (factory) => {
 
 		it('computes simple tree root CID', async () => {
 			const tree = await factory.empty().apply([
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fp2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fr2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fs2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3ft2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm4fc2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fp2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fr2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fs2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3ft2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm4fc2j', value: VALUE_CID },
 			]);
 
 			expect(await tree.entries()).toHaveLength(5);
@@ -305,12 +307,12 @@ describe.each(FACTORIES)('$name', (factory) => {
 			const l0root = 'bafyreie4kjuxbwkhzg2i5dljaswcroeih4dgiqq6pazcmunwt2byd725vi';
 
 			let tree = await factory.empty().apply([
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fn2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fo2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fp2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fs2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3ft2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fu2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fn2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fo2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fp2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fs2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3ft2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fu2j', value: VALUE_CID },
 			]);
 
 			expect(await tree.entries()).toHaveLength(6);
@@ -343,7 +345,7 @@ describe.each(FACTORIES)('$name', (factory) => {
 						'com.example.record/3jqfcqzm4ff2j',
 						'com.example.record/3jqfcqzm4fg2j',
 						'com.example.record/3jqfcqzm4fh2j',
-					].map((key) => ({ type: 'set' as const, key, value: VALUE_CID })),
+					].map((key) => ({ action: 'set' as const, key, value: VALUE_CID })),
 				);
 
 			expect(await tree.entries()).toHaveLength(11);
@@ -366,8 +368,8 @@ describe.each(FACTORIES)('$name', (factory) => {
 			const l2root2 = 'bafyreig4jv3vuajbsybhyvb7gggvpwh2zszwfyttjrj6qwvcsp24h6popu';
 
 			let tree = await factory.empty().apply([
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3ft2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fz2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3ft2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fz2j', value: VALUE_CID },
 			]);
 			expect(tree.root.$link).toBe(l0root);
 
@@ -379,8 +381,8 @@ describe.each(FACTORIES)('$name', (factory) => {
 			expect(tree.root.$link).toBe(l0root);
 
 			tree = await tree.apply([
-				{ type: 'set', key: 'com.example.record/3jqfcqzm3fx2j', value: VALUE_CID },
-				{ type: 'set', key: 'com.example.record/3jqfcqzm4fd2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm3fx2j', value: VALUE_CID },
+				{ action: 'set', key: 'com.example.record/3jqfcqzm4fd2j', value: VALUE_CID },
 			]);
 			expect(tree.root.$link).toBe(l2root2);
 			await tree.verify();
@@ -395,13 +397,13 @@ describe.each(FACTORIES)('$name', (factory) => {
 
 			const forward = await factory
 				.empty()
-				.apply(keys.map((key) => ({ type: 'set', key, value: VALUE_CID })));
+				.apply(keys.map((key) => ({ action: 'set', key, value: VALUE_CID })));
 			const reverse = await factory
 				.empty()
-				.apply(keys.toReversed().map((key) => ({ type: 'set', key, value: VALUE_CID })));
+				.apply(keys.toReversed().map((key) => ({ action: 'set', key, value: VALUE_CID })));
 			const permuted = await factory
 				.empty()
-				.apply(keys.map((_, i) => ({ type: 'set', key: keys[(i * 73) % keys.length]!, value: VALUE_CID })));
+				.apply(keys.map((_, i) => ({ action: 'set', key: keys[(i * 73) % keys.length]!, value: VALUE_CID })));
 
 			expect(reverse.root.$link).toBe(forward.root.$link);
 			expect(permuted.root.$link).toBe(forward.root.$link);
@@ -647,7 +649,7 @@ describe.each(FACTORIES)('$name', (factory) => {
 					proofCids.add(cid.$link);
 				}
 
-				if (op.type === 'delete') {
+				if (op.action === 'delete') {
 					expect(res.value).toBeNull();
 				} else {
 					expect(res.value?.$link).toBe(op.value.$link);
@@ -665,15 +667,15 @@ describe.each(FACTORIES)('$name', (factory) => {
 			}
 
 			const inverseOps: MstWriteOp[] = diff.ops.map((op) => {
-				switch (op.type) {
+				switch (op.action) {
 					case 'create': {
-						return { type: 'delete', key: op.key };
+						return { action: 'delete', key: op.key };
 					}
 					case 'update': {
-						return { type: 'set', key: op.key, value: op.prev };
+						return { action: 'set', key: op.key, value: op.prev };
 					}
 					case 'delete': {
-						return { type: 'set', key: op.key, value: op.prev };
+						return { action: 'set', key: op.key, value: op.prev };
 					}
 				}
 			});
@@ -800,12 +802,12 @@ describe.each(FACTORIES)('$name', (factory) => {
 			async ({ leafValue, keys, adds, dels, rootBeforeCommit, rootAfterCommit, blocksInProof }) => {
 				const leaf: CidLink = { $link: leafValue };
 
-				const before = await factory.empty().apply(keys.map((key) => ({ type: 'set', key, value: leaf })));
+				const before = await factory.empty().apply(keys.map((key) => ({ action: 'set', key, value: leaf })));
 				expect(before.root.$link).toBe(rootBeforeCommit);
 
 				const after = await before.apply([
-					...adds.map((key) => ({ type: 'set' as const, key, value: leaf })),
-					...dels.map((key) => ({ type: 'delete' as const, key })),
+					...adds.map((key) => ({ action: 'set' as const, key, value: leaf })),
+					...dels.map((key) => ({ action: 'delete' as const, key })),
 				]);
 				expect(after.root.$link).toBe(rootAfterCommit);
 
@@ -821,8 +823,8 @@ describe.each(FACTORIES)('$name', (factory) => {
 
 				// every permutation of inverse ops must succeed using ONLY proofBlocks
 				const inverseOps: MstWriteOp[] = [
-					...adds.map((key) => ({ type: 'delete' as const, key })),
-					...dels.map((key) => ({ type: 'set' as const, key, value: leaf })),
+					...adds.map((key) => ({ action: 'delete' as const, key })),
+					...dels.map((key) => ({ action: 'set' as const, key, value: leaf })),
 				];
 
 				for (const perm of permutations(inverseOps)) {
@@ -948,7 +950,7 @@ describe.each(FACTORIES)('$name', (factory) => {
 
 		it('preserves warm cached paths across full scans', async () => {
 			const ops = Array.from({ length: 120 }, (_, i) => ({
-				type: 'set' as const,
+				action: 'set' as const,
 				key: `app.bsky.feed.post/${String(i).padStart(4, '0')}`,
 				value: VALUE_CID,
 			}));
@@ -975,20 +977,33 @@ describe.each(FACTORIES)('$name', (factory) => {
 
 	// #region immutability, staged lifecycle, and updates
 
-	describe('immutability, updates, and clearStaged', () => {
-		it('does not mutate parent handles or underlying storage, and clears staged after persisting', async () => {
+	describe('immutability, apply outputs, and updates', () => {
+		it('does not mutate parent handles or underlying storage, and returns exact newBlocks/removedNodes', async () => {
 			const persisted = new BlockMap();
 			const t0 = factory.empty(persisted);
-			const t1 = await t0.set('app.bsky.feed.post/0001', VALUE_CID);
-			const t2 = await t1.set('app.bsky.feed.post/0001', VALUE_CID_2);
-			const t3 = await t2.set('app.bsky.feed.post/0002', VALUE_CID);
+			const r1 = await t0.applyResult([{ action: 'set', key: 'app.bsky.feed.post/0001', value: VALUE_CID }]);
+			const r2 = await r1.tree.applyResult([
+				{ action: 'set', key: 'app.bsky.feed.post/0001', value: VALUE_CID_2 },
+			]);
+			const r3 = await r2.tree.applyResult([
+				{ action: 'set', key: 'app.bsky.feed.post/0002', value: VALUE_CID },
+			]);
+			const t1 = r1.tree;
+			const t2 = r2.tree;
+			const t3 = r3.tree;
 
-			// no-op set and delete return identical handle
-			const noopSet = await t3.set('app.bsky.feed.post/0002', VALUE_CID);
-			expect(noopSet.raw).toBe(t3.raw);
+			// no-op set and delete return identical handle and empty diff outputs
+			const noopSet = await t3.applyResult([
+				{ action: 'set', key: 'app.bsky.feed.post/0002', value: VALUE_CID },
+			]);
+			expect(noopSet.tree.raw).toBe(t3.raw);
+			expect(noopSet.newBlocks.size).toBe(0);
+			expect(noopSet.removedNodes).toEqual([]);
 
-			const noopDel = await t3.delete('app.bsky.feed.post/9999');
-			expect(noopDel.raw).toBe(t3.raw);
+			const noopDel = await t3.applyResult([{ action: 'delete', key: 'app.bsky.feed.post/9999' }]);
+			expect(noopDel.tree.raw).toBe(t3.raw);
+			expect(noopDel.newBlocks.size).toBe(0);
+			expect(noopDel.removedNodes).toEqual([]);
 
 			// parent handles remain unchanged
 			expect(await t0.entries()).toEqual([]);
@@ -999,16 +1014,16 @@ describe.each(FACTORIES)('$name', (factory) => {
 			// diff from t0 -> t3 excludes transient t1/t2 intermediate blocks
 			const diff = await t0.diff(t3);
 			expect(diff.ops).toEqual([
-				{ type: 'create', key: 'app.bsky.feed.post/0001', value: VALUE_CID_2 },
-				{ type: 'create', key: 'app.bsky.feed.post/0002', value: VALUE_CID },
+				{ action: 'create', key: 'app.bsky.feed.post/0001', value: VALUE_CID_2 },
+				{ action: 'create', key: 'app.bsky.feed.post/0002', value: VALUE_CID },
 			]);
 
-			// persist diff.newBlocks into storage, then clearStaged()
+			// persist diff.newBlocks into storage and open a clean handle directly over persisted storage
 			for (const [cid, bytes] of diff.newBlocks.entries()) {
 				persisted.set(cid, bytes);
 			}
 
-			const clean = t3.clearStaged();
+			const clean = factory.open(persisted, t3.root);
 			expect((await clean.get('app.bsky.feed.post/0001'))?.$link).toBe(VALUE_CID_2.$link);
 			expect((await clean.get('app.bsky.feed.post/0002'))?.$link).toBe(VALUE_CID.$link);
 			await clean.verify();
@@ -1018,15 +1033,15 @@ describe.each(FACTORIES)('$name', (factory) => {
 			const updateDiff = await clean.diff(t4);
 			expect(updateDiff.ops).toHaveLength(1);
 			expect(updateDiff.ops[0]).toMatchObject({
-				type: 'update',
+				action: 'update',
 				key: 'app.bsky.feed.post/0002',
 			});
 			const updateOp = updateDiff.ops[0]!;
-			expect(updateOp.type === 'update' && updateOp.prev.$link).toBe(VALUE_CID.$link);
-			expect(updateOp.type === 'update' && updateOp.value.$link).toBe(VALUE_CID_2.$link);
+			expect(updateOp.action === 'update' && updateOp.prev.$link).toBe(VALUE_CID.$link);
+			expect(updateOp.action === 'update' && updateOp.value.$link).toBe(VALUE_CID_2.$link);
 		});
 
-		it('matches sequential set/delete across randomized multi-round batches', async () => {
+		it('matches sequential single-op apply and exact diff outputs across randomized multi-round batches', async () => {
 			// deterministic PRNG so failures are reproducible
 			let state = 0x5eed1234;
 			const nextRand = (): number => {
@@ -1043,8 +1058,8 @@ describe.each(FACTORIES)('$name', (factory) => {
 			let batchTree = factory.empty();
 
 			const emptyNoop = await batchTree.apply([
-				{ type: 'delete', key: keyPool[0]! },
-				{ type: 'delete', key: keyPool[1]! },
+				{ action: 'delete', key: keyPool[0]! },
+				{ action: 'delete', key: keyPool[1]! },
 			]);
 			expect(emptyNoop.raw).toBe(batchTree.raw);
 
@@ -1056,33 +1071,51 @@ describe.each(FACTORIES)('$name', (factory) => {
 					const key = keyPool[nextRand() % keyPool.length]!;
 					const roll = nextRand() % 3;
 					if (roll === 0) {
-						ops.push({ type: 'delete', key });
+						ops.push({ action: 'delete', key });
 					} else {
-						ops.push({ type: 'set', key, value: roll === 1 ? VALUE_CID : VALUE_CID_2 });
+						ops.push({ action: 'set', key, value: roll === 1 ? VALUE_CID : VALUE_CID_2 });
 					}
 				}
 
 				for (const op of ops) {
-					seqTree = op.type === 'set' ? await seqTree.set(op.key, op.value) : await seqTree.delete(op.key);
+					seqTree = op.action === 'set' ? await seqTree.set(op.key, op.value) : await seqTree.delete(op.key);
 				}
 
-				batchTree = await batchTree.apply(ops);
+				const res = await batchTree.applyResult(ops);
+				const expectedDiff = await batchTree.diff(res.tree);
 
-				expect(batchTree.root.$link).toBe(seqTree.root.$link);
+				expect(res.root.$link).toBe(seqTree.root.$link);
+				expect(Array.from(res.newBlocks.cids(), (c) => c.$link).toSorted()).toEqual(
+					Array.from(expectedDiff.newBlocks.cids(), (c) => c.$link).toSorted(),
+				);
+				expect(res.removedNodes.map((c) => c.$link).toSorted()).toEqual(
+					expectedDiff.removedNodes.map((c) => c.$link).toSorted(),
+				);
+
+				batchTree = res.tree;
 				await batchTree.verify();
 			}
 
 			const present = await batchTree.entries();
 			const noopOps: MstWriteOp[] = [
-				...present.slice(0, 5).map(([key, value]) => ({ type: 'set' as const, key, value })),
-				{ type: 'delete', key: 'app.bsky.feed.post/nonexistent1' },
-				{ type: 'delete', key: 'app.bsky.feed.post/nonexistent2' },
+				...present.slice(0, 5).map(([key, value]) => ({ action: 'set' as const, key, value })),
+				{ action: 'delete', key: 'app.bsky.feed.post/nonexistent1' },
+				{ action: 'delete', key: 'app.bsky.feed.post/nonexistent2' },
 			];
 			const unchanged = await batchTree.apply(noopOps);
 			expect(unchanged.raw).toBe(batchTree.raw);
 
-			const cleared = await batchTree.apply(present.map(([key]) => ({ type: 'delete' as const, key })));
-			expect(cleared.root.$link).toBe(EMPTY_NODE_CID.$link);
+			const clearedRes = await batchTree.applyResult(
+				present.map(([key]) => ({ action: 'delete' as const, key })),
+			);
+			const clearedDiff = await batchTree.diff(clearedRes.tree);
+			expect(clearedRes.root.$link).toBe(EMPTY_NODE_CID.$link);
+			expect(Array.from(clearedRes.newBlocks.cids(), (c) => c.$link).toSorted()).toEqual(
+				Array.from(clearedDiff.newBlocks.cids(), (c) => c.$link).toSorted(),
+			);
+			expect(clearedRes.removedNodes.map((c) => c.$link).toSorted()).toEqual(
+				clearedDiff.removedNodes.map((c) => c.$link).toSorted(),
+			);
 		});
 
 		it('does not fetch unreferenced subtrees on partial stores with nonexistent deletes or one-sided merges', async () => {
@@ -1100,8 +1133,8 @@ describe.each(FACTORIES)('$name', (factory) => {
 			const tree = factory.open(blocks, root.cid, { cacheSize: 0 });
 
 			const updated = await tree.apply([
-				{ type: 'delete', key: kMidAbsent },
-				{ type: 'delete', key: kRight },
+				{ action: 'delete', key: kMidAbsent },
+				{ action: 'delete', key: kRight },
 			]);
 
 			const expected = MSTNode.create([kLeft], [VALUE_CID], [missingCid1, missingCid2]);
@@ -1193,12 +1226,11 @@ describe('AsyncMst getMany batching', () => {
 		const persisted = new BlockMap();
 		const built = Mst.empty().apply(
 			['A0/374913', 'B1/986427', 'C0/451630', 'D2/269196', 'E0/670489', 'F1/085263', 'G0/765327'].map(
-				(key) => ({ type: 'set', key, value: VALUE_CID }),
+				(key) => ({ action: 'set', key, value: VALUE_CID }),
 			),
 		);
 
-		const { newBlocks } = Mst.empty().diff(built);
-		for (const [cid, bytes] of newBlocks.entries()) {
+		for (const [cid, bytes] of built.newBlocks.entries()) {
 			persisted.set(cid, bytes);
 		}
 
@@ -1222,7 +1254,7 @@ describe('AsyncMst getMany batching', () => {
 
 		// cold cache delete on height-2 root batches merge siblings
 		getMany.mockClear();
-		const afterDel = await AsyncMst.open(source, built.root).delete('D2/269196');
+		const afterDel = await AsyncMst.open(source, built.root).apply([{ action: 'delete', key: 'D2/269196' }]);
 		expect(afterDel.root.$link).toBe('bafyreicraprx2xwnico4tuqir3ozsxpz46qkcpox3obf5bagicqwurghpy');
 		expect(getMany).toHaveBeenCalled();
 	});
@@ -1232,8 +1264,8 @@ describe('AsyncMst getMany batching', () => {
 describe('SyncBlockSource ergonomics', () => {
 	it('accepts a minimal single-method SyncBlockSource object', () => {
 		const store = new Map<string, Uint8Array>();
-		const built = Mst.empty().set('app.bsky.feed.post/aaaa', VALUE_CID);
-		for (const [cid, bytes] of Mst.empty().diff(built).newBlocks.entries()) {
+		const built = Mst.empty().apply([{ action: 'set', key: 'app.bsky.feed.post/aaaa', value: VALUE_CID }]);
+		for (const [cid, bytes] of built.newBlocks.entries()) {
 			store.set(cid.$link, bytes);
 		}
 

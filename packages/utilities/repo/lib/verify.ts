@@ -47,7 +47,7 @@ export interface VerifyRecordOptions {
 /** operation from a Sync v1.1 `#commit` event */
 export interface CommitOp {
 	/** operation type */
-	action: 'create' | 'update' | 'delete';
+	action: 'create' | 'update' | 'delete' | (string & {});
 	/** MST key (`collection/rkey`) */
 	path: string;
 	/** new record CID, or null for deletes */
@@ -84,8 +84,8 @@ export type VerifiedRecordOp =
 			rkey: string;
 			/** created record CID */
 			cid: CidLink;
-			/** previous record CID */
-			prev: null;
+			/** omitted on creates per Sync v1.1 */
+			prev?: undefined;
 			/** raw record bytes */
 			bytes: Uint8Array;
 			/** decoded record */
@@ -348,14 +348,13 @@ export const verifyInductiveCommit = async ({
 				verifyBlockBytes(op.cid, recordBytes);
 				const record = CBOR.decode(recordBytes);
 
-				inverseOps.push({ type: 'delete', key: path });
+				inverseOps.push({ action: 'delete', key: path });
 				verifiedOps.push({
 					action: 'create',
 					path,
 					collection,
 					rkey,
 					cid: op.cid,
-					prev: null,
 					bytes: recordBytes,
 					record,
 				});
@@ -389,7 +388,7 @@ export const verifyInductiveCommit = async ({
 				verifyBlockBytes(op.cid, recordBytes);
 				const record = CBOR.decode(recordBytes);
 
-				inverseOps.push({ type: 'set', key: path, value: op.prev });
+				inverseOps.push({ action: 'set', key: path, value: op.prev });
 				verifiedOps.push({
 					action: 'update',
 					path,
@@ -417,7 +416,7 @@ export const verifyInductiveCommit = async ({
 					throw new InvalidProofError(`deleted key still present in mst; path=${path}`);
 				}
 
-				inverseOps.push({ type: 'set', key: path, value: op.prev });
+				inverseOps.push({ action: 'set', key: path, value: op.prev });
 				verifiedOps.push({
 					action: 'delete',
 					path,

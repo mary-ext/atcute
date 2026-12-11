@@ -94,9 +94,9 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			blocks: db,
 			prevData: genesisStaged.data,
 			writes: [
-				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '3k0001', record: postA },
-				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '3k0002', record: postA },
-				{ type: 'create', collection: 'app.bsky.feed.post', rkey: '3k0003', record: postB },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: '3k0001', record: postA },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: '3k0002', record: postA },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: '3k0003', record: postB },
 			],
 		});
 		expect(s2.ops).toHaveLength(3);
@@ -130,10 +130,10 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			blocks: db,
 			prevData: s2.data,
 			writes: [
-				{ type: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0001', swapRecord: s2.ops[0]!.cid! },
-				{ type: 'update', collection: 'app.bsky.feed.post', rkey: '3k0002', record: postA },
+				{ action: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0001', swapRecord: s2.ops[0]!.cid! },
+				{ action: 'update', collection: 'app.bsky.feed.post', rkey: '3k0002', record: postA },
 				{
-					type: 'update',
+					action: 'update',
 					collection: 'app.bsky.feed.post',
 					rkey: '3k0003',
 					record: postBUpdated,
@@ -201,8 +201,8 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			blocks: db,
 			prevData: s3.data,
 			writes: [
-				{ type: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0002' },
-				{ type: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0003' },
+				{ action: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0002' },
+				{ action: 'delete', collection: 'app.bsky.feed.post', rkey: '3k0003' },
 			],
 		});
 		expect(s4.data.$link).toBe(EMPTY_NODE_CID.$link);
@@ -223,7 +223,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			signer: keypair,
 			writes: [
 				{
-					type: 'create',
+					action: 'create',
 					collection: 'app.bsky.actor.profile',
 					rkey: 'self',
 					record: { $type: 'app.bsky.actor.profile', displayName: 'Alice' },
@@ -252,7 +252,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			signer: keypair,
 			writes: [
 				{
-					type: 'update',
+					action: 'update',
 					collection: 'app.bsky.actor.profile',
 					rkey: 'self',
 					record: { $type: 'app.bsky.actor.profile', displayName: 'Alice v2' },
@@ -280,7 +280,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		const staged = await stageWritesAsync({
 			blocks: toAsyncSource(db),
 			prevData: p2.data,
-			writes: [{ type: 'delete', collection: 'app.bsky.actor.profile', rkey: 'self' }],
+			writes: [{ action: 'delete', collection: 'app.bsky.actor.profile', rkey: 'self' }],
 		});
 		expect(staged.data.$link).toBe(EMPTY_NODE_CID.$link);
 		expect(Mst.open(staged.newBlocks, staged.data).get('app.bsky.actor.profile/self')).toBeNull();
@@ -291,7 +291,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		const initial = stageWrites({
 			blocks: db,
 			prevData: null,
-			writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'hi' } }],
+			writes: [{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'hi' } }],
 		});
 		persistCommit(db, initial.newBlocks, initial.removedNodes);
 
@@ -302,14 +302,14 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			stageWrites({
 				blocks: db,
 				prevData: initial.data,
-				writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'dup' } }],
+				writes: [{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'dup' } }],
 			}),
 		).toThrow(InvalidSwapError);
 		await expect(
 			stageWritesAsync({
 				blocks: toAsyncSource(db),
 				prevData: initial.data,
-				writes: [{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'dup' } }],
+				writes: [{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'dup' } }],
 			}),
 		).rejects.toThrow(InvalidSwapError);
 
@@ -320,7 +320,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 				prevData: initial.data,
 				writes: [
 					{
-						type: 'update',
+						action: 'update',
 						collection: 'app.bsky.feed.post',
 						rkey: 'a',
 						record: { text: 'v2' },
@@ -335,7 +335,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			stageWrites({
 				blocks: db,
 				prevData: initial.data,
-				writes: [{ type: 'delete', collection: 'app.bsky.feed.post', rkey: 'a', swapRecord: wrongCid }],
+				writes: [{ action: 'delete', collection: 'app.bsky.feed.post', rkey: 'a', swapRecord: wrongCid }],
 			}),
 		).toThrow(InvalidSwapError);
 
@@ -345,7 +345,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 				blocks: db,
 				prevData: initial.data,
 				writes: [
-					{ type: 'update', collection: 'app.bsky.feed.post', rkey: 'missing', record: { text: 'x' } },
+					{ action: 'update', collection: 'app.bsky.feed.post', rkey: 'missing', record: { text: 'x' } },
 				],
 			}),
 		).toThrow(RepoError);
@@ -353,7 +353,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			stageWrites({
 				blocks: db,
 				prevData: initial.data,
-				writes: [{ type: 'delete', collection: 'app.bsky.feed.post', rkey: 'missing' }],
+				writes: [{ action: 'delete', collection: 'app.bsky.feed.post', rkey: 'missing' }],
 			}),
 		).toThrow(RepoError);
 
@@ -363,8 +363,8 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 				blocks: db,
 				prevData: initial.data,
 				writes: [
-					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '1' } },
-					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '2' } },
+					{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '1' } },
+					{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '2' } },
 				],
 			}),
 		).toThrow(RepoError);
@@ -391,8 +391,8 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 				blocks: instrumented,
 				prevData: initial.data,
 				writes: [
-					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '1' } },
-					{ type: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '2' } },
+					{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '1' } },
+					{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: '2' } },
 				],
 			}),
 		).rejects.toThrow(RepoError);
@@ -402,7 +402,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			blocks: instrumented,
 			prevData: initial.data,
 			writes: Array.from({ length: 40 }, (_, i) => ({
-				type: 'create' as const,
+				action: 'create' as const,
 				collection: 'app.bsky.feed.post',
 				rkey: `k${String(i).padStart(3, '0')}`,
 				record: { text: `post ${i}` },

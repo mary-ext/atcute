@@ -220,18 +220,18 @@ export const computeRecordDeltas = (created: CidMap<MSTNode>, deleted: CidMap<MS
 			const value = values[i]!;
 			const prev = deletedKv.get(key);
 			if (prev === undefined) {
-				ops.push({ type: 'create', key, value });
+				ops.push({ action: 'create', key, value });
 			} else {
 				deletedKv.delete(key);
 				if (!isSameCidLink(prev, value)) {
-					ops.push({ type: 'update', key, prev, value });
+					ops.push({ action: 'update', key, prev, value });
 				}
 			}
 		}
 	}
 
 	for (const [key, prev] of deletedKv) {
-		ops.push({ type: 'delete', key, prev });
+		ops.push({ action: 'delete', key, prev });
 	}
 
 	ops.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -240,8 +240,8 @@ export const computeRecordDeltas = (created: CidMap<MSTNode>, deleted: CidMap<MS
 
 /** @internal */
 export type PreparedMstOp =
-	| { type: 'set'; key: string; value: CidLink; height: number }
-	| { type: 'delete'; key: string; height: number };
+	| { action: 'set'; key: string; value: CidLink; height: number }
+	| { action: 'delete'; key: string; height: number };
 
 /**
  * validates, deduplicates (last write wins), computes heights, and sorts a batch of MST write ops
@@ -265,13 +265,13 @@ export const prepareBatchOps = (
 
 	for (const op of dedup.values()) {
 		const height = getKeyHeight(op.key);
-		if (op.type === 'set') {
+		if (op.action === 'set') {
 			if (height > maxSetHeight) {
 				maxSetHeight = height;
 			}
-			sorted.push({ type: 'set', key: op.key, value: op.value, height });
+			sorted.push({ action: 'set', key: op.key, value: op.value, height });
 		} else {
-			sorted.push({ type: 'delete', key: op.key, height });
+			sorted.push({ action: 'delete', key: op.key, height });
 		}
 	}
 
@@ -299,7 +299,7 @@ export const hasOpAtOrBelow = (
 ): boolean => {
 	for (let i = lo; i < hi; i++) {
 		const op = sorted[i]!;
-		if (op.height <= maxHeight && (!emptySubtree || op.type === 'set')) {
+		if (op.height <= maxHeight && (!emptySubtree || op.action === 'set')) {
 			return true;
 		}
 	}
@@ -329,26 +329,11 @@ export const advanceToOpAtHeight = (
 		const candidate = sorted[idx]!;
 		if (
 			candidate.height === height &&
-			(candidate.type === 'set' || (minKey !== null && candidate.key >= minKey))
+			(candidate.action === 'set' || (minKey !== null && candidate.key >= minKey))
 		) {
 			break;
 		}
 		idx++;
 	}
 	return idx;
-};
-
-/** @internal */
-export const replaceAt = <T>(arr: readonly T[], index: number, value: T): readonly T[] => {
-	return arr.with(index, value);
-};
-
-/** @internal */
-export const insertAt = <T>(arr: readonly T[], index: number, value: T): readonly T[] => {
-	return arr.toSpliced(index, 0, value);
-};
-
-/** @internal */
-export const removeAt = <T>(arr: readonly T[], index: number): readonly T[] => {
-	return arr.toSpliced(index, 1);
 };

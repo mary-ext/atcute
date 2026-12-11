@@ -18,7 +18,7 @@ import { CidMap } from './utils/cid-map.ts';
 /** write operation for {@link stageWrites}, {@link stageWritesAsync}, or {@link prepareCommit} */
 export type RepoWriteOp =
 	| {
-			type: 'create';
+			action: 'create';
 			/** record collection */
 			collection: string;
 			/** record key */
@@ -27,7 +27,7 @@ export type RepoWriteOp =
 			record: unknown;
 	  }
 	| {
-			type: 'update';
+			action: 'update';
 			/** record collection */
 			collection: string;
 			/** record key */
@@ -38,7 +38,7 @@ export type RepoWriteOp =
 			swapRecord?: CidLink;
 	  }
 	| {
-			type: 'delete';
+			action: 'delete';
 			/** record collection */
 			collection: string;
 			/** record key */
@@ -55,8 +55,8 @@ export type PreparedRepoOp =
 			path: string;
 			/** created record CID */
 			cid: CidLink;
-			/** previous record CID */
-			prev: null;
+			/** omitted on creates per Sync v1.1 */
+			prev?: undefined;
 	  }
 	| {
 			action: 'update';
@@ -189,9 +189,7 @@ export const stageWrites = ({
 	const currentCids = prevData !== null ? paths.map((path) => base.get(path)) : null;
 	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, currentCids);
 
-	const next = base.apply(mstOps);
-
-	const diff = base._diffBlocks(next);
+	const { root, tree: next, newBlocks, removedNodes } = base.apply(mstOps);
 	const relevantBlocks = new BlockMap();
 
 	for (let i = 0, len = ops.length; i < len; i++) {
@@ -199,11 +197,11 @@ export const stageWrites = ({
 	}
 
 	return finalizeStagedCommit(
-		next.root,
+		root,
 		prevData,
 		ops,
-		diff.newBlocks,
-		prevData === null ? [] : diff.removedNodes,
+		newBlocks,
+		prevData === null ? [] : removedNodes,
 		relevantBlocks,
 		recordBlocks,
 		removedLeavesMap,
@@ -232,12 +230,10 @@ export const stageWritesAsync = async ({
 		prevData !== null ? AsyncMst.open(blocks, prevData, mstOptions) : AsyncMst.empty(blocks, mstOptions);
 
 	const paths = validateWritePaths(writes);
-	const currentCids = prevData !== null ? await Promise.all(paths.map((path) => base.get(path))) : null;
+	const currentCids = prevData !== null ? await base._getMany(paths) : null;
 	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, currentCids);
 
-	const next = await base.apply(mstOps);
-
-	const diff = await base._diffBlocks(next);
+	const { root, tree: next, newBlocks, removedNodes } = await base.apply(mstOps);
 	const relevantBlocks = new BlockMap();
 
 	if (ops.length > 0) {
@@ -245,11 +241,11 @@ export const stageWritesAsync = async ({
 	}
 
 	return finalizeStagedCommit(
-		next.root,
+		root,
 		prevData,
 		ops,
-		diff.newBlocks,
-		prevData === null ? [] : diff.removedNodes,
+		newBlocks,
+		prevData === null ? [] : removedNodes,
 		relevantBlocks,
 		recordBlocks,
 		removedLeavesMap,
@@ -277,21 +273,33 @@ export const prepareCommit = async ({
 	trusted,
 	cacheSize,
 }: PrepareCommitOptions): Promise<PreparedCommit> => {
-	const asyncBlocks: AsyncBlockSource = {
-		async get(cid) {
-			return await blocks.get(cid);
-		},
-		getMany: 'getMany' in blocks && blocks.getMany !== undefined ? blocks.getMany.bind(blocks) : undefined,
-	};
+	let staged: StagedCommit;
+	if (blocks instanceof BlockMap) {
+		staged = stageWrites({
+			blocks,
+			prevData,
+			writes,
+			verifyBlocks,
+			trusted,
+			cacheSize,
+		});
+	} else {
+		const asyncBlocks: AsyncBlockSource = {
+			async get(cid) {
+				return await blocks.get(cid);
+			},
+			getMany: 'getMany' in blocks && blocks.getMany !== undefined ? blocks.getMany.bind(blocks) : undefined,
+		};
 
-	const staged = await stageWritesAsync({
-		blocks: asyncBlocks,
-		prevData,
-		writes,
-		verifyBlocks,
-		trusted,
-		cacheSize,
-	});
+		staged = await stageWritesAsync({
+			blocks: asyncBlocks,
+			prevData,
+			writes,
+			verifyBlocks,
+			trusted,
+			cacheSize,
+		});
+	}
 
 	const commit = await signCommit(
 		{
@@ -438,12 +446,12 @@ const resolveWriteOps = (
 		const resolved = resolveWriteOp(writes[i]!, path, currentCid, recordBlocks, removedLeavesMap);
 		switch (resolved.kind) {
 			case 'set': {
-				mstOps.push({ type: 'set', key: path, value: resolved.cid });
+				mstOps.push({ action: 'set', key: path, value: resolved.cid });
 				ops.push(resolved.op);
 				break;
 			}
 			case 'delete': {
-				mstOps.push({ type: 'delete', key: path });
+				mstOps.push({ action: 'delete', key: path });
 				ops.push(resolved.op);
 				break;
 			}
@@ -468,7 +476,7 @@ const resolveWriteOp = (
 	recordBlocks: BlockMap,
 	removedLeavesMap: CidMap<CidLink>,
 ): ResolvedWrite => {
-	switch (op.type) {
+	switch (op.action) {
 		case 'create': {
 			if (currentCid !== null) {
 				throw new InvalidSwapError(null, currentCid.$link, path);
@@ -481,7 +489,7 @@ const resolveWriteOp = (
 			return {
 				kind: 'set',
 				cid: recordCid,
-				op: { action: 'create', path, cid: recordCid, prev: null },
+				op: { action: 'create', path, cid: recordCid },
 			};
 		}
 		case 'update': {

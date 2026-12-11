@@ -10,31 +10,23 @@ import { CidLruCache } from '../utils/lru.ts';
 
 import {
 	DEFAULT_CACHE_SIZE,
-	EMPTY_CIDS,
-	EMPTY_STRINGS,
-	EMPTY_SUBTREES,
 	EMPTY_SYNC_SOURCE,
 	type NodeFrame,
 	type PreparedMstOp,
 	type RangeFrame,
-	advanceToOpAtHeight,
 	computeRecordDeltas,
 	decodeNodeBlock,
 	hasChildSubtree,
-	hasOpAtOrBelow,
 	initialForwardIdx,
 	initialReverseIdx,
-	insertAt,
 	isSameCidLink,
-	isSameNullableCidLink,
 	prepareBatchOps,
-	removeAt,
-	replaceAt,
 	validateNodeHeights,
 } from './internal.ts';
 import { MAX_MST_DEPTH, assertMstKey, getKeyHeight } from './key.ts';
+import { type MutationLoader, OverlaySyncSource, applyPreparedOpsSync } from './mutate.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
-import type { MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './types.ts';
+import type { MstApplyResult, MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './types.ts';
 import {
 	type MstRangeOptions,
 	NodeWalker,
@@ -44,14 +36,19 @@ import {
 	validateChildNode,
 } from './walker.ts';
 
-/** synchronous immutable handle to an MST backed by a {@link SyncBlockSource} */
+let emptyBlockMap: BlockMap | undefined;
+const getEmptyBlockMap = (): BlockMap => {
+	return (emptyBlockMap ??= new BlockMap([[EMPTY_NODE_CID, MSTNode.empty().bytes]]));
+};
+
+/** synchronous read-only handle to an MST backed by a {@link SyncBlockSource} */
 export class Mst {
 	readonly #source: SyncBlockSource;
 	readonly #root: CidLink;
 	readonly #verifyBlocks: boolean;
 	readonly #trusted: boolean;
 	readonly #cache: CidLruCache<MSTNode>;
-	readonly #staged: CidMap<MSTNode>;
+	readonly #mutationLoader: MutationLoader;
 
 	private constructor(
 		source: SyncBlockSource,
@@ -59,14 +56,15 @@ export class Mst {
 		verifyBlocks: boolean,
 		trusted: boolean,
 		cache: CidLruCache<MSTNode>,
-		staged: CidMap<MSTNode>,
 	) {
 		this.#source = source;
 		this.#root = root;
 		this.#verifyBlocks = verifyBlocks;
 		this.#trusted = trusted;
 		this.#cache = cache;
-		this.#staged = staged;
+		this.#mutationLoader = {
+			load: (cid) => this.#load(cid),
+		};
 	}
 
 	/**
@@ -84,7 +82,7 @@ export class Mst {
 		const trusted = options?.trusted ?? false;
 		const cacheSize = options?.cacheSize ?? DEFAULT_CACHE_SIZE;
 
-		return new Mst(source, root, verifyBlocks, trusted, new CidLruCache(cacheSize), new CidMap());
+		return new Mst(source, root, verifyBlocks, trusted, new CidLruCache(cacheSize));
 	}
 
 	/**
@@ -99,25 +97,21 @@ export class Mst {
 		const trusted = options?.trusted ?? false;
 		const cacheSize = options?.cacheSize ?? DEFAULT_CACHE_SIZE;
 
-		const emptyNode = MSTNode.empty();
-		const staged = new CidMap<MSTNode>();
-		staged.set(CID.toLinkBytes(EMPTY_NODE_CID), emptyNode);
+		const cache = new CidLruCache<MSTNode>(cacheSize);
+		cache.put(CID.toLinkBytes(EMPTY_NODE_CID), MSTNode.empty());
 
-		return new Mst(source, EMPTY_NODE_CID, verifyBlocks, trusted, new CidLruCache(cacheSize), staged);
+		return new Mst(
+			new OverlaySyncSource(getEmptyBlockMap(), source),
+			EMPTY_NODE_CID,
+			verifyBlocks,
+			trusted,
+			cache,
+		);
 	}
 
 	/** root MST node CID */
 	get root(): CidLink {
 		return this.#root;
-	}
-
-	/**
-	 * returns a handle for the same root with staged nodes cleared, retaining the read cache
-	 *
-	 * @returns MST handle with no staged nodes
-	 */
-	clearStaged(): Mst {
-		return new Mst(this.#source, this.#root, this.#verifyBlocks, this.#trusted, this.#cache, new CidMap());
 	}
 
 	/**
@@ -135,113 +129,65 @@ export class Mst {
 	}
 
 	/**
-	 * sets a key to a value CID
-	 *
-	 * @param key MST key (`collection/rkey`)
-	 * @param value record value CID
-	 * @returns updated handle, or `this` if unchanged
-	 * @throws {InvalidMstKeyError} if `key` is invalid
-	 */
-	set(key: string, value: CidLink): Mst {
-		assertMstKey(key);
-
-		const root = this.#load(this.#root);
-		const keyHeight = getKeyHeight(key);
-
-		const newRoot = root.isEmpty
-			? this.#putHere(root, key, value, keyHeight, 0)
-			: this.#putRecursive(root, key, value, keyHeight, root.requireHeight(), 0);
-
-		const newCid = newRoot.cid;
-		if (isSameCidLink(newCid, this.#root)) {
-			return this;
-		}
-
-		return this.#withRoot(newCid);
-	}
-
-	/**
-	 * deletes a key from the tree
-	 *
-	 * @param key MST key (`collection/rkey`)
-	 * @returns updated handle, or `this` if absent
-	 * @throws {InvalidMstKeyError} if `key` is invalid
-	 */
-	delete(key: string): Mst {
-		assertMstKey(key);
-
-		const root = this.#load(this.#root);
-		if (root.isEmpty) {
-			return this;
-		}
-
-		const result = this.#deleteRecursive(root, key, getKeyHeight(key), root.requireHeight(), 0);
-		const finalNode = result === null ? this.#stage(MSTNode.empty()) : this.#squashTop(result, 0);
-
-		const newCid = finalNode.cid;
-		if (isSameCidLink(newCid, this.#root)) {
-			return this;
-		}
-
-		return this.#withRoot(newCid);
-	}
-
-	/**
-	 * applies a sequence of write operations in order
+	 * applies a sequence of write operations without mutating this handle or its backing store
 	 *
 	 * @param ops write operations
-	 * @returns updated handle
+	 * @returns resulting root CID, updated handle over an overlay of `newBlocks`, created node blocks, and
+	 *   replaced node CIDs
+	 * @throws {InvalidMstKeyError} if any key is invalid
 	 */
-	apply(ops: Iterable<MstWriteOp>): Mst {
+	apply(ops: Iterable<MstWriteOp>): MstApplyResult<Mst> {
 		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
 		const len = list.length;
 		if (len === 0) {
-			return this;
+			return {
+				root: this.#root,
+				tree: this,
+				newBlocks: new BlockMap(),
+				removedNodes: [],
+			};
 		}
 
+		let sorted: PreparedMstOp[];
+		let maxSetHeight: number;
 		if (len === 1) {
 			const op = list[0]!;
-			return op.type === 'set' ? this.set(op.key, op.value) : this.delete(op.key);
-		}
-
-		const { sorted, maxSetHeight } = prepareBatchOps(list);
-		const root = this.#load(this.#root);
-
-		if (root.isEmpty) {
-			if (maxSetHeight < 0) {
-				return this;
+			assertMstKey(op.key);
+			const height = getKeyHeight(op.key);
+			if (op.action === 'set') {
+				sorted = [{ action: 'set', key: op.key, value: op.value, height }];
+				maxSetHeight = height;
+			} else {
+				sorted = [{ action: 'delete', key: op.key, height }];
+				maxSetHeight = -1;
 			}
-
-			// at least one `set` lands at `maxSetHeight`, so the resulting root is non-empty and already squashed
-			const builtCid = this.#applyAt(null, maxSetHeight, sorted, 0, sorted.length, 0)!;
-			return this.#withRoot(builtCid);
+		} else {
+			({ sorted, maxSetHeight } = prepareBatchOps(list));
 		}
 
-		let curNode: MSTNode = root;
-		let curHeight = root.requireHeight();
-
-		if (maxSetHeight > curHeight) {
-			if (maxSetHeight - curHeight > MAX_MST_DEPTH) {
-				throw new InvalidMstNodeError(`mst is too deep; height=${maxSetHeight}`);
-			}
-
-			while (curHeight < maxSetHeight) {
-				const childCid = curNode === root ? root.cid : this.#stage(curNode).cid;
-				curNode = MSTNode._trusted([], [], [childCid], null);
-				curHeight++;
-			}
+		const outcome = applyPreparedOpsSync(this.#mutationLoader, this.#root, sorted, maxSetHeight);
+		if (!outcome.changed) {
+			return {
+				root: this.#root,
+				tree: this,
+				newBlocks: outcome.newBlocks,
+				removedNodes: outcome.removedNodes,
+			};
 		}
 
-		const updatedCid = this.#applyAt(curNode, curHeight, sorted, 0, sorted.length, 0);
-		const finalNode =
-			updatedCid === null ? this.#stage(MSTNode.empty()) : this.#squashTop(this.#load(updatedCid), 0);
-
-		const newCid = finalNode.cid;
-		if (isSameCidLink(newCid, this.#root)) {
-			return this;
+		for (const [raw, node] of outcome.newNodes.rawEntries()) {
+			this.#cache.put(raw, node);
 		}
 
-		return this.#withRoot(newCid);
+		const nextSource =
+			outcome.newBlocks.size > 0 ? new OverlaySyncSource(outcome.newBlocks, this.#source) : this.#source;
+
+		return {
+			root: outcome.root,
+			tree: new Mst(nextSource, outcome.root, this.#verifyBlocks, this.#trusted, this.#cache),
+			newBlocks: outcome.newBlocks,
+			removedNodes: outcome.removedNodes,
+		};
 	}
 
 	/**
@@ -634,25 +580,6 @@ export class Mst {
 		return { newBlocks, removedNodes, ops: computeRecordDeltas(created, deleted) };
 	}
 
-	/**
-	 * computes node-level block changes between this tree and `other` without building record deltas
-	 *
-	 * @param other target MST handle
-	 * @returns new node blocks and removed node CIDs
-	 * @internal
-	 */
-	_diffBlocks(other: Mst): { newBlocks: BlockMap; removedNodes: CidLink[] } {
-		if (isSameCidLink(this.#root, other.#root)) {
-			return {
-				newBlocks: new BlockMap(),
-				removedNodes: [],
-			};
-		}
-
-		const { newBlocks, removedNodes } = this.#diffNodes(other);
-		return { newBlocks, removedNodes };
-	}
-
 	#diffNodes(other: Mst): {
 		created: CidMap<MSTNode>;
 		deleted: CidMap<MSTNode>;
@@ -751,23 +678,8 @@ export class Mst {
 
 	// #region internal helpers
 
-	#withRoot(root: CidLink): Mst {
-		return new Mst(this.#source, root, this.#verifyBlocks, this.#trusted, this.#cache, this.#staged);
-	}
-
-	#stage(node: MSTNode): MSTNode {
-		const cidBytes = CID.toLinkBytes(node.cid);
-		this.#staged.set(cidBytes, node);
-		return node;
-	}
-
 	#load(cid: CidLink): MSTNode {
 		const rawCid = assertDagCborCid(cid);
-
-		const staged = this.#staged.get(rawCid);
-		if (staged !== undefined) {
-			return staged;
-		}
 
 		const cached = this.#cache.get(rawCid);
 		if (cached !== undefined) {
@@ -789,11 +701,6 @@ export class Mst {
 
 	#loadUncached(cid: CidLink): MSTNode {
 		const rawCid = assertDagCborCid(cid);
-
-		const staged = this.#staged.get(rawCid);
-		if (staged !== undefined) {
-			return staged;
-		}
 
 		const cached = this.#cache.get(rawCid);
 		if (cached !== undefined) {
@@ -931,375 +838,6 @@ export class Mst {
 			curDepth += 1;
 		}
 	}
-
-	// #region mutations
-
-	#putHere(node: MSTNode, key: string, val: CidLink, keyHeight: number, depth: number): MSTNode {
-		const idx = node.lowerBound(key);
-
-		if (idx < node.keys.length && node.keys[idx] === key) {
-			if (isSameCidLink(node.values[idx]!, val)) {
-				return node;
-			}
-
-			return this.#stage(
-				MSTNode._trusted(node.keys, replaceAt(node.values, idx, val), node.subtrees, keyHeight),
-			);
-		}
-
-		if (node.keys.length > 0 && node.height !== keyHeight) {
-			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
-		}
-
-		const [lsub, rsub] = this.#splitOnKey(node.subtrees[idx]!, key, depth);
-
-		return this.#stage(
-			MSTNode._trusted(
-				insertAt(node.keys, idx, key),
-				insertAt(node.values, idx, val),
-				[...node.subtrees.slice(0, idx), lsub, rsub, ...node.subtrees.slice(idx + 1)],
-				keyHeight,
-			),
-		);
-	}
-
-	#putRecursive(
-		node: MSTNode,
-		key: string,
-		val: CidLink,
-		keyHeight: number,
-		treeHeight: number,
-		depth: number,
-	): MSTNode {
-		if (keyHeight > treeHeight) {
-			if (keyHeight - treeHeight > MAX_MST_DEPTH) {
-				throw new InvalidMstNodeError(`mst is too deep; height=${keyHeight}`);
-			}
-
-			const parent = this.#stage(MSTNode._trusted([], [], [node.cid], null));
-			return this.#putRecursive(parent, key, val, keyHeight, treeHeight + 1, depth);
-		}
-
-		if (keyHeight < treeHeight) {
-			const nextDepth = depth + 1;
-			if (nextDepth > MAX_MST_DEPTH) {
-				throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
-			}
-
-			const idx = node.lowerBound(key);
-			const oldSubCid = node.subtrees[idx]!;
-			const subNode = oldSubCid !== null ? this.#load(oldSubCid) : MSTNode.empty();
-
-			const updatedSub = this.#putRecursive(subNode, key, val, keyHeight, treeHeight - 1, nextDepth);
-			const updatedSubCid = updatedSub.cid;
-
-			if (oldSubCid !== null && isSameCidLink(oldSubCid, updatedSubCid)) {
-				return node;
-			}
-
-			return this.#stage(
-				MSTNode._trusted(node.keys, node.values, replaceAt(node.subtrees, idx, updatedSubCid), node.height),
-			);
-		}
-
-		return this.#putHere(node, key, val, keyHeight, depth);
-	}
-
-	#splitOnKey(nodeCid: CidLink | null, key: string, depth: number): [CidLink | null, CidLink | null] {
-		if (nodeCid === null) {
-			return [null, null];
-		}
-
-		const nextDepth = depth + 1;
-		if (nextDepth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
-		}
-
-		const node = this.#load(nodeCid);
-		const height = node.height;
-		const idx = node.lowerBound(key);
-		const [lsub, rsub] = this.#splitOnKey(node.subtrees[idx]!, key, nextDepth);
-
-		const leftNode = MSTNode._trusted(
-			node.keys.slice(0, idx),
-			node.values.slice(0, idx),
-			[...node.subtrees.slice(0, idx), lsub],
-			height,
-		);
-		const leftCid = leftNode.isEmpty ? null : this.#stage(leftNode).cid;
-
-		const rightNode = MSTNode._trusted(
-			node.keys.slice(idx),
-			node.values.slice(idx),
-			[rsub, ...node.subtrees.slice(idx + 1)],
-			height,
-		);
-		const rightCid = rightNode.isEmpty ? null : this.#stage(rightNode).cid;
-
-		return [leftCid, rightCid];
-	}
-
-	#squashTop(node: MSTNode, depth: number): MSTNode {
-		if (node.keys.length > 0) {
-			return node;
-		}
-
-		const subtree = node.subtrees[0]!;
-		if (subtree === null) {
-			return node;
-		}
-
-		const nextDepth = depth + 1;
-		if (nextDepth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
-		}
-
-		return this.#squashTop(this.#load(subtree), nextDepth);
-	}
-
-	#deleteRecursive(
-		node: MSTNode,
-		key: string,
-		keyHeight: number,
-		treeHeight: number,
-		depth: number,
-	): MSTNode | null {
-		if (keyHeight > treeHeight) {
-			return node.isEmpty ? null : node;
-		}
-
-		const idx = node.lowerBound(key);
-
-		if (keyHeight < treeHeight) {
-			const oldSubCid = node.subtrees[idx]!;
-			if (oldSubCid === null) {
-				return node.isEmpty ? null : node;
-			}
-
-			const nextDepth = depth + 1;
-			if (nextDepth > MAX_MST_DEPTH) {
-				throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
-			}
-
-			const updatedSub = this.#deleteRecursive(
-				this.#load(oldSubCid),
-				key,
-				keyHeight,
-				treeHeight - 1,
-				nextDepth,
-			);
-			const updatedSubCid = updatedSub === null ? null : updatedSub.cid;
-
-			if (updatedSubCid !== null && isSameCidLink(oldSubCid, updatedSubCid)) {
-				return node;
-			}
-
-			const updated = MSTNode._trusted(
-				node.keys,
-				node.values,
-				replaceAt(node.subtrees, idx, updatedSubCid),
-				node.height,
-			);
-
-			return updated.isEmpty ? null : this.#stage(updated);
-		}
-
-		if (idx === node.keys.length || node.keys[idx] !== key) {
-			return node.isEmpty ? null : node;
-		}
-
-		const merged = this.#merge(node.subtrees[idx]!, node.subtrees[idx + 1]!, depth);
-		const updated = MSTNode._trusted(
-			removeAt(node.keys, idx),
-			removeAt(node.values, idx),
-			[...node.subtrees.slice(0, idx), merged, ...node.subtrees.slice(idx + 2)],
-			keyHeight,
-		);
-
-		return updated.isEmpty ? null : this.#stage(updated);
-	}
-
-	#merge(leftCid: CidLink | null, rightCid: CidLink | null, depth: number): CidLink | null {
-		if (leftCid === null) {
-			return rightCid;
-		}
-		if (rightCid === null) {
-			return leftCid;
-		}
-
-		const nextDepth = depth + 1;
-		if (nextDepth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${nextDepth}`);
-		}
-
-		const left = this.#load(leftCid);
-		const right = this.#load(rightCid);
-
-		const leftHeight = left.height;
-		const rightHeight = right.height;
-
-		if (left.keys.length > 0 && right.keys.length > 0 && leftHeight !== rightHeight) {
-			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
-		}
-
-		const mergedBoundary = this.#merge(
-			left.subtrees[left.subtrees.length - 1]!,
-			right.subtrees[0]!,
-			nextDepth,
-		);
-
-		const merged = MSTNode._trusted(
-			[...left.keys, ...right.keys],
-			[...left.values, ...right.values],
-			[...left.subtrees.slice(0, -1), mergedBoundary, ...right.subtrees.slice(1)],
-			left.keys.length > 0 ? leftHeight : rightHeight,
-		);
-
-		return merged.isEmpty ? null : this.#stage(merged).cid;
-	}
-
-	#applyAt(
-		node: MSTNode | null,
-		height: number,
-		sorted: readonly PreparedMstOp[],
-		lo: number,
-		hi: number,
-		depth: number,
-	): CidLink | null {
-		if (depth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
-		}
-
-		if (node !== null && node.keys.length > 0 && node.height !== height) {
-			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
-		}
-
-		const oldKeys = node !== null ? node.keys : EMPTY_STRINGS;
-		const oldVals = node !== null ? node.values : EMPTY_CIDS;
-		const oldSubs = node !== null ? node.subtrees : EMPTY_SUBTREES;
-		const oldLen = oldKeys.length;
-
-		const newKeys: string[] = [];
-		const newVals: CidLink[] = [];
-		const newSubs: (CidLink | null)[] = [];
-
-		let oi = 0;
-		let opi = lo;
-		let nextAtLevel = lo;
-		let curSub: CidLink | null = oldSubs[0]!;
-		let changed = node === null;
-
-		const applyToSub = (subCid: CidLink | null, subLo: number, subHi: number): CidLink | null => {
-			if (
-				subLo >= subHi ||
-				height <= 0 ||
-				!hasOpAtOrBelow(sorted, subLo, subHi, height - 1, subCid === null)
-			) {
-				return subCid;
-			}
-
-			const subNode = subCid !== null ? this.#load(subCid) : null;
-			return this.#applyAt(subNode, height - 1, sorted, subLo, subHi, depth + 1);
-		};
-
-		while (opi < hi) {
-			const oldKey = oi < oldLen ? oldKeys[oi]! : null;
-
-			// advance monotonically so total scanning across the loop is O(oldLen + ops)
-			if (nextAtLevel < opi) {
-				nextAtLevel = opi;
-			}
-			nextAtLevel = advanceToOpAtHeight(sorted, nextAtLevel, hi, height, oldKey);
-
-			const hasOpAtLevel = nextAtLevel < hi;
-			const opKey = hasOpAtLevel ? sorted[nextAtLevel]!.key : '';
-
-			if (oldKey !== null && (!hasOpAtLevel || oldKey < opKey)) {
-				let splitIdx = opi;
-				while (splitIdx < nextAtLevel && sorted[splitIdx]!.key < oldKey) {
-					splitIdx++;
-				}
-
-				const updatedSub = applyToSub(curSub, opi, splitIdx);
-				if (!isSameNullableCidLink(updatedSub, curSub)) {
-					changed = true;
-				}
-				opi = splitIdx;
-
-				newSubs.push(updatedSub);
-				newKeys.push(oldKey);
-				newVals.push(oldVals[oi]!);
-				curSub = oldSubs[oi + 1]!;
-				oi++;
-			} else if (oldKey !== null && hasOpAtLevel && oldKey === opKey) {
-				const op = sorted[nextAtLevel]!;
-				const updatedLeft = applyToSub(curSub, opi, nextAtLevel);
-				if (!isSameNullableCidLink(updatedLeft, curSub)) {
-					changed = true;
-				}
-				opi = nextAtLevel + 1;
-
-				if (op.type === 'set') {
-					if (!isSameCidLink(oldVals[oi]!, op.value)) {
-						changed = true;
-					}
-
-					newSubs.push(updatedLeft);
-					newKeys.push(oldKey);
-					newVals.push(op.value);
-					curSub = oldSubs[oi + 1]!;
-				} else {
-					changed = true;
-					curSub = this.#merge(updatedLeft, oldSubs[oi + 1]!, depth);
-				}
-				oi++;
-			} else if (hasOpAtLevel) {
-				// guaranteed `type === 'set'` because nonexistent deletes at `height` are skipped above
-				const op = sorted[nextAtLevel]!;
-				if (op.type !== 'set') {
-					continue;
-				}
-				changed = true;
-
-				const [lHalf, rHalf] = this.#splitOnKey(curSub, op.key, depth);
-				const updatedLeft = applyToSub(lHalf, opi, nextAtLevel);
-				opi = nextAtLevel + 1;
-
-				newSubs.push(updatedLeft);
-				newKeys.push(op.key);
-				newVals.push(op.value);
-				curSub = rHalf;
-			} else {
-				const updatedLast = applyToSub(curSub, opi, hi);
-				if (!isSameNullableCidLink(updatedLast, curSub)) {
-					changed = true;
-				}
-				curSub = updatedLast;
-				opi = hi;
-			}
-		}
-
-		if (!changed && node !== null) {
-			return node.cid;
-		}
-
-		while (oi < oldLen) {
-			newSubs.push(curSub);
-			newKeys.push(oldKeys[oi]!);
-			newVals.push(oldVals[oi]!);
-			curSub = oldSubs[oi + 1]!;
-			oi++;
-		}
-		newSubs.push(curSub);
-
-		if (newKeys.length === 0 && newSubs[0] === null) {
-			return null;
-		}
-
-		return this.#stage(MSTNode._trusted(newKeys, newVals, newSubs, newKeys.length > 0 ? height : null)).cid;
-	}
-
-	// #endregion
 
 	// #region traversals & diff
 

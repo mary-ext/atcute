@@ -48,20 +48,19 @@ describe('buildMstFromEntries', () => {
 		}
 	});
 
-	it('produces the exact same root CID and block set as sequential Mst.set over 2,000 entries', () => {
+	it('produces the exact same root CID and block set as Mst.apply over 2,000 entries', () => {
 		const entries: [string, CidLink][] = Array.from({ length: 2_000 }, (_, i) => [
 			`app.bsky.feed.post/${String(i).padStart(6, '0')}`,
 			CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ i }))),
 		]);
 
 		const bulk = buildMstFromEntries(entries);
-		const sequential = Mst.empty().apply(entries.map(([key, value]) => ({ type: 'set', key, value })));
-		const seqBlocks = Mst.empty().diff(sequential).newBlocks;
+		const applied = Mst.empty().apply(entries.map(([key, value]) => ({ action: 'set', key, value })));
 
-		expect(bulk.root.$link).toBe(sequential.root.$link);
-		expect(bulk.blocks.size).toBe(seqBlocks.size);
+		expect(bulk.root.$link).toBe(applied.root.$link);
+		expect(bulk.blocks.size).toBe(applied.newBlocks.size);
 		expect([...bulk.blocks.cids()].map((c) => c.$link).toSorted()).toEqual(
-			[...seqBlocks.cids()].map((c) => c.$link).toSorted(),
+			[...applied.newBlocks.cids()].map((c) => c.$link).toSorted(),
 		);
 
 		const opened = Mst.open(bulk.blocks, bulk.root);

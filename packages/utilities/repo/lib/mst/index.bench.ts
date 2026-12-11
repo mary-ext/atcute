@@ -22,7 +22,7 @@ const keys = makeKeys(5_000);
 const buildSync = () => {
 	let tree = Mst.empty();
 	for (const key of keys) {
-		tree = tree.set(key, value);
+		tree = tree.apply([{ action: 'set', key, value }]).tree;
 	}
 	return tree;
 };
@@ -30,7 +30,7 @@ const buildSync = () => {
 const buildAsync = async () => {
 	let tree = AsyncMst.empty();
 	for (const key of keys) {
-		tree = await tree.set(key, value);
+		tree = (await tree.apply([{ action: 'set', key, value }])).tree;
 	}
 	return tree;
 };
