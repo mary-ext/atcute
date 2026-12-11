@@ -1284,4 +1284,50 @@ describe('SyncBlockSource ergonomics', () => {
 		const tree = Mst.open(source, built.root, { verifyBlocks: false });
 		expect(tree.get('app.bsky.feed.post/aaaa')?.$link).toBe(VALUE_CID.$link);
 	});
+
+	it('compacts chained unpersisted apply() overlays while keeping earlier handles intact', async () => {
+		let syncTree = Mst.empty(undefined, { cacheSize: 1 });
+		let asyncTree = AsyncMst.empty(undefined, { cacheSize: 1 });
+
+		const syncSnapshots: { tree: Mst; count: number }[] = [];
+		const asyncSnapshots: { tree: AsyncMst; count: number }[] = [];
+
+		for (let i = 0; i < 40; i++) {
+			const key = `app.bsky.feed.post/k${String(i).padStart(4, '0')}`;
+			const value = i % 2 === 0 ? VALUE_CID : VALUE_CID_2;
+			syncTree = syncTree.apply([{ action: 'set', key, value }]).tree;
+			asyncTree = (await asyncTree.apply([{ action: 'set', key, value }])).tree;
+
+			if (i === 9 || i === 24) {
+				syncSnapshots.push({ tree: syncTree, count: i + 1 });
+				asyncSnapshots.push({ tree: asyncTree, count: i + 1 });
+			}
+		}
+
+		// delete half the keys in chained single-op applies
+		for (let i = 0; i < 20; i++) {
+			const key = `app.bsky.feed.post/k${String(i).padStart(4, '0')}`;
+			syncTree = syncTree.apply([{ action: 'delete', key }]).tree;
+			asyncTree = (await asyncTree.apply([{ action: 'delete', key }])).tree;
+		}
+
+		syncTree.verify();
+		await asyncTree.verify();
+
+		expect(Array.from(syncTree.entries())).toHaveLength(20);
+		expect(await Array.fromAsync(asyncTree.entries())).toHaveLength(20);
+		expect(asyncTree.root.$link).toBe(syncTree.root.$link);
+
+		// earlier handles remain readable and diffable against the latest tree
+		for (const snap of syncSnapshots) {
+			snap.tree.verify();
+			expect(Array.from(snap.tree.entries())).toHaveLength(snap.count);
+			expect(snap.tree.diff(syncTree).ops.length).toBeGreaterThan(0);
+		}
+		for (const snap of asyncSnapshots) {
+			await snap.tree.verify();
+			expect(await Array.fromAsync(snap.tree.entries())).toHaveLength(snap.count);
+			expect((await snap.tree.diff(asyncTree)).ops.length).toBeGreaterThan(0);
+		}
+	});
 });

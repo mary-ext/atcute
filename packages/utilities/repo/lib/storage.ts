@@ -187,7 +187,17 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 * @returns block bytes, or null if not found
 	 */
 	get(cid: CidLink): Uint8Array | null {
-		const raw = CID.toLinkBytes(cid);
+		return this._getRaw(CID.toLinkBytes(cid));
+	}
+
+	/**
+	 * retrieves block bytes for raw CID bytes
+	 *
+	 * @param raw raw CID bytes
+	 * @returns block bytes, or null if not found
+	 * @internal
+	 */
+	_getRaw(raw: Uint8Array): Uint8Array | null {
 		if (this.#map.size > 0) {
 			const overlay = this.#map.get(raw);
 			if (overlay !== undefined) {
@@ -338,6 +348,16 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 		}
 
 		this.#map.set(rawCid, bytes);
+	}
+
+	/**
+	 * iterates over `[rawCid, bytes]` entries without wrapping CID links
+	 *
+	 * @returns iterator of `[rawCid, bytes]` tuples
+	 * @internal
+	 */
+	_rawEntries(): IterableIterator<[rawCid: Uint8Array, bytes: Uint8Array]> {
+		return this.#rawEntries();
 	}
 
 	*#rawEntries(): IterableIterator<[rawCid: Uint8Array, bytes: Uint8Array]> {

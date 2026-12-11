@@ -96,7 +96,7 @@ export class Mst {
 		cache.put(CID.toLinkBytes(EMPTY_NODE_CID), MSTNode.empty());
 
 		return new Mst(
-			new OverlaySyncSource(getEmptyBlockMap(), source),
+			OverlaySyncSource.extend(source, getEmptyBlockMap()),
 			EMPTY_NODE_CID,
 			verifyBlocks,
 			trusted,
@@ -160,7 +160,9 @@ export class Mst {
 		}
 
 		const nextSource =
-			outcome.newBlocks.size > 0 ? new OverlaySyncSource(outcome.newBlocks, this.#source) : this.#source;
+			outcome.newBlocks.size > 0
+				? OverlaySyncSource.extend(this.#source, outcome.newBlocks, outcome.removedNodes)
+				: this.#source;
 
 		return {
 			root: outcome.root,

@@ -444,70 +444,187 @@ export const applyPreparedOpsSync = (
 	};
 };
 
-// #region iterative overlay block sources
+// #region compacted overlay block sources
+
+const OVERLAY_COMPACT_RADIX = 8;
+const EMPTY_RAW: readonly Uint8Array[] = [];
+
+interface OverlayLayer {
+	readonly blocks: BlockMap | CidMap<Uint8Array>;
+	readonly retiredCids: readonly CidLink[];
+	readonly retiredRaw: readonly Uint8Array[];
+	readonly tier: number;
+}
+
+const getLayerBlock = (layer: OverlayLayer, raw: Uint8Array): Uint8Array | null => {
+	const blocks = layer.blocks;
+	if (blocks instanceof BlockMap) {
+		return blocks._getRaw(raw);
+	}
+	return blocks.get(raw) ?? null;
+};
+
+const mergeOverlayRun = (
+	layers: readonly OverlayLayer[],
+	start: number,
+	tier: number,
+	isBottom: boolean,
+): OverlayLayer => {
+	const merged = new CidMap<Uint8Array>();
+	let retired: CidMap<true> | null = null;
+
+	// walk newest-to-oldest so newer writes win and retired blocks are dropped in a single pass
+	for (let i = layers.length - 1; i >= start; i--) {
+		const layer = layers[i]!;
+		const entries = layer.blocks instanceof BlockMap ? layer.blocks._rawEntries() : layer.blocks.rawEntries();
+
+		for (const [raw, bytes] of entries) {
+			if (retired !== null && retired.delete(raw)) {
+				continue;
+			}
+			if (!merged.has(raw)) {
+				merged.set(raw, bytes);
+			}
+		}
+
+		const cids = layer.retiredCids;
+		for (let j = 0, cl = cids.length; j < cl; j++) {
+			const raw = CID.toLinkBytes(cids[j]!);
+			if (!merged.has(raw)) {
+				retired ??= new CidMap();
+				retired.set(raw, true);
+			}
+		}
+
+		const raws = layer.retiredRaw;
+		for (let j = 0, rl = raws.length; j < rl; j++) {
+			const raw = raws[j]!;
+			if (!merged.has(raw)) {
+				retired ??= new CidMap();
+				retired.set(raw, true);
+			}
+		}
+	}
+
+	let retiredRaw: readonly Uint8Array[] = EMPTY_RAW;
+	if (!isBottom && retired !== null && retired.size > 0) {
+		const out: Uint8Array[] = [];
+		for (const [raw] of retired.rawEntries()) {
+			out.push(raw);
+		}
+		retiredRaw = out;
+	}
+
+	return {
+		blocks: merged,
+		retiredCids: EMPTY_CIDS,
+		retiredRaw,
+		tier,
+	};
+};
+
+const extendOverlayLayers = (
+	existing: readonly OverlayLayer[],
+	blocks: BlockMap,
+	retired: readonly CidLink[],
+): OverlayLayer[] => {
+	if (existing.length === 0) {
+		return [{ blocks, retiredCids: EMPTY_CIDS, retiredRaw: EMPTY_RAW, tier: 0 }];
+	}
+
+	const layers = existing.slice();
+	layers.push({ blocks, retiredCids: retired, retiredRaw: EMPTY_RAW, tier: 0 });
+
+	// radix-8 tier compaction: 0 merges for <= 7 chained applies, O(log N) layers, and prunes superseded blocks
+	while (layers.length >= OVERLAY_COMPACT_RADIX) {
+		const topTier = layers[layers.length - 1]!.tier;
+		const start = layers.length - OVERLAY_COMPACT_RADIX;
+		if (layers[start]!.tier !== topTier) {
+			break;
+		}
+
+		const merged = mergeOverlayRun(layers, start, topTier + 1, start === 0);
+		layers.length = start;
+		layers.push(merged);
+	}
+
+	return layers;
+};
 
 /**
- * iterative read-only overlay over a {@link SyncBlockSource}; avoids recursive call stacks when chaining
- * multiple unpersisted {@link Mst.apply} calls
+ * size-tiered read-only overlay over a {@link SyncBlockSource}; keeps lookup depth O(log D) and prunes
+ * superseded intermediate blocks across chained unpersisted {@link Mst.apply} calls
  *
  * @internal
  */
 export class OverlaySyncSource implements SyncBlockSource {
-	readonly blocks: BlockMap;
-	readonly parent: SyncBlockSource;
+	readonly base: SyncBlockSource;
+	readonly layers: readonly OverlayLayer[];
 
-	constructor(blocks: BlockMap, parent: SyncBlockSource) {
-		this.blocks = blocks;
-		this.parent = parent;
+	constructor(base: SyncBlockSource, layers: readonly OverlayLayer[]) {
+		this.base = base;
+		this.layers = layers;
+	}
+
+	static extend(
+		parent: SyncBlockSource,
+		blocks: BlockMap,
+		retired: readonly CidLink[] = EMPTY_CIDS,
+	): OverlaySyncSource {
+		if (parent instanceof OverlaySyncSource) {
+			return new OverlaySyncSource(parent.base, extendOverlayLayers(parent.layers, blocks, retired));
+		}
+		return new OverlaySyncSource(parent, extendOverlayLayers([], blocks, retired));
 	}
 
 	get(cid: CidLink): Uint8Array | null {
-		const own = this.blocks.get(cid);
-		if (own !== null) {
-			return own;
-		}
-
-		let cur = this.parent;
-		while (cur instanceof OverlaySyncSource) {
-			const bytes = cur.blocks.get(cid);
+		const raw = CID.toLinkBytes(cid);
+		const layers = this.layers;
+		for (let i = layers.length - 1; i >= 0; i--) {
+			const bytes = getLayerBlock(layers[i]!, raw);
 			if (bytes !== null) {
 				return bytes;
 			}
-			cur = cur.parent;
 		}
-		return cur.get(cid);
+		return this.base.get(cid);
 	}
 }
 
 /**
- * iterative read-only overlay over an {@link AsyncBlockSource} that preserves `getMany` batching
+ * size-tiered read-only overlay over an {@link AsyncBlockSource} that preserves `getMany` batching
  *
  * @internal
  */
 export class OverlayAsyncSource implements AsyncBlockSource {
-	readonly blocks: BlockMap;
-	readonly parent: AsyncBlockSource;
+	readonly base: AsyncBlockSource;
+	readonly layers: readonly OverlayLayer[];
 
-	constructor(blocks: BlockMap, parent: AsyncBlockSource) {
-		this.blocks = blocks;
-		this.parent = parent;
+	constructor(base: AsyncBlockSource, layers: readonly OverlayLayer[]) {
+		this.base = base;
+		this.layers = layers;
+	}
+
+	static extend(
+		parent: AsyncBlockSource,
+		blocks: BlockMap,
+		retired: readonly CidLink[] = EMPTY_CIDS,
+	): OverlayAsyncSource {
+		if (parent instanceof OverlayAsyncSource) {
+			return new OverlayAsyncSource(parent.base, extendOverlayLayers(parent.layers, blocks, retired));
+		}
+		return new OverlayAsyncSource(parent, extendOverlayLayers([], blocks, retired));
 	}
 
 	async get(cid: CidLink): Promise<Uint8Array | null> {
-		const own = this.blocks.get(cid);
-		if (own !== null) {
-			return own;
-		}
-
-		let cur = this.parent;
-		while (cur instanceof OverlayAsyncSource) {
-			const bytes = cur.blocks.get(cid);
+		const raw = CID.toLinkBytes(cid);
+		const layers = this.layers;
+		for (let i = layers.length - 1; i >= 0; i--) {
+			const bytes = getLayerBlock(layers[i]!, raw);
 			if (bytes !== null) {
 				return bytes;
 			}
-			cur = cur.parent;
 		}
-		return await cur.get(cid);
+		return await this.base.get(cid);
 	}
 
 	async getMany(cids: readonly CidLink[]): Promise<(Uint8Array | null)[]> {
@@ -515,19 +632,15 @@ export class OverlayAsyncSource implements AsyncBlockSource {
 		const results: (Uint8Array | null)[] = Array.from({ length: len }, () => null);
 		const remainingIndices: number[] = [];
 		const remainingCids: CidLink[] = [];
-
-		const layers: BlockMap[] = [this.blocks];
-		let base = this.parent;
-		while (base instanceof OverlayAsyncSource) {
-			layers.push(base.blocks);
-			base = base.parent;
-		}
+		const layers = this.layers;
+		const layerCount = layers.length;
 
 		for (let i = 0; i < len; i++) {
 			const cid = cids[i]!;
+			const raw = CID.toLinkBytes(cid);
 			let found: Uint8Array | null = null;
-			for (let l = 0, ll = layers.length; l < ll; l++) {
-				const bytes = layers[l]!.get(cid);
+			for (let l = layerCount - 1; l >= 0; l--) {
+				const bytes = getLayerBlock(layers[l]!, raw);
 				if (bytes !== null) {
 					found = bytes;
 					break;
@@ -543,6 +656,7 @@ export class OverlayAsyncSource implements AsyncBlockSource {
 		}
 
 		if (remainingCids.length > 0) {
+			const base = this.base;
 			const fetched =
 				base.getMany !== undefined
 					? await base.getMany(remainingCids)
