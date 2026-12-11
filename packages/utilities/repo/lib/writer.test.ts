@@ -12,7 +12,7 @@ import { AsyncMst } from './mst/async.ts';
 import { EMPTY_NODE_CID } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import { type AsyncBlockSource, BlockMap } from './storage.ts';
-import { verifyExclusion, verifyInclusion, verifyInductiveCommit, verifyRecord } from './verify.ts';
+import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify.ts';
 import {
 	buildRecordProofCar,
 	buildRecordProofCarAsync,
@@ -193,8 +193,15 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			collection: 'app.bsky.feed.post',
 			rkey: '3k0001',
 		});
-		const { blocks: excBlocks } = BlockMap.fromCar(exclusionCar);
-		expect(() => verifyExclusion(excBlocks, c3.data, 'app.bsky.feed.post/3k0001')).not.toThrow();
+		const verifiedExc = await verifyRecordProof({
+			did,
+			collection: 'app.bsky.feed.post',
+			rkey: '3k0001',
+			publicKey: keypair,
+			carBytes: exclusionCar,
+		});
+		expect(verifiedExc.status).toBe('absent');
+		expect(verifiedExc.commitCid.$link).toBe(e3.cid.$link);
 
 		// 5. delete all remaining records -> tree returns to EMPTY_NODE_CID
 		const s4 = stageWrites({
@@ -369,8 +376,8 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			}),
 		).toThrow(RepoError);
 
-		// verifyInclusion confirms initial key still intact
-		expect(verifyInclusion(db, initial.data, 'app.bsky.feed.post/a').$link).toBe(initial.ops[0]!.cid!.$link);
+		// Mst.get confirms initial key still intact
+		expect(Mst.open(db, initial.data).get('app.bsky.feed.post/a')?.$link).toBe(initial.ops[0]!.cid!.$link);
 
 		// stageWritesAsync rejects duplicate paths before querying blocks and coalesces concurrent root loads
 		let getCalls = 0;

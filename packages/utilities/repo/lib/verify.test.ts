@@ -8,14 +8,14 @@ import { describe, expect, it } from 'vitest';
 import {
 	BlockMismatchError,
 	CommitVerificationError,
+	InvalidMstNodeError,
 	InvalidProofError,
 	MissingBlockError,
 } from './errors.ts';
-import { EMPTY_NODE_CID } from './mst/node.ts';
-import { Mst } from './mst/sync.ts';
+import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { BlockMap } from './storage.ts';
-import { verifyExclusion, verifyInclusion, verifyInductiveCommit } from './verify.ts';
-import { prepareCommit } from './writer.ts';
+import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify.ts';
+import { buildRecordProofCar, prepareCommit } from './writer.ts';
 
 const permutations = <T>(items: readonly T[]): T[][] => {
 	if (items.length <= 1) {
@@ -33,34 +33,117 @@ const permutations = <T>(items: readonly T[]): T[][] => {
 	return result;
 };
 
-describe('verifyInclusion / verifyExclusion', () => {
-	it('verifies inclusion and exclusion proofs and rejects false claims or tampered blocks', () => {
-		const val = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ text: 'hello' })));
-		const { tree } = Mst.empty().apply([
-			{ action: 'set', key: 'app.bsky.feed.post/aaaa', value: val },
-			{ action: 'set', key: 'app.bsky.feed.post/cccc', value: val },
-		]);
+describe('verifyRecordProof', () => {
+	it('distinguishes present, proven absent, missing path node, missing record block, and bound violations', async () => {
+		const keypair = await P256PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:recordprooftest123456';
+		const db = new BlockMap();
 
-		const incProof = tree.proof('app.bsky.feed.post/aaaa');
-		expect(verifyInclusion(incProof.blocks, tree.root, 'app.bsky.feed.post/aaaa').$link).toBe(val.$link);
-		expect(() => verifyExclusion(incProof.blocks, tree.root, 'app.bsky.feed.post/aaaa')).toThrow(
-			InvalidProofError,
+		const c1 = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			blocks: db,
+			signer: keypair,
+			writes: [
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'aaaa', record: { text: 'hello' } },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'cccc', record: { text: 'world' } },
+			],
+		});
+		for (const [cid, bytes] of c1.newBlocks.entries()) {
+			db.set(cid, bytes);
+		}
+
+		// 1. proven present
+		const incCar = buildRecordProofCar({
+			blocks: db,
+			commitBytes: c1.commitBytes,
+			collection: 'app.bsky.feed.post',
+			rkey: 'aaaa',
+		});
+		const present = await verifyRecordProof({
+			carBytes: incCar,
+			collection: 'app.bsky.feed.post',
+			rkey: 'aaaa',
+			did,
+			publicKey: keypair,
+		});
+		expect(present.status).toBe('present');
+		if (present.status === 'present') {
+			expect(present.cid.$link).toBe(c1.ops[0]!.cid!.$link);
+			expect(present.record).toEqual({ text: 'hello' });
+			expect(CBOR.decode(present.bytes)).toEqual({ text: 'hello' });
+			expect(present.commitCid.$link).toBe(c1.cid.$link);
+			expect(present.commit.rev).toBe('3l5q5fjentc2a');
+		}
+
+		// 2. proven absent (null subtree reached)
+		const excCar = buildRecordProofCar({
+			blocks: db,
+			commitBytes: c1.commitBytes,
+			collection: 'app.bsky.feed.post',
+			rkey: 'bbbb',
+		});
+		const absent = await verifyRecordProof({
+			carBytes: excCar,
+			collection: 'app.bsky.feed.post',
+			rkey: 'bbbb',
+			did,
+			publicKey: keypair,
+		});
+		expect(absent.status).toBe('absent');
+		expect(absent.commitCid.$link).toBe(c1.cid.$link);
+		expect(absent.commit.rev).toBe('3l5q5fjentc2a');
+
+		// verifyRecord throws InvalidProofError on proven absence
+		await expect(
+			verifyRecord({
+				carBytes: excCar,
+				collection: 'app.bsky.feed.post',
+				rkey: 'bbbb',
+				did,
+				publicKey: keypair,
+			}),
+		).rejects.toThrow(InvalidProofError);
+
+		// 3. missing MST path node throws MissingBlockError (NOT status: 'absent')
+		const missingNodeCar = CAR.writeCar([c1.cid], new BlockMap([[c1.cid, c1.commitBytes]]));
+		await expect(
+			verifyRecordProof({ carBytes: missingNodeCar, collection: 'app.bsky.feed.post', rkey: 'bbbb' }),
+		).rejects.toThrow(MissingBlockError);
+
+		// 4. missing record block throws MissingBlockError (NOT status: 'absent')
+		const { blocks: incBlocks } = BlockMap.fromCar(incCar);
+		incBlocks.delete(c1.ops[0]!.cid!);
+		const missingRecCar = CAR.writeCar([c1.cid], incBlocks);
+		await expect(
+			verifyRecordProof({ carBytes: missingRecCar, collection: 'app.bsky.feed.post', rkey: 'aaaa' }),
+		).rejects.toThrow(MissingBlockError);
+
+		// 5. child key violating parent (lpath, rpath) bounds throws InvalidMstNodeError
+		const valCid = c1.ops[0]!.cid!;
+		const badChild = MSTNode._trusted(['app.bsky.feed.post/zzzz'], [valCid], [null, null], 0);
+		const badRoot = MSTNode._trusted(['app.bsky.feed.post/mmmm'], [valCid], [badChild.cid, null], 1);
+		const badCommitBytes = CBOR.encode({
+			version: 3,
+			did,
+			data: badRoot.cid,
+			rev: '3l5q5fjentc2b',
+			prev: null,
+			sig: CBOR.toBytes(new Uint8Array(64)),
+		});
+		const badCommitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, badCommitBytes));
+		const badCar = CAR.writeCar(
+			[badCommitCid],
+			new BlockMap([
+				[badCommitCid, badCommitBytes],
+				[badRoot.cid, badRoot.bytes],
+				[badChild.cid, badChild.bytes],
+			]),
 		);
-
-		const excProof = tree.proof('app.bsky.feed.post/bbbb');
-		expect(() => verifyExclusion(excProof.blocks, tree.root, 'app.bsky.feed.post/bbbb')).not.toThrow();
-		expect(() => verifyInclusion(excProof.blocks, tree.root, 'app.bsky.feed.post/bbbb')).toThrow(
-			InvalidProofError,
-		);
-
-		// missing root block throws MissingBlockError
-		expect(() => verifyExclusion(new BlockMap(), tree.root, 'app.bsky.feed.post/bbbb')).toThrow(
-			MissingBlockError,
-		);
-
-		// tampered proof block throws BlockMismatchError
-		const tampered = new BlockMap([[tree.root, CBOR.encode({ e: [], l: null })]]);
-		expect(() => verifyExclusion(tampered, tree.root, 'app.bsky.feed.post/bbbb')).toThrow(BlockMismatchError);
+		await expect(
+			verifyRecordProof({ carBytes: badCar, collection: 'app.bsky.feed.post', rkey: 'aaaa' }),
+		).rejects.toThrow(InvalidMstNodeError);
 	});
 });
 

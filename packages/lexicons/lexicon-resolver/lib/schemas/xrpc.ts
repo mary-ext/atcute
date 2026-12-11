@@ -132,7 +132,7 @@ export class LexiconSchemaResolver {
 
 		return {
 			uri: `at://${authority}/${LEXICON_SCHEMA_COLLECTION}/${nsid}`,
-			cid: verifiedRecord.cid,
+			cid: verifiedRecord.cid.$link,
 			rawSchema: verifiedRecord.record,
 			schema: schema,
 		};

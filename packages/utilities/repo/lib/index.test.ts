@@ -688,10 +688,12 @@ describe('verifyRecord', () => {
 
 		const result = await verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' });
 
-		expect(result.cid).toBe(toString(recordCid));
+		expect(result.cid.$link).toBe(toString(recordCid));
+		expect(result.bytes).toEqual(recordData);
 		expect(result.record).toEqual({ $type: 'app.bsky.feed.post', text: 'hi' });
 		expect(result.commit.did).toBe('did:plc:test');
 		expect(result.commit.rev).toBe('1');
+		expect(result.commitCid.$link).toMatch(/^bafyrei/);
 	});
 
 	it('descends sub-trees to find a nested record', async () => {
@@ -735,7 +737,7 @@ describe('verifyRecord', () => {
 		);
 
 		const result = await verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' });
-		expect(result.cid).toBe(CID.toString(recordCid));
+		expect(result.cid.$link).toBe(CID.toString(recordCid));
 	});
 
 	it('throws CommitVerificationError when the commit did does not match', async () => {

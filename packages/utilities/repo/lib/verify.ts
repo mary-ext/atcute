@@ -2,7 +2,6 @@ import type { CarEntry } from '@atcute/car';
 import * as CAR from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
-import type { AtprotoDid } from '@atcute/lexicons/syntax';
 
 import { type CommitVerifier, decodeCommit, verifyCommitSignature } from './commit.ts';
 import {
@@ -16,24 +15,52 @@ import { MAX_MST_DEPTH, assertMstKey, parseMstKey } from './mst/key.ts';
 import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
-import { BlockMap, type SyncBlockSource, assertDagCborCid, verifyBlockBytes } from './storage.ts';
+import { NodeWalker } from './mst/walker.ts';
+import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, isDecodedCommit } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 
 /** result returned by {@link verifyRecord} */
 export interface VerifiedRecord {
 	/** record CID */
-	cid: string;
+	cid: CidLink;
+	/** raw record DAG-CBOR bytes */
+	bytes: Uint8Array;
 	/** decoded record */
 	record: unknown;
 	/** verified commit */
 	commit: Commit;
+	/** verified commit CID */
+	commitCid: CidLink;
 }
 
-/** options for {@link verifyRecord} */
+/** result returned by {@link verifyRecordProof} */
+export type VerifiedRecordProof =
+	| {
+			status: 'present';
+			/** record CID */
+			cid: CidLink;
+			/** raw record DAG-CBOR bytes */
+			bytes: Uint8Array;
+			/** decoded record */
+			record: unknown;
+			/** verified commit */
+			commit: Commit;
+			/** verified commit CID */
+			commitCid: CidLink;
+	  }
+	| {
+			status: 'absent';
+			/** verified commit */
+			commit: Commit;
+			/** verified commit CID */
+			commitCid: CidLink;
+	  };
+
+/** options for {@link verifyRecordProof} and {@link verifyRecord} */
 export interface VerifyRecordOptions {
 	/** expected repository DID */
-	did?: AtprotoDid;
+	did?: string;
 	/** target record collection */
 	collection: string;
 	/** target record key */
@@ -137,24 +164,35 @@ export interface VerifiedInductiveCommit {
 }
 
 /**
- * verifies a record inclusion proof in a repository CAR and returns the record. does not validate MST shape
- * outside the record's path.
+ * verifies a record inclusion or exclusion proof in a repository CAR.
+ *
+ * returns `{ status: 'present', ... }` when the record is proven present under the commit's MST root, or `{
+ * status: 'absent', ... }` when descending the signed path reaches a null subtree. missing path nodes or
+ * record blocks throw {@link MissingBlockError} rather than reporting absence.
+ *
+ * only blocks along the target record's path are hashed and decoded: partial proof CARs intentionally omit
+ * sibling subtrees, and MST structure outside the descended path does not affect the inclusion or absence of
+ * the target key.
  *
  * @param options verification options
- * @returns record CID, decoded record, and verified commit
+ * @returns discriminated proof result (`present` or `absent`) with verified commit metadata
+ * @throws {InvalidMstKeyError} if `collection/rkey` is not a valid MST key
  * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
- * @throws {InvalidProofError} if the proof is empty or the record is not found
- * @throws {MissingBlockError} if the root commit block is missing
- * @throws {InvalidMstNodeError} if a descended MST node is invalid
- * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
+ * @throws {InvalidProofError} if the CAR has no roots or blocks
+ * @throws {MissingBlockError} if the commit block, a path MST node, or the record block is missing
+ * @throws {InvalidMstNodeError} if a descended MST node is malformed or violates key bounds
+ * @throws {CAR.CarBlockMismatchError} if a descended block does not match its CID
  */
-export const verifyRecord = async ({
+export const verifyRecordProof = async ({
 	did,
 	collection,
 	rkey,
 	publicKey,
 	carBytes,
-}: VerifyRecordOptions): Promise<VerifiedRecord> => {
+}: VerifyRecordOptions): Promise<VerifiedRecordProof> => {
+	const targetKey = `${collection}/${rkey}`;
+	assertMstKey(targetKey);
+
 	// index blocks without hashing them; the descent verifies each block it actually reads, so an unrelated
 	// bad block never costs work and partial proofs (with unlinked blocks omitted) are fine
 	const { roots, lookup, blockCount } = openCarLookup(carBytes, { verifyBlocks: false });
@@ -166,15 +204,15 @@ export const verifyRecord = async ({
 		throw new InvalidProofError(`car must have at least one block`);
 	}
 
-	const root = roots[0]!;
-	const commitEntry = loadVerified(lookup, root);
+	const commitCid = roots[0]!;
+	const commitEntry = loadVerified(lookup, commitCid);
 	if (commitEntry === undefined) {
-		throw new MissingBlockError(root.$link, 'commit');
+		throw new MissingBlockError(commitCid.$link, 'commit');
 	}
 
 	const commit = CBOR.decode(commitEntry.bytes);
 	if (!isDecodedCommit(commit)) {
-		throw new CommitVerificationError(`expected commit block; cid=${root.$link}`);
+		throw new CommitVerificationError(`expected commit block; cid=${commitCid.$link}`);
 	}
 
 	if (did !== undefined && commit.did !== did) {
@@ -188,58 +226,53 @@ export const verifyRecord = async ({
 		}
 	}
 
-	const targetKey = `${collection}/${rkey}`;
 	const found = descend(lookup, commit.data, targetKey);
 	if (found === null) {
-		throw new InvalidProofError(`could not find record in car`);
+		return {
+			status: 'absent',
+			commit,
+			commitCid,
+		};
 	}
 
 	return {
+		status: 'present',
 		cid: found.cid,
+		bytes: found.bytes,
 		record: found.record,
 		commit,
+		commitCid,
 	};
 };
 
 /**
- * verifies that `key` is present in the MST and returns its value CID
+ * verifies a record inclusion proof in a repository CAR and returns the record.
  *
- * @param source block source containing the proof blocks
- * @param root root MST node CID
- * @param key MST key (`collection/rkey`)
- * @returns record value CID
- * @throws {InvalidProofError} if `key` is absent
- * @throws {MissingBlockError} if a required node block is missing
- * @throws {BlockMismatchError} if a block does not match its CID
- * @throws {InvalidMstNodeError} if a descended node is invalid
+ * thin wrapper over {@link verifyRecordProof} that throws {@link InvalidProofError} when the record is proven
+ * absent.
+ *
+ * @param options verification options
+ * @returns record CID, raw bytes, decoded record, and verified commit metadata
+ * @throws {InvalidMstKeyError} if `collection/rkey` is not a valid MST key
+ * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
+ * @throws {InvalidProofError} if the proof is empty or the record is proven absent
+ * @throws {MissingBlockError} if the commit block, a path MST node, or the record block is missing
+ * @throws {InvalidMstNodeError} if a descended MST node is malformed or violates key bounds
+ * @throws {CAR.CarBlockMismatchError} if a descended block does not match its CID
  */
-export const verifyInclusion = (source: SyncBlockSource, root: CidLink, key: string): CidLink => {
-	const tree = Mst.open(source, root);
-	const value = tree.get(key);
-	if (value === null) {
-		throw new InvalidProofError(`key not present in mst; key=${key}`);
+export const verifyRecord = async (options: VerifyRecordOptions): Promise<VerifiedRecord> => {
+	const result = await verifyRecordProof(options);
+	if (result.status === 'absent') {
+		throw new InvalidProofError(`could not find record in car`);
 	}
 
-	return value;
-};
-
-/**
- * verifies that `key` is absent from the MST
- *
- * @param source block source containing the proof blocks
- * @param root root MST node CID
- * @param key MST key (`collection/rkey`)
- * @throws {InvalidProofError} if `key` is present
- * @throws {MissingBlockError} if a required node block is missing
- * @throws {BlockMismatchError} if a block does not match its CID
- * @throws {InvalidMstNodeError} if a descended node is invalid
- */
-export const verifyExclusion = (source: SyncBlockSource, root: CidLink, key: string): void => {
-	const tree = Mst.open(source, root);
-	const value = tree.get(key);
-	if (value !== null) {
-		throw new InvalidProofError(`key is present in mst; key=${key}`);
-	}
+	return {
+		cid: result.cid,
+		bytes: result.bytes,
+		record: result.record,
+		commit: result.commit,
+		commitCid: result.commitCid,
+	};
 };
 
 /**
@@ -463,8 +496,10 @@ const descend = (
 	lookup: CarBlockLookup,
 	pointer: CidLink,
 	targetKey: string,
-): { cid: string; record: unknown } | null => {
+): { cid: CidLink; bytes: Uint8Array; record: unknown } | null => {
 	let cur: CidLink | null = pointer;
+	let lpath = NodeWalker.PATH_MIN;
+	let rpath = NodeWalker.PATH_MAX;
 	let d = 0;
 
 	while (cur !== null) {
@@ -474,14 +509,42 @@ const descend = (
 
 		const block = loadVerified(lookup, cur);
 		if (block === undefined) {
-			// a node on the path is absent (e.g. a proof that does not cover this key)
-			return null;
+			throw new MissingBlockError(cur.$link, 'mst-node');
 		}
 
 		const node = deserializeMstNode(block.bytes, false, cur);
+		if (d > 0 && node.isEmpty) {
+			throw new InvalidMstNodeError(`non-root mst node cannot be empty`, cur.$link);
+		}
+
+		const keys = node.keys;
+		const len = keys.length;
+		if (len > 0) {
+			if (keys[0]! <= lpath) {
+				throw new InvalidMstNodeError(
+					`mst child key violates lower bound; key=${keys[0]}; lpath=${lpath}`,
+					cur.$link,
+				);
+			}
+			const lastKey = keys[len - 1]!;
+			if (lastKey >= rpath) {
+				throw new InvalidMstNodeError(
+					`mst child key violates upper bound; key=${lastKey}; rpath=${rpath}`,
+					cur.$link,
+				);
+			}
+		}
+
 		const idx = node.lowerBound(targetKey);
-		if (idx < node.keys.length && node.keys[idx] === targetKey) {
+		if (idx < len && keys[idx] === targetKey) {
 			return loadRecord(lookup, node.values[idx]!);
+		}
+
+		if (idx > 0) {
+			lpath = keys[idx - 1]!;
+		}
+		if (idx < len) {
+			rpath = keys[idx]!;
 		}
 
 		cur = node.subtrees[idx]!;
@@ -491,11 +554,14 @@ const descend = (
 	return null;
 };
 
-const loadRecord = (lookup: CarBlockLookup, pointer: CidLink): { cid: string; record: unknown } | null => {
+const loadRecord = (
+	lookup: CarBlockLookup,
+	pointer: CidLink,
+): { cid: CidLink; bytes: Uint8Array; record: unknown } => {
 	const block = loadVerified(lookup, pointer);
 	if (block === undefined) {
-		return null;
+		throw new MissingBlockError(pointer.$link, 'record');
 	}
 
-	return { cid: pointer.$link, record: CBOR.decode(block.bytes) };
+	return { cid: pointer, bytes: block.bytes, record: CBOR.decode(block.bytes) };
 };
