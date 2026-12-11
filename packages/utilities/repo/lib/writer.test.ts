@@ -19,6 +19,8 @@ import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify
 import {
 	buildRecordProofCar,
 	buildRecordProofCarAsync,
+	buildRecordProofCarFromTree,
+	buildRecordProofCarFromTreeAsync,
 	exportRepoCar,
 	exportRepoCarAsync,
 	prepareCommit,
@@ -528,5 +530,108 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		expect(() => Array.from(exportRepoCar({ blocks: tamperedDb, commitCid: populated.cid }))).toThrow(
 			BlockMismatchError,
 		);
+	});
+
+	it('builds the same proof CARs from a reused tree handle (sync and async)', async () => {
+		const keypair = await Secp256k1PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:prooftree1234567890abcd';
+		const db = new BlockMap();
+
+		const first = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			blocks: db,
+			signer: keypair,
+			writes: Array.from({ length: 60 }, (_, i) => ({
+				action: 'create' as const,
+				collection: 'app.bsky.feed.post',
+				rkey: `k${String(i).padStart(4, '0')}`,
+				record: { $type: 'app.bsky.feed.post', text: `post ${i}` },
+			})),
+		});
+		persistCommit(db, first.newBlocks, first.removedNodes);
+
+		const second = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2b',
+			prevData: first.data,
+			blocks: db,
+			signer: keypair,
+			writes: [{ action: 'delete', collection: 'app.bsky.feed.post', rkey: 'k0007' }],
+		});
+		persistCommit(db, second.newBlocks, second.removedNodes);
+
+		const tree = Mst.open(db, second.data);
+		const asyncTree = AsyncMst.open(toAsyncSource(db), second.data);
+
+		// present, deleted, and never-existing keys
+		for (const rkey of ['k0000', 'k0031', 'k0059', 'k0007', 'zzzz']) {
+			const expected = buildRecordProofCar({
+				blocks: db,
+				commitBytes: second.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey,
+			});
+			const fromTree = buildRecordProofCarFromTree({
+				tree,
+				blocks: db,
+				commitBytes: second.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey,
+			});
+			const fromAsyncTree = await buildRecordProofCarFromTreeAsync({
+				tree: asyncTree,
+				blocks: toAsyncSource(db),
+				commitBytes: second.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey,
+			});
+			expect(fromTree).toEqual(expected);
+			expect(fromAsyncTree).toEqual(expected);
+
+			const verified = await verifyRecordProof({
+				did,
+				collection: 'app.bsky.feed.post',
+				rkey,
+				publicKey: keypair,
+				carBytes: fromTree,
+			});
+			expect(verified.status).toBe(rkey === 'k0007' || rkey === 'zzzz' ? 'absent' : 'present');
+		}
+
+		// a tree from another commit is rejected rather than producing an unverifiable proof
+		const staleTree = Mst.open(db, first.data);
+		expect(() =>
+			buildRecordProofCarFromTree({
+				tree: staleTree,
+				blocks: db,
+				commitBytes: second.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey: 'k0000',
+			}),
+		).toThrow(RepoError);
+		await expect(
+			buildRecordProofCarFromTreeAsync({
+				tree: AsyncMst.open(toAsyncSource(db), first.data),
+				blocks: toAsyncSource(db),
+				commitBytes: second.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey: 'k0000',
+			}),
+		).rejects.toThrow(RepoError);
+
+		// the record block is still checked against its CID
+		const tamperedDb = new BlockMap(db.entries());
+		tamperedDb.set(first.ops[0]!.cid!, CBOR.encode({ tampered: true }));
+		expect(() =>
+			buildRecordProofCarFromTree({
+				tree,
+				blocks: tamperedDb,
+				commitBytes: second.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey: 'k0000',
+			}),
+		).toThrow(BlockMismatchError);
 	});
 });

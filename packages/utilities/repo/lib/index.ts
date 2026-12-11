@@ -53,6 +53,8 @@ export {
 } from './verify.ts';
 export {
 	type BuildRecordProofCarAsyncOptions,
+	type BuildRecordProofCarFromTreeAsyncOptions,
+	type BuildRecordProofCarFromTreeOptions,
 	type BuildRecordProofCarOptions,
 	type ExportRepoCarAsyncOptions,
 	type ExportRepoCarOptions,
@@ -65,6 +67,8 @@ export {
 	type StagedCommit,
 	buildRecordProofCar,
 	buildRecordProofCarAsync,
+	buildRecordProofCarFromTree,
+	buildRecordProofCarFromTreeAsync,
 	exportRepoCar,
 	exportRepoCarAsync,
 	prepareCommit,

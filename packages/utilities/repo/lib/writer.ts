@@ -180,6 +180,46 @@ export interface BuildRecordProofCarAsyncOptions extends MstOptions {
 	rkey: string;
 }
 
+/** options for {@link buildRecordProofCarFromTree} */
+export interface BuildRecordProofCarFromTreeOptions {
+	/** MST handle rooted at the commit's `data` CID */
+	tree: Mst;
+	/** block source holding record blocks */
+	blocks: SyncBlockSource;
+	/** encoded signed commit bytes */
+	commitBytes: Uint8Array;
+	/** target record collection */
+	collection: string;
+	/** target record key */
+	rkey: string;
+	/**
+	 * verify the record block against its CID; MST nodes follow the tree's own setting
+	 *
+	 * @default true
+	 */
+	verifyBlocks?: boolean;
+}
+
+/** options for {@link buildRecordProofCarFromTreeAsync} */
+export interface BuildRecordProofCarFromTreeAsyncOptions {
+	/** async MST handle rooted at the commit's `data` CID */
+	tree: AsyncMst;
+	/** async block source holding record blocks */
+	blocks: AsyncBlockSource;
+	/** encoded signed commit bytes */
+	commitBytes: Uint8Array;
+	/** target record collection */
+	collection: string;
+	/** target record key */
+	rkey: string;
+	/**
+	 * verify the record block against its CID; MST nodes follow the tree's own setting
+	 *
+	 * @default true
+	 */
+	verifyBlocks?: boolean;
+}
+
 /** options for {@link exportRepoCar} */
 export interface ExportRepoCarOptions {
 	/** block source holding the commit, MST nodes, and record blocks */
@@ -398,25 +438,35 @@ export const buildRecordProofCar = ({
 	cacheSize,
 }: BuildRecordProofCarOptions): Uint8Array<ArrayBuffer> => {
 	const commit = decodeCommit(commitBytes);
-	const commitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, commitBytes));
-
 	const tree = Mst.open(blocks, commit.data, { verifyBlocks, trusted, cacheSize });
-	const { value, blocks: proofBlocks } = tree.proof(`${collection}/${rkey}`);
 
-	proofBlocks.set(commitCid, commitBytes);
+	return writeRecordProofCar(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks ?? true);
+};
 
-	if (value !== null) {
-		const recordBytes = blocks.get(value);
-		if (recordBytes === null) {
-			throw new MissingBlockError(value.$link, 'record');
-		}
-		if (verifyBlocks ?? true) {
-			verifyBlockBytes(value, recordBytes);
-		}
-		proofBlocks.set(value, recordBytes);
-	}
+/**
+ * builds a CAR v1 inclusion or exclusion proof for a record from an already-open MST handle.
+ *
+ * reusing one handle across calls keeps decoded nodes in its cache, so serving many proofs against the same
+ * commit avoids re-reading and re-hashing the upper MST nodes each time.
+ *
+ * @param options proof options
+ * @returns CAR v1 bytes
+ * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
+ * @throws {RepoError} if `tree` is not rooted at the commit's `data` CID
+ * @throws {MissingBlockError} if a required block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
+ */
+export const buildRecordProofCarFromTree = ({
+	tree,
+	blocks,
+	commitBytes,
+	collection,
+	rkey,
+	verifyBlocks = true,
+}: BuildRecordProofCarFromTreeOptions): Uint8Array<ArrayBuffer> => {
+	assertTreeMatchesCommit(tree.root, decodeCommit(commitBytes));
 
-	return CAR.writeCar([commitCid], proofBlocks);
+	return writeRecordProofCar(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks);
 };
 
 /**
@@ -438,19 +488,86 @@ export const buildRecordProofCarAsync = async ({
 	cacheSize,
 }: BuildRecordProofCarAsyncOptions): Promise<Uint8Array<ArrayBuffer>> => {
 	const commit = decodeCommit(commitBytes);
-	const commitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, commitBytes));
-
 	const tree = AsyncMst.open(blocks, commit.data, { verifyBlocks, trusted, cacheSize });
-	const { value, blocks: proofBlocks } = await tree.proof(`${collection}/${rkey}`);
 
+	return writeRecordProofCarAsync(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks ?? true);
+};
+
+/**
+ * asynchronously builds a CAR v1 inclusion or exclusion proof for a record from an already-open MST handle.
+ *
+ * reusing one handle across calls keeps decoded nodes in its cache, so serving many proofs against the same
+ * commit avoids re-reading and re-hashing the upper MST nodes each time.
+ *
+ * @param options proof options
+ * @returns CAR v1 bytes
+ * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
+ * @throws {RepoError} if `tree` is not rooted at the commit's `data` CID
+ * @throws {MissingBlockError} if a required block is missing
+ * @throws {BlockMismatchError} if a block does not match its CID
+ */
+export const buildRecordProofCarFromTreeAsync = async ({
+	tree,
+	blocks,
+	commitBytes,
+	collection,
+	rkey,
+	verifyBlocks = true,
+}: BuildRecordProofCarFromTreeAsyncOptions): Promise<Uint8Array<ArrayBuffer>> => {
+	assertTreeMatchesCommit(tree.root, decodeCommit(commitBytes));
+
+	return writeRecordProofCarAsync(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks);
+};
+
+const assertTreeMatchesCommit = (root: CidLink, commit: Commit): void => {
+	if (!isSameCidLink(root, commit.data)) {
+		throw new RepoError(
+			`tree root does not match commit data; root=${root.$link}; data=${commit.data.$link}`,
+		);
+	}
+};
+
+const writeRecordProofCar = (
+	tree: Mst,
+	blocks: SyncBlockSource,
+	commitBytes: Uint8Array,
+	key: string,
+	verifyBlocks: boolean,
+): Uint8Array<ArrayBuffer> => {
+	const { value, blocks: proofBlocks } = tree.proof(key);
+	const recordBytes = value !== null ? blocks.get(value) : null;
+
+	return finishRecordProofCar(commitBytes, proofBlocks, value, recordBytes, verifyBlocks);
+};
+
+const writeRecordProofCarAsync = async (
+	tree: AsyncMst,
+	blocks: AsyncBlockSource,
+	commitBytes: Uint8Array,
+	key: string,
+	verifyBlocks: boolean,
+): Promise<Uint8Array<ArrayBuffer>> => {
+	const { value, blocks: proofBlocks } = await tree.proof(key);
+	const recordBytes = value !== null ? await blocks.get(value) : null;
+
+	return finishRecordProofCar(commitBytes, proofBlocks, value, recordBytes, verifyBlocks);
+};
+
+const finishRecordProofCar = (
+	commitBytes: Uint8Array,
+	proofBlocks: BlockMap,
+	value: CidLink | null,
+	recordBytes: Uint8Array | null,
+	verifyBlocks: boolean,
+): Uint8Array<ArrayBuffer> => {
+	const commitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, commitBytes));
 	proofBlocks.set(commitCid, commitBytes);
 
 	if (value !== null) {
-		const recordBytes = await blocks.get(value);
 		if (recordBytes === null) {
 			throw new MissingBlockError(value.$link, 'record');
 		}
-		if (verifyBlocks ?? true) {
+		if (verifyBlocks) {
 			verifyBlockBytes(value, recordBytes);
 		}
 		proofBlocks.set(value, recordBytes);
