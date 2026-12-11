@@ -45,7 +45,6 @@
 		"@atcute/cbor": "workspace:^",
 		"@atcute/cid": "workspace:^",
 		"@atcute/crypto": "workspace:^",
-		"@atcute/lexicons": "workspace:^",
 		"@atcute/uint8array": "workspace:^",
 		"@mary-ext/ds-queue": "^0.1.0"
 	},
@@ -57,7 +56,6 @@
 	"peerDependencies": {
 		"@atcute/cbor": "^2.0.0",
 		"@atcute/cid": "^2.5.0",
-		"@atcute/crypto": "^3.0.0",
-		"@atcute/lexicons": "^3.0.0"
+		"@atcute/crypto": "^3.0.0"
 	}
 }
