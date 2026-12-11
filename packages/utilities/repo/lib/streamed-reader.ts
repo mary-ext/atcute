@@ -22,9 +22,14 @@ import { CidSet } from './utils/cid-set.ts';
 
 type EntryMeta = { t: 0 } | { t: 1; d: number } | { t: 2; k: string };
 
-type Task = {
+type RecordTask = {
 	e: CarEntry;
-	m: EntryMeta;
+	k: string;
+};
+
+type NodeTask = {
+	e: CarEntry;
+	d: number;
 };
 
 /** block referenced by the repository but absent from the stream */
@@ -130,7 +135,11 @@ export const fromStream = (
 	const pending = new CidMap<EntryMeta[]>();
 	const strays = new CidMap<CarEntry>();
 	const visitedNodes = new CidSet();
-	const queue = new Queue<Task>();
+	// yield ready records before expanding more MST nodes, and expand nodes depth-first so a late-arriving
+	// root cannot queue the entire tree's entries in memory at once
+	const recordQueue = new Queue<RecordTask>();
+	const nodeStack: NodeTask[] = [];
+	let commitEntry: CarEntry | undefined;
 
 	let missingBlocks: MissingBlockEntry[] = [];
 	let rootCid: CidLink | undefined;
@@ -145,6 +154,23 @@ export const fromStream = (
 		if (!disposed) {
 			disposed = true;
 			await car.dispose();
+		}
+	};
+
+	const schedule = (entry: CarEntry, meta: EntryMeta): void => {
+		switch (meta.t) {
+			case 0: {
+				commitEntry = entry;
+				break;
+			}
+			case 1: {
+				nodeStack.push({ e: entry, d: meta.d });
+				break;
+			}
+			case 2: {
+				recordQueue.enqueue({ e: entry, k: meta.k });
+				break;
+			}
 		}
 	};
 
@@ -167,7 +193,7 @@ export const fromStream = (
 			if (meta.t !== 2) {
 				strays.delete(cid);
 			}
-			queue.enqueue({ e: entry, m: meta });
+			schedule(entry, meta);
 		} else {
 			const metas = pending.get(cid);
 
@@ -213,7 +239,7 @@ export const fromStream = (
 			pending.delete(cid);
 
 			for (let i = 0, il = metas.length; i < il; i++) {
-				queue.enqueue({ e: entry, m: metas[i]! });
+				schedule(entry, metas[i]!);
 			}
 		} else {
 			strays.set(cid, entry);
@@ -247,10 +273,10 @@ export const fromStream = (
 					return resolvedCommit;
 				}
 
-				const task = queue.dequeue();
-				if (task !== undefined) {
-					// before the commit is processed, only the root commit task (t === 0) can be queued
-					return handleCommitTask(task.e);
+				if (commitEntry !== undefined) {
+					const entry = commitEntry;
+					commitEntry = undefined;
+					return handleCommitTask(entry);
 				}
 
 				const hasMore = await pullBlock();
@@ -290,46 +316,45 @@ export const fromStream = (
 				await initRoots();
 
 				while (true) {
-					let task: Task | undefined;
-					while ((task = queue.dequeue())) {
-						const { e: entry, m: meta } = task;
-
-						switch (meta.t) {
-							case 0: {
-								handleCommitTask(entry);
-								break;
-							}
-							case 1: {
-								const node = deserializeMstNode(entry.bytes, false, entry.cid);
-								const keys = node.keys;
-								const values = node.values;
-								const subtrees = node.subtrees;
-								const left = subtrees[0]!;
-
-								const nextDepth = meta.d + 1;
-
-								if (left !== null) {
-									request(left, { t: 1, d: nextDepth });
-								}
-
-								for (let i = 0, il = keys.length; i < il; i++) {
-									request(values[i]!, { t: 2, k: keys[i]! });
-
-									const next = subtrees[i + 1]!;
-									if (next !== null) {
-										request(next, { t: 1, d: nextDepth });
-									}
-								}
-
-								break;
-							}
-							case 2: {
-								const { collection, rkey } = parseMstKey(meta.k);
-
-								yield new RepoEntry(collection, rkey, CID.toCidLink(entry.cid), entry);
-								break;
-							}
+					while (true) {
+						let rec: RecordTask | undefined;
+						while ((rec = recordQueue.dequeue())) {
+							const { collection, rkey } = parseMstKey(rec.k);
+							yield new RepoEntry(collection, rkey, CID.toCidLink(rec.e.cid), rec.e);
 						}
+
+						if (commitEntry !== undefined) {
+							const entry = commitEntry;
+							commitEntry = undefined;
+							handleCommitTask(entry);
+							continue;
+						}
+
+						const nodeTask = nodeStack.pop();
+						if (nodeTask !== undefined) {
+							const node = deserializeMstNode(nodeTask.e.bytes, false, nodeTask.e.cid);
+							const keys = node.keys;
+							const values = node.values;
+							const subtrees = node.subtrees;
+							const nextDepth = nodeTask.d + 1;
+
+							// enqueue records left-to-right on the FIFO record queue
+							for (let i = 0, il = keys.length; i < il; i++) {
+								request(values[i]!, { t: 2, k: keys[i]! });
+							}
+
+							// push child subtrees right-to-left onto the LIFO stack so cached subtrees expand left-to-right
+							for (let i = subtrees.length - 1; i >= 0; i--) {
+								const next = subtrees[i]!;
+								if (next !== null) {
+									request(next, { t: 1, d: nextDepth });
+								}
+							}
+
+							continue;
+						}
+
+						break;
 					}
 
 					const hasMore = await pullBlock();
