@@ -2,18 +2,33 @@ import * as CAR from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
+import { allocUnsafe } from '@atcute/uint8array';
 
 import { type CommitSigner, decodeCommit, encodeCommit, signCommit } from './commit.ts';
-import { InvalidSwapError, MissingBlockError, RepoError } from './errors.ts';
+import {
+	InvalidMstNodeError,
+	InvalidSwapError,
+	MissingBlockError,
+	RepoError,
+	VisitedCidError,
+} from './errors.ts';
 import { AsyncMst } from './mst/async.ts';
-import { isSameCidLink } from './mst/internal.ts';
-import { assertMstKey } from './mst/key.ts';
+import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
+import { MAX_MST_DEPTH, assertMstKey } from './mst/key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstOptions, MstWriteOp } from './mst/types.ts';
-import { type AsyncBlockSource, BlockMap, type SyncBlockSource, verifyBlockBytes } from './storage.ts';
+import { NodeWalker, validateChildNode } from './mst/walker.ts';
+import {
+	type AsyncBlockSource,
+	BlockMap,
+	type SyncBlockSource,
+	assertDagCborCid,
+	verifyBlockBytes,
+} from './storage.ts';
 import type { Commit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
+import { CidSet } from './utils/cid-set.ts';
 
 /** write operation for {@link stageWrites}, {@link stageWritesAsync}, or {@link prepareCommit} */
 export type RepoWriteOp =
@@ -163,6 +178,46 @@ export interface BuildRecordProofCarAsyncOptions extends MstOptions {
 	collection: string;
 	/** target record key */
 	rkey: string;
+}
+
+/** options for {@link exportRepoCar} */
+export interface ExportRepoCarOptions {
+	/** block source holding the commit, MST nodes, and record blocks */
+	blocks: SyncBlockSource;
+	/** root commit CID */
+	commitCid: CidLink;
+	/**
+	 * verify each loaded block against its CID
+	 *
+	 * @default true
+	 */
+	verifyBlocks?: boolean;
+	/**
+	 * skip MST structural validation during traversal
+	 *
+	 * @default false
+	 */
+	trusted?: boolean;
+}
+
+/** options for {@link exportRepoCarAsync} */
+export interface ExportRepoCarAsyncOptions {
+	/** async block source holding the commit, MST nodes, and record blocks */
+	blocks: AsyncBlockSource;
+	/** root commit CID */
+	commitCid: CidLink;
+	/**
+	 * verify each loaded block against its CID
+	 *
+	 * @default true
+	 */
+	verifyBlocks?: boolean;
+	/**
+	 * skip MST structural validation during traversal
+	 *
+	 * @default false
+	 */
+	trusted?: boolean;
 }
 
 /**
@@ -404,7 +459,338 @@ export const buildRecordProofCarAsync = async ({
 	return CAR.writeCar([commitCid], proofBlocks);
 };
 
+interface ExportFrame {
+	node: MSTNode;
+	lpath: string;
+	rpath: string;
+	depth: number;
+	idx: number;
+	parent: ExportFrame | null;
+}
+
+/**
+ * streams a repository as CAR v1 chunks in preorder: commit block first, then MST nodes in preorder with each
+ * record block emitted immediately after its entry (repeating shared record blocks in place)
+ *
+ * @param options export options
+ * @yields CAR v1 byte chunks (header followed by block entries)
+ * @throws {CommitVerificationError} if the root block is not a valid signed v3 commit
+ * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
+ * @throws {BlockMismatchError} if `verifyBlocks` is true and a block does not match its CID
+ * @throws {VisitedCidError} if an MST node CID is visited more than once
+ * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits
+ */
+export function* exportRepoCar({
+	blocks,
+	commitCid,
+	verifyBlocks = true,
+	trusted = false,
+}: ExportRepoCarOptions): Generator<Uint8Array<ArrayBuffer>> {
+	const commitRaw = assertDagCborCid(commitCid);
+	const commitBytes = blocks.get(commitCid);
+	if (commitBytes === null) {
+		throw new MissingBlockError(commitCid.$link, 'commit');
+	}
+	if (verifyBlocks) {
+		verifyBlockBytes(commitCid, commitBytes);
+	}
+
+	const commit = decodeCommit(commitBytes);
+
+	yield encodeCarHeader([commitCid]);
+	yield encodeCarEntry(commitRaw, commitBytes);
+
+	const visited = new CidSet();
+	const loadNode = (cid: CidLink, depth: number): { raw: Uint8Array; node: MSTNode; bytes: Uint8Array } => {
+		if (depth > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+		}
+
+		const raw = assertDagCborCid(cid);
+		if (!visited.add(raw)) {
+			throw new VisitedCidError(cid.$link);
+		}
+
+		const bytes = blocks.get(cid);
+		if (bytes === null) {
+			throw new MissingBlockError(cid.$link, 'mst-node');
+		}
+
+		const node = decodeNodeBlock(cid, bytes, { verifyBlocks, validateHeights: !trusted });
+		return { raw, node, bytes };
+	};
+
+	const rootLoaded = loadNode(commit.data, 0);
+	yield encodeCarEntry(rootLoaded.raw, rootLoaded.bytes);
+
+	if (rootLoaded.node.isEmpty) {
+		return;
+	}
+
+	const rootHeight = rootLoaded.node.requireHeight();
+	let top: ExportFrame | null = {
+		node: rootLoaded.node,
+		lpath: NodeWalker.PATH_MIN,
+		rpath: NodeWalker.PATH_MAX,
+		depth: 0,
+		idx: -1,
+		parent: null,
+	};
+
+	while (top !== null) {
+		const frame: ExportFrame = top;
+		const node = frame.node;
+		const keys = node.keys;
+		const values = node.values;
+		const subtrees = node.subtrees;
+		const len = keys.length;
+
+		if (frame.idx === -1) {
+			frame.idx = 0;
+			const left = subtrees[0]!;
+			if (left !== null) {
+				const childRpath = len === 0 ? frame.rpath : keys[0]!;
+				const child = loadNode(left, frame.depth + 1);
+				if (!trusted) {
+					validateChildNode(child.node, rootHeight - frame.depth, frame.lpath, childRpath);
+				}
+				yield encodeCarEntry(child.raw, child.bytes);
+				top = {
+					node: child.node,
+					lpath: frame.lpath,
+					rpath: childRpath,
+					depth: frame.depth + 1,
+					idx: -1,
+					parent: frame,
+				};
+				continue;
+			}
+		}
+
+		const i = frame.idx;
+		if (i >= len) {
+			top = frame.parent;
+			continue;
+		}
+
+		frame.idx = i + 1;
+
+		const recCid = values[i]!;
+		const recRaw = assertDagCborCid(recCid);
+		const recBytes = blocks.get(recCid);
+		if (recBytes === null) {
+			throw new MissingBlockError(recCid.$link, 'record');
+		}
+		if (verifyBlocks) {
+			verifyBlockBytes(recCid, recBytes);
+		}
+		yield encodeCarEntry(recRaw, recBytes);
+
+		const right = subtrees[i + 1]!;
+		if (right !== null) {
+			const childLpath = keys[i]!;
+			const childRpath = i + 1 === len ? frame.rpath : keys[i + 1]!;
+			const child = loadNode(right, frame.depth + 1);
+			if (!trusted) {
+				validateChildNode(child.node, rootHeight - frame.depth, childLpath, childRpath);
+			}
+			yield encodeCarEntry(child.raw, child.bytes);
+			top = {
+				node: child.node,
+				lpath: childLpath,
+				rpath: childRpath,
+				depth: frame.depth + 1,
+				idx: -1,
+				parent: frame,
+			};
+		}
+	}
+}
+
+/**
+ * asynchronously streams a repository as CAR v1 chunks in preorder: commit block first, then MST nodes in
+ * preorder with each record block emitted immediately after its entry (repeating shared record blocks in
+ * place)
+ *
+ * @param options export options
+ * @yields CAR v1 byte chunks (header followed by block entries)
+ * @throws {CommitVerificationError} if the root block is not a valid signed v3 commit
+ * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
+ * @throws {BlockMismatchError} if `verifyBlocks` is true and a block does not match its CID
+ * @throws {VisitedCidError} if an MST node CID is visited more than once
+ * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits
+ */
+export async function* exportRepoCarAsync({
+	blocks,
+	commitCid,
+	verifyBlocks = true,
+	trusted = false,
+}: ExportRepoCarAsyncOptions): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+	const commitRaw = assertDagCborCid(commitCid);
+	const commitBytes = await blocks.get(commitCid);
+	if (commitBytes === null) {
+		throw new MissingBlockError(commitCid.$link, 'commit');
+	}
+	if (verifyBlocks) {
+		verifyBlockBytes(commitCid, commitBytes);
+	}
+
+	const commit = decodeCommit(commitBytes);
+
+	yield encodeCarHeader([commitCid]);
+	yield encodeCarEntry(commitRaw, commitBytes);
+
+	const visited = new CidSet();
+	const loadNode = async (
+		cid: CidLink,
+		depth: number,
+	): Promise<{ raw: Uint8Array; node: MSTNode; bytes: Uint8Array }> => {
+		if (depth > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+		}
+
+		const raw = assertDagCborCid(cid);
+		if (!visited.add(raw)) {
+			throw new VisitedCidError(cid.$link);
+		}
+
+		const bytes = await blocks.get(cid);
+		if (bytes === null) {
+			throw new MissingBlockError(cid.$link, 'mst-node');
+		}
+
+		const node = decodeNodeBlock(cid, bytes, { verifyBlocks, validateHeights: !trusted });
+		return { raw, node, bytes };
+	};
+
+	const rootLoaded = await loadNode(commit.data, 0);
+	yield encodeCarEntry(rootLoaded.raw, rootLoaded.bytes);
+
+	if (rootLoaded.node.isEmpty) {
+		return;
+	}
+
+	const rootHeight = rootLoaded.node.requireHeight();
+	let top: ExportFrame | null = {
+		node: rootLoaded.node,
+		lpath: NodeWalker.PATH_MIN,
+		rpath: NodeWalker.PATH_MAX,
+		depth: 0,
+		idx: -1,
+		parent: null,
+	};
+
+	while (top !== null) {
+		const frame: ExportFrame = top;
+		const node = frame.node;
+		const keys = node.keys;
+		const values = node.values;
+		const subtrees = node.subtrees;
+		const len = keys.length;
+
+		if (frame.idx === -1) {
+			frame.idx = 0;
+			const left = subtrees[0]!;
+			if (left !== null) {
+				const childRpath = len === 0 ? frame.rpath : keys[0]!;
+				const child = await loadNode(left, frame.depth + 1);
+				if (!trusted) {
+					validateChildNode(child.node, rootHeight - frame.depth, frame.lpath, childRpath);
+				}
+				yield encodeCarEntry(child.raw, child.bytes);
+				top = {
+					node: child.node,
+					lpath: frame.lpath,
+					rpath: childRpath,
+					depth: frame.depth + 1,
+					idx: -1,
+					parent: frame,
+				};
+				continue;
+			}
+		}
+
+		const i = frame.idx;
+		if (i >= len) {
+			top = frame.parent;
+			continue;
+		}
+
+		frame.idx = i + 1;
+
+		const recCid = values[i]!;
+		const recRaw = assertDagCborCid(recCid);
+		const recBytes = await blocks.get(recCid);
+		if (recBytes === null) {
+			throw new MissingBlockError(recCid.$link, 'record');
+		}
+		if (verifyBlocks) {
+			verifyBlockBytes(recCid, recBytes);
+		}
+		yield encodeCarEntry(recRaw, recBytes);
+
+		const right = subtrees[i + 1]!;
+		if (right !== null) {
+			const childLpath = keys[i]!;
+			const childRpath = i + 1 === len ? frame.rpath : keys[i + 1]!;
+			const child = await loadNode(right, frame.depth + 1);
+			if (!trusted) {
+				validateChildNode(child.node, rootHeight - frame.depth, childLpath, childRpath);
+			}
+			yield encodeCarEntry(child.raw, child.bytes);
+			top = {
+				node: child.node,
+				lpath: childLpath,
+				rpath: childRpath,
+				depth: frame.depth + 1,
+				idx: -1,
+				parent: frame,
+			};
+		}
+	}
+}
+
 // #region internal helpers
+
+const varintSize = (n: number): number => {
+	let len = 1;
+	let v = n;
+	while (v >= 0x80) {
+		v = Math.floor(v / 128);
+		len++;
+	}
+	return len;
+};
+
+const writeVarint = (n: number, out: Uint8Array, offset: number): number => {
+	let v = n;
+	let pos = offset;
+	while (v >= 0x80) {
+		out[pos++] = (v & 0x7f) | 0x80;
+		v = Math.floor(v / 128);
+	}
+	out[pos++] = v;
+	return pos;
+};
+
+const encodeCarHeader = (roots: readonly CidLink[]): Uint8Array<ArrayBuffer> => {
+	const headerData = CBOR.encode({ version: 1, roots });
+	const prefixLen = varintSize(headerData.length);
+	const out = allocUnsafe(prefixLen + headerData.length);
+	writeVarint(headerData.length, out, 0);
+	out.set(headerData, prefixLen);
+	return out;
+};
+
+const encodeCarEntry = (cid: Uint8Array, data: Uint8Array): Uint8Array<ArrayBuffer> => {
+	const entrySize = cid.length + data.length;
+	const prefixLen = varintSize(entrySize);
+	const out = allocUnsafe(prefixLen + entrySize);
+	writeVarint(entrySize, out, 0);
+	out.set(cid, prefixLen);
+	out.set(data, prefixLen + cid.length);
+	return out;
+};
 
 const validateWritePaths = (writes: readonly RepoWriteOp[]): string[] => {
 	const paths: string[] = [];

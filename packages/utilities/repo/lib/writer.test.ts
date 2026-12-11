@@ -3,19 +3,24 @@ import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
 import { Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+import { concat } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
 import { encodeCommit, signCommit } from './commit.ts';
-import { InvalidSwapError, RepoError } from './errors.ts';
+import { BlockMismatchError, InvalidSwapError, MissingBlockError, RepoError } from './errors.ts';
 import { AsyncMst } from './mst/async.ts';
 import { EMPTY_NODE_CID } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
+import { fromUint8Array } from './reader.ts';
 import { type AsyncBlockSource, BlockMap } from './storage.ts';
+import { fromStream } from './streamed-reader.ts';
 import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify.ts';
 import {
 	buildRecordProofCar,
 	buildRecordProofCarAsync,
+	exportRepoCar,
+	exportRepoCarAsync,
 	prepareCommit,
 	stageWrites,
 	stageWritesAsync,
@@ -429,5 +434,84 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			expect(asyncProof.size).toBe(syncProof.size);
 		}
 		expect(getManyCalls).toBeGreaterThan(0);
+	});
+
+	it('exports repositories in canonical preorder (sync and async) including empty repos and shared record CIDs', async () => {
+		const keypair = await Secp256k1PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:exporttest1234567890abcd';
+		const db = new BlockMap();
+
+		// 1. empty repo export
+		const empty = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			blocks: db,
+			signer: keypair,
+			writes: [],
+		});
+		persistCommit(db, empty.newBlocks, empty.removedNodes);
+
+		const emptySyncCar = concat(Array.from(exportRepoCar({ blocks: db, commitCid: empty.cid })));
+		const emptyAsyncCar = concat(
+			await Array.fromAsync(exportRepoCarAsync({ blocks: toAsyncSource(db), commitCid: empty.cid })),
+		);
+		expect(emptyAsyncCar).toEqual(emptySyncCar);
+		expect(Array.from(fromUint8Array(emptySyncCar))).toEqual([]);
+
+		// 2. multi-level repo with 60 records including duplicate record content across distant keys
+		const sharedRecord = { $type: 'app.bsky.feed.like', subject: 'same' };
+		const populated = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2b',
+			prevData: empty.data,
+			blocks: db,
+			signer: keypair,
+			writes: Array.from({ length: 60 }, (_, i) => ({
+				action: 'create' as const,
+				collection: 'app.bsky.feed.like',
+				rkey: `k${String(i).padStart(4, '0')}`,
+				record: i % 5 === 0 ? sharedRecord : { $type: 'app.bsky.feed.like', n: i },
+			})),
+		});
+		persistCommit(db, populated.newBlocks, populated.removedNodes);
+
+		const syncCar = concat(Array.from(exportRepoCar({ blocks: db, commitCid: populated.cid })));
+		const asyncCar = concat(
+			await Array.fromAsync(exportRepoCarAsync({ blocks: toAsyncSource(db), commitCid: populated.cid })),
+		);
+		// sync and async exporters produce byte-for-byte identical CARs
+		expect(asyncCar).toEqual(syncCar);
+
+		// verify commit is first block and root MST node is second block
+		const rawEntries = Array.from(CAR.fromUint8Array(syncCar));
+		expect(CID.toString(rawEntries[0]!.cid)).toBe(populated.cid.$link);
+		expect(CID.toString(rawEntries[1]!.cid)).toBe(populated.data.$link);
+
+		// round-trip through both sync and streaming readers (shared CIDs repeated in place -> 0 missing!)
+		const syncRead = Array.from(fromUint8Array(syncCar), (e) => `${e.collection}/${e.rkey}`);
+		expect(syncRead).toHaveLength(60);
+
+		await using streamReader = fromStream(new Blob([syncCar]).stream());
+		const streamRead = await Array.fromAsync(streamReader, (e) => `${e.collection}/${e.rkey}`);
+		expect(streamReader.missingBlocks).toEqual([]);
+		expect(streamRead.toSorted()).toEqual(syncRead);
+
+		// missing record block throws MissingBlockError
+		const missingRecDb = new BlockMap(db.entries());
+		missingRecDb.delete(populated.ops[0]!.cid!);
+		expect(() => Array.from(exportRepoCar({ blocks: missingRecDb, commitCid: populated.cid }))).toThrow(
+			MissingBlockError,
+		);
+		await expect(
+			Array.fromAsync(exportRepoCarAsync({ blocks: toAsyncSource(missingRecDb), commitCid: populated.cid })),
+		).rejects.toThrow(MissingBlockError);
+
+		// tampered record block throws BlockMismatchError when verifyBlocks is true
+		const tamperedDb = new BlockMap(db.entries());
+		tamperedDb.set(populated.ops[0]!.cid!, CBOR.encode({ tampered: true }));
+		expect(() => Array.from(exportRepoCar({ blocks: tamperedDb, commitCid: populated.cid }))).toThrow(
+			BlockMismatchError,
+		);
 	});
 });
