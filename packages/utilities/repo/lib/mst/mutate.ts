@@ -308,7 +308,7 @@ export const applyPreparedOpsSync = (
 			} else if (hasOpAtLevel) {
 				const op = sorted[nextAtLevel]!;
 				if (op.action !== 'set') {
-					continue;
+					throw new Error(`unexpected delete op at height=${height}; key=${op.key}`);
 				}
 				changed = true;
 

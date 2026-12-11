@@ -5,6 +5,7 @@ import { equals } from '@atcute/uint8array';
 import { InvalidMstNodeError } from '../errors.ts';
 import {
 	type AsyncBlockSource,
+	BlockMap,
 	type SyncBlockSource,
 	assertDagCborCid,
 	verifyBlockBytes,
@@ -12,7 +13,7 @@ import {
 import type { CidMap } from '../utils/cid-map.ts';
 
 import { assertMstKey, getKeyHeight } from './key.ts';
-import { type MSTNode, deserializeMstNode } from './node.ts';
+import { EMPTY_NODE_CID, MSTNode, deserializeMstNode } from './node.ts';
 import type { MstWriteOp, RecordDelta } from './types.ts';
 import type { RangeBound } from './walker.ts';
 
@@ -40,6 +41,18 @@ export const EMPTY_ASYNC_SOURCE: AsyncBlockSource = {
 	async get() {
 		return null;
 	},
+};
+
+let emptyBlockMap: BlockMap | undefined;
+
+/**
+ * returns a shared {@link BlockMap} containing only the canonical empty MST node
+ *
+ * @returns shared empty-node block map
+ * @internal
+ */
+export const getEmptyBlockMap = (): BlockMap => {
+	return (emptyBlockMap ??= new BlockMap([[EMPTY_NODE_CID, MSTNode.empty().bytes]]));
 };
 
 /**
@@ -253,6 +266,22 @@ export type PreparedMstOp =
 export const prepareBatchOps = (
 	ops: readonly MstWriteOp[],
 ): { sorted: PreparedMstOp[]; maxSetHeight: number } => {
+	if (ops.length === 1) {
+		const op = ops[0]!;
+		assertMstKey(op.key);
+		const height = getKeyHeight(op.key);
+		if (op.action === 'set') {
+			return {
+				sorted: [{ action: 'set', key: op.key, value: op.value, height }],
+				maxSetHeight: height,
+			};
+		}
+		return {
+			sorted: [{ action: 'delete', key: op.key, height }],
+			maxSetHeight: -1,
+		};
+	}
+
 	const dedup = new Map<string, MstWriteOp>();
 	for (let i = 0, len = ops.length; i < len; i++) {
 		const op = ops[i]!;

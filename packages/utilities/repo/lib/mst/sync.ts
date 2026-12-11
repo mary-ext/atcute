@@ -12,10 +12,10 @@ import {
 	DEFAULT_CACHE_SIZE,
 	EMPTY_SYNC_SOURCE,
 	type NodeFrame,
-	type PreparedMstOp,
 	type RangeFrame,
 	computeRecordDeltas,
 	decodeNodeBlock,
+	getEmptyBlockMap,
 	hasChildSubtree,
 	initialForwardIdx,
 	initialReverseIdx,
@@ -35,11 +35,6 @@ import type {
 	MstWriteOp,
 } from './types.ts';
 import { NodeWalker, matchesLower, matchesUpper, normalizeRange, validateChildNode } from './walker.ts';
-
-let emptyBlockMap: BlockMap | undefined;
-const getEmptyBlockMap = (): BlockMap => {
-	return (emptyBlockMap ??= new BlockMap([[EMPTY_NODE_CID, MSTNode.empty().bytes]]));
-};
 
 /** synchronous read-only handle to an MST backed by a {@link SyncBlockSource} */
 export class Mst {
@@ -148,22 +143,7 @@ export class Mst {
 			};
 		}
 
-		let sorted: PreparedMstOp[];
-		let maxSetHeight: number;
-		if (len === 1) {
-			const op = list[0]!;
-			assertMstKey(op.key);
-			const height = getKeyHeight(op.key);
-			if (op.action === 'set') {
-				sorted = [{ action: 'set', key: op.key, value: op.value, height }];
-				maxSetHeight = height;
-			} else {
-				sorted = [{ action: 'delete', key: op.key, height }];
-				maxSetHeight = -1;
-			}
-		} else {
-			({ sorted, maxSetHeight } = prepareBatchOps(list));
-		}
+		const { sorted, maxSetHeight } = prepareBatchOps(list);
 
 		const outcome = applyPreparedOpsSync(this.#mutationLoader, this.#root, sorted, maxSetHeight);
 		if (!outcome.changed) {

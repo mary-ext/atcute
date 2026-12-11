@@ -16,6 +16,7 @@ import {
 	type RangeFrame,
 	computeRecordDeltas,
 	decodeNodeBlock,
+	getEmptyBlockMap,
 	hasChildSubtree,
 	initialForwardIdx,
 	initialReverseIdx,
@@ -39,11 +40,6 @@ import { NodeWalker, matchesLower, matchesUpper, normalizeRange, validateChildNo
 type PrefetchCursor =
 	| { kind: 'search'; cid: CidLink; op: PreparedMstOp; lpath: string; rpath: string }
 	| { kind: 'merge'; lCid: CidLink; rCid: CidLink; lpath: string; splitKey: string; rpath: string };
-
-let emptyBlockMap: BlockMap | undefined;
-const getEmptyBlockMap = (): BlockMap => {
-	return (emptyBlockMap ??= new BlockMap([[EMPTY_NODE_CID, MSTNode.empty().bytes]]));
-};
 
 class CacheOnlyLoader implements MutationLoader {
 	readonly #cache: CidLruCache<MSTNode>;
@@ -251,29 +247,17 @@ export class AsyncMst {
 				throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
 			}
 
-			// deduplicate CIDs within the same level batch
-			const uniqueCids: CidLink[] = [];
-			const cidIndex = new CidMap<number>();
-			const cursorToUnique: number[] = [];
-
+			const cids: CidLink[] = [];
 			for (let i = 0, fl = frontier.length; i < fl; i++) {
-				const cid = frontier[i]!.cid;
-				const raw = assertDagCborCid(cid);
-				let slot = cidIndex.get(raw);
-				if (slot === undefined) {
-					slot = uniqueCids.length;
-					cidIndex.set(raw, slot);
-					uniqueCids.push(cid);
-				}
-				cursorToUnique.push(slot);
+				cids.push(frontier[i]!.cid);
 			}
 
-			const nodes = await this.#loadMany(uniqueCids);
+			const nodes = await this.#loadMany(cids);
 			const nextFrontier: GetCursor[] = [];
 
 			for (let i = 0, fl = frontier.length; i < fl; i++) {
 				const cursor = frontier[i]!;
-				const node = nodes[cursorToUnique[i]!]!;
+				const node = nodes[i]!;
 				if (!this.#trusted) {
 					validateChildNode(node, curHeight, cursor.lpath, cursor.rpath);
 				}
@@ -316,22 +300,7 @@ export class AsyncMst {
 			};
 		}
 
-		let sorted: PreparedMstOp[];
-		let maxSetHeight: number;
-		if (len === 1) {
-			const op = list[0]!;
-			assertMstKey(op.key);
-			const height = getKeyHeight(op.key);
-			if (op.action === 'set') {
-				sorted = [{ action: 'set', key: op.key, value: op.value, height }];
-				maxSetHeight = height;
-			} else {
-				sorted = [{ action: 'delete', key: op.key, height }];
-				maxSetHeight = -1;
-			}
-		} else {
-			({ sorted, maxSetHeight } = prepareBatchOps(list));
-		}
+		const { sorted, maxSetHeight } = prepareBatchOps(list);
 
 		// fast path: if the root is already cached, attempt the synchronous core directly with zero awaits
 		if (this.#cache.get(CID.toLinkBytes(this.#root)) !== undefined) {
@@ -966,9 +935,10 @@ export class AsyncMst {
 		const results = Array.from<MSTNode | undefined>({ length: len });
 		const inflightIndices: number[] = [];
 		const inflightPromises: Promise<MSTNode>[] = [];
-		const missingIndices: number[] = [];
+		const missingPairs: number[] = [];
 		const missingCids: CidLink[] = [];
 		const missingRaw: Uint8Array[] = [];
+		const dedup = new CidMap<number>();
 
 		for (let i = 0; i < len; i++) {
 			const cid = cids[i]!;
@@ -987,7 +957,15 @@ export class AsyncMst {
 				continue;
 			}
 
-			missingIndices.push(i);
+			const dupIdx = dedup.get(rawCid);
+			if (dupIdx !== undefined) {
+				missingPairs.push(i, dupIdx);
+				continue;
+			}
+
+			const slot = missingCids.length;
+			dedup.set(rawCid, slot);
+			missingPairs.push(i, slot);
 			missingCids.push(cid);
 			missingRaw.push(rawCid);
 		}
@@ -1000,6 +978,7 @@ export class AsyncMst {
 					? await this.#source.getMany(missingCids)
 					: await Promise.all(missingCids.map((cid) => this.#source.get(cid)));
 
+			const decoded: MSTNode[] = [];
 			for (let i = 0, ml = missingCids.length; i < ml; i++) {
 				const cid = missingCids[i]!;
 				const bytes = fetched[i] ?? null;
@@ -1014,7 +993,11 @@ export class AsyncMst {
 				if (cache) {
 					this.#cache.put(missingRaw[i]!, node);
 				}
-				results[missingIndices[i]!] = node;
+				decoded.push(node);
+			}
+
+			for (let i = 0, pl = missingPairs.length; i < pl; i += 2) {
+				results[missingPairs[i]!] = decoded[missingPairs[i + 1]!]!;
 			}
 		}
 
@@ -1093,7 +1076,7 @@ export class AsyncMst {
 
 			const dupIdx = dedup.get(raw);
 			if (dupIdx !== undefined) {
-				missingPairs.push(i, -1 - dupIdx);
+				missingPairs.push(i, dupIdx);
 				continue;
 			}
 
@@ -1107,12 +1090,14 @@ export class AsyncMst {
 		const inflightPromise = inflightPromises.length > 0 ? Promise.all(inflightPromises) : null;
 
 		if (missingCids.length > 0) {
-			const fetched =
-				missingCids.length === 1
-					? [await this.#source.get(missingCids[0]!)]
-					: this.#source.getMany !== undefined
-						? await this.#source.getMany(missingCids)
-						: await Promise.all(missingCids.map((cid) => this.#source.get(cid)));
+			let fetched: (Uint8Array | null)[];
+			if (missingCids.length === 1) {
+				fetched = [await this.#source.get(missingCids[0]!)];
+			} else if (this.#source.getMany !== undefined) {
+				fetched = await this.#source.getMany(missingCids);
+			} else {
+				fetched = await Promise.all(missingCids.map((cid) => this.#source.get(cid)));
+			}
 
 			const decoded: (MSTNode | null)[] = [];
 			for (let i = 0, ml = missingCids.length; i < ml; i++) {
@@ -1135,9 +1120,7 @@ export class AsyncMst {
 			}
 
 			for (let i = 0, pl = missingPairs.length; i < pl; i += 2) {
-				const outIdx = missingPairs[i]!;
-				const slot = missingPairs[i + 1]!;
-				results[outIdx] = decoded[slot < 0 ? -1 - slot : slot]!;
+				results[missingPairs[i]!] = decoded[missingPairs[i + 1]!]!;
 			}
 		}
 
@@ -1274,29 +1257,32 @@ export class AsyncMst {
 						validateChildNode(node, curHeight, cursor.lpath, cursor.rpath);
 					}
 					enqueueFromNode(node, cursor.op, curHeight - 1, cursor.lpath, cursor.rpath, nextFrontier);
-				} else {
-					const lNode = nodes[ni++]!;
-					const rNode = nodes[ni++]!;
-					if (lNode !== null && !this.#trusted) {
-						validateChildNode(lNode, curHeight, cursor.lpath, cursor.splitKey);
-					}
-					if (rNode !== null && !this.#trusted) {
-						validateChildNode(rNode, curHeight, cursor.splitKey, cursor.rpath);
-					}
-					if (lNode !== null && rNode !== null) {
-						const lNext = lNode.subtrees[lNode.keys.length]!;
-						const rNext = rNode.subtrees[0]!;
-						if (lNext !== null && rNext !== null) {
-							nextFrontier.push({
-								kind: 'merge',
-								lCid: lNext,
-								rCid: rNext,
-								lpath: lNode.keys.length > 0 ? lNode.keys[lNode.keys.length - 1]! : cursor.lpath,
-								splitKey: cursor.splitKey,
-								rpath: rNode.keys.length > 0 ? rNode.keys[0]! : cursor.rpath,
-							});
-						}
-					}
+					continue;
+				}
+
+				const lNode = nodes[ni++]!;
+				const rNode = nodes[ni++]!;
+				if (lNode !== null && !this.#trusted) {
+					validateChildNode(lNode, curHeight, cursor.lpath, cursor.splitKey);
+				}
+				if (rNode !== null && !this.#trusted) {
+					validateChildNode(rNode, curHeight, cursor.splitKey, cursor.rpath);
+				}
+				if (lNode === null || rNode === null) {
+					continue;
+				}
+
+				const lNext = lNode.subtrees[lNode.keys.length]!;
+				const rNext = rNode.subtrees[0]!;
+				if (lNext !== null && rNext !== null) {
+					nextFrontier.push({
+						kind: 'merge',
+						lCid: lNext,
+						rCid: rNext,
+						lpath: lNode.keys.length > 0 ? lNode.keys[lNode.keys.length - 1]! : cursor.lpath,
+						splitKey: cursor.splitKey,
+						rpath: rNode.keys.length > 0 ? rNode.keys[0]! : cursor.rpath,
+					});
 				}
 			}
 
