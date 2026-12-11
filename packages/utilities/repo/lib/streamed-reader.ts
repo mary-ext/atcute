@@ -127,6 +127,9 @@ export const fromStream = (
 	const carIter = car[Symbol.asyncIterator]();
 
 	const pending = new CidMap<EntryMeta[]>();
+	// strict streamable CAR ordering is not yet required by the specifications.
+	// under arbitrary block order, a single-pass reader cannot know when a
+	// deduplicated record block will no longer be referenced.
 	const strays = new CidMap<CarEntry>();
 	const visitedNodes = new CidSet();
 	// yield ready records before expanding more MST nodes, and expand nodes depth-first so a late-arriving
@@ -147,6 +150,12 @@ export const fromStream = (
 	const disposeCar = async (): Promise<void> => {
 		if (!disposed) {
 			disposed = true;
+			pending.clear();
+			strays.clear();
+			visitedNodes.clear();
+			recordQueue.clear();
+			nodeStack.length = 0;
+			commitEntry = undefined;
 			await car.dispose();
 		}
 	};
@@ -183,7 +192,8 @@ export const fromStream = (
 
 		const entry = strays.get(cid);
 		if (entry !== undefined) {
-			// keep record entries in strays so multiple keys sharing the same record CID can still resolve it
+			// keep record entries in strays so multiple keys sharing the same record CID can still resolve it;
+			// see the comment on `strays` above for why this intentionally retains blocks until disposal
 			if (meta.t !== 2) {
 				strays.delete(cid);
 			}
