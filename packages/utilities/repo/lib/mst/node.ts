@@ -14,7 +14,7 @@ import {
 	getKeyHeight,
 	getKeyHeightBytes,
 } from './key.ts';
-import { type NodeData, type TreeEntry, isNodeData } from './types.ts';
+import type { NodeData, TreeEntry } from './types.ts';
 
 const PREFIX_SCRATCH = /* @__PURE__ */ new Uint16Array(MAX_NODE_ENTRIES);
 const KEY_BUF = /* @__PURE__ */ new Uint8Array(1024);
@@ -517,13 +517,42 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 	return MSTNode._trusted(keys, values, subtrees, validateHeights ? (expectedHeight ?? null) : undefined);
 };
 
+const isDecodedTreeEntry = (value: unknown): value is TreeEntry => {
+	if (value === null || typeof value !== 'object') {
+		return false;
+	}
+
+	const obj: Partial<Record<keyof TreeEntry, unknown>> = value;
+
+	return (
+		typeof obj.p === 'number' &&
+		obj.k instanceof CBOR.BytesWrapper &&
+		obj.v instanceof CID.CidLinkWrapper &&
+		(obj.t === null || obj.t instanceof CID.CidLinkWrapper)
+	);
+};
+
+const isDecodedNodeData = (value: unknown): value is NodeData => {
+	if (value === null || typeof value !== 'object') {
+		return false;
+	}
+
+	const obj: Partial<Record<keyof NodeData, unknown>> = value;
+
+	return (
+		(obj.l === null || obj.l instanceof CID.CidLinkWrapper) &&
+		Array.isArray(obj.e) &&
+		obj.e.every(isDecodedTreeEntry)
+	);
+};
+
 const deserializeNodeSlow = (
 	bytes: Uint8Array,
 	validateHeights: boolean,
 	cidRef?: CidLink | CID.Cid,
 ): MSTNode => {
 	const node = CBOR.decode(bytes);
-	if (!isNodeData(node)) {
+	if (!isDecodedNodeData(node)) {
 		throw new InvalidMstNodeError(`malformed mst node; invalid structure`, formatCidRef(cidRef));
 	}
 

@@ -4,7 +4,7 @@ import * as CID from '@atcute/cid';
 import type { VerifyOptions } from '@atcute/crypto';
 
 import { CommitVerificationError } from './errors.ts';
-import { type Commit, type UnsignedCommit, isCommit } from './types.ts';
+import { type Commit, type UnsignedCommit, isCommit, isDecodedCommit } from './types.ts';
 
 export { type Commit, type UnsignedCommit, isCommit };
 
@@ -62,7 +62,7 @@ export const encodeCommit = (commit: Commit): EncodedCommit => {
  */
 export const decodeCommit = (bytes: Uint8Array): Commit => {
 	const value = CBOR.decode(bytes);
-	if (!isCommit(value)) {
+	if (!isDecodedCommit(value)) {
 		throw new CommitVerificationError(`expected signed v3 commit block`);
 	}
 

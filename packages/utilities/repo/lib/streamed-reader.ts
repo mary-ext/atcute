@@ -16,7 +16,7 @@ import {
 import { MAX_MST_DEPTH, parseMstKey } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
-import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
+import { type Commit, RepoEntry, type RepoReaderOptions, isDecodedCommit } from './types.ts';
 import { CidMap } from './utils/cid-map.ts';
 import { CidSet } from './utils/cid-set.ts';
 
@@ -224,7 +224,7 @@ export const fromStream = (
 
 	const handleCommitTask = (entry: CarEntry): StreamedRepoCommit => {
 		const commit = CBOR.decode(entry.bytes);
-		if (!isCommit(commit)) {
+		if (!isDecodedCommit(commit)) {
 			throw new CommitVerificationError(`expected commit block; cid=${CID.toString(entry.cid)}`);
 		}
 

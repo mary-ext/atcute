@@ -17,7 +17,7 @@ import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
 import { BlockMap, type SyncBlockSource, assertDagCborCid, verifyBlockBytes } from './storage.ts';
-import { type Commit, isCommit } from './types.ts';
+import { type Commit, isDecodedCommit } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 
 /** result returned by {@link verifyRecord} */
@@ -173,7 +173,7 @@ export const verifyRecord = async ({
 	}
 
 	const commit = CBOR.decode(commitEntry.bytes);
-	if (!isCommit(commit)) {
+	if (!isDecodedCommit(commit)) {
 		throw new CommitVerificationError(`expected commit block; cid=${root.$link}`);
 	}
 

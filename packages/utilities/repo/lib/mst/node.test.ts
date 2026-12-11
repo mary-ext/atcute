@@ -1,6 +1,6 @@
 import * as CBOR from '@atcute/cbor';
 import * as CID from '@atcute/cid';
-import { encodeUtf8 } from '@atcute/uint8array';
+import { concat, encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
@@ -22,6 +22,10 @@ const entry = (p: number, suffix: string): TreeEntry => {
 
 const serializeEntries = (entries: TreeEntry[]): Uint8Array => {
 	return CBOR.encode({ e: entries, l: null });
+};
+
+const rawCborMap = (pairs: [string, Uint8Array][]): Uint8Array => {
+	return concat([new Uint8Array([0xa0 | pairs.length]), ...pairs.flatMap(([k, v]) => [CBOR.encode(k), v])]);
 };
 
 describe('MSTNode', () => {
@@ -148,5 +152,71 @@ describe('MSTNode.deserialize', () => {
 		const rawCid = CID.toLinkBytes(decoded.values[0]!);
 		expect(rawCid.buffer).not.toBe(wrapped.buffer);
 		expect(rawCid.byteLength).toBe(36);
+	});
+
+	it('rejects plain CBOR maps masquerading as $link or $bytes in MST nodes', () => {
+		const fakeLink = rawCborMap([['$link', CBOR.encode(VALUE_CID.$link)]]);
+		const fakeBytes = rawCborMap([['$bytes', CBOR.encode('AAAA')]]);
+
+		// fake link in `l`
+		const badLeft = rawCborMap([
+			['e', CBOR.encode([])],
+			['l', fakeLink],
+		]);
+		expect(() => MSTNode.deserialize(badLeft)).toThrow(InvalidMstNodeError);
+
+		// fake link in `e[0].v`
+		const badValue = rawCborMap([
+			[
+				'e',
+				concat([
+					new Uint8Array([0x81]),
+					rawCborMap([
+						['k', CBOR.encode(CBOR.toBytes(encodeUtf8(KEY_A)))],
+						['p', CBOR.encode(0)],
+						['t', CBOR.encode(null)],
+						['v', fakeLink],
+					]),
+				]),
+			],
+			['l', CBOR.encode(null)],
+		]);
+		expect(() => MSTNode.deserialize(badValue)).toThrow(InvalidMstNodeError);
+
+		// fake link in `e[0].t`
+		const badSubtree = rawCborMap([
+			[
+				'e',
+				concat([
+					new Uint8Array([0x81]),
+					rawCborMap([
+						['k', CBOR.encode(CBOR.toBytes(encodeUtf8(KEY_A)))],
+						['p', CBOR.encode(0)],
+						['t', fakeLink],
+						['v', CBOR.encode(VALUE_CID)],
+					]),
+				]),
+			],
+			['l', CBOR.encode(null)],
+		]);
+		expect(() => MSTNode.deserialize(badSubtree)).toThrow(InvalidMstNodeError);
+
+		// fake bytes in `e[0].k`
+		const badKeyBytes = rawCborMap([
+			[
+				'e',
+				concat([
+					new Uint8Array([0x81]),
+					rawCborMap([
+						['k', fakeBytes],
+						['p', CBOR.encode(0)],
+						['t', CBOR.encode(null)],
+						['v', CBOR.encode(VALUE_CID)],
+					]),
+				]),
+			],
+			['l', CBOR.encode(null)],
+		]);
+		expect(() => MSTNode.deserialize(badKeyBytes)).toThrow(InvalidMstNodeError);
 	});
 });

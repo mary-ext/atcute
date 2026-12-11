@@ -11,7 +11,7 @@ import {
 import { MAX_MST_DEPTH } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
-import { type Commit, RepoEntry, type RepoReaderOptions, isCommit } from './types.ts';
+import { type Commit, RepoEntry, type RepoReaderOptions, isDecodedCommit } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 import { CidSet } from './utils/cid-set.ts';
 
@@ -73,7 +73,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 	}
 
 	const commit = CBOR.decode(commitBytes);
-	if (!isCommit(commit)) {
+	if (!isDecodedCommit(commit)) {
 		throw new CommitVerificationError(`expected commit block; cid=${commitCid.$link}`);
 	}
 
