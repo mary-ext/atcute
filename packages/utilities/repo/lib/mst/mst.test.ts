@@ -18,8 +18,14 @@ import { buildMstFromEntries } from './build.ts';
 import { getKeyHeight } from './key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
 import { Mst } from './sync.ts';
-import type { MstApplyResult, MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './types.ts';
-import type { MstRangeOptions } from './walker.ts';
+import type {
+	MstApplyResult,
+	MstDiffResult,
+	MstOptions,
+	MstProofResult,
+	MstRangeOptions,
+	MstWriteOp,
+} from './types.ts';
 
 const VALUE_CID: CidLink = {
 	$link: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454',

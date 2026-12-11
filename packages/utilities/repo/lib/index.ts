@@ -25,10 +25,10 @@ export type {
 	MstDiffResult,
 	MstOptions,
 	MstProofResult,
+	MstRangeOptions,
 	MstWriteOp,
 	RecordDelta,
 } from './mst/types.ts';
-export type { MstRangeOptions } from './mst/walker.ts';
 export { type SyncRepoReader, fromUint8Array } from './reader.ts';
 export { type AsyncBlockSource, BlockMap, type SyncBlockSource, verifyBlockBytes } from './storage.ts';
 export {

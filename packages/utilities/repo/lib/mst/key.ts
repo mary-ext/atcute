@@ -13,6 +13,20 @@ export const MAX_MST_DEPTH = 256;
 /** maximum number of entries in a single MST node */
 export const MAX_NODE_ENTRIES = 8192;
 
+/**
+ * sentinel less than every valid MST key
+ *
+ * @internal
+ */
+export const PATH_MIN = '';
+
+/**
+ * sentinel greater than every valid MST key
+ *
+ * @internal
+ */
+export const PATH_MAX = '\xff';
+
 // lookup table for valid ASCII MST key bytes: 0 = invalid, 1 = segment char, 2 = '/'
 /** @internal */
 export const KEY_CHAR_LUT = /* @__PURE__ */ (() => {

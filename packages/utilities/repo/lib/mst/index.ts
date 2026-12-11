@@ -17,6 +17,7 @@ export {
 	type MstDiffResult,
 	type MstOptions,
 	type MstProofResult,
+	type MstRangeOptions,
 	type MstWriteOp,
 	type NodeData,
 	type RecordDelta,
@@ -24,4 +25,3 @@ export {
 	isNodeData,
 	isTreeEntry,
 } from './types.ts';
-export type { MstRangeOptions } from './walker.ts';

@@ -14,11 +14,11 @@ import {
 } from './errors.ts';
 import { AsyncMst } from './mst/async.ts';
 import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
-import { MAX_MST_DEPTH, assertMstKey } from './mst/key.ts';
+import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey } from './mst/key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstOptions, MstWriteOp } from './mst/types.ts';
-import { NodeWalker, validateChildNode } from './mst/walker.ts';
+import { validateChildNode } from './mst/walker.ts';
 import {
 	type AsyncBlockSource,
 	BlockMap,
@@ -530,8 +530,8 @@ export function* exportRepoCar({
 	const rootHeight = rootLoaded.node.requireHeight();
 	let top: ExportFrame | null = {
 		node: rootLoaded.node,
-		lpath: NodeWalker.PATH_MIN,
-		rpath: NodeWalker.PATH_MAX,
+		lpath: PATH_MIN,
+		rpath: PATH_MAX,
 		depth: 0,
 		idx: -1,
 		parent: null,
@@ -673,8 +673,8 @@ export async function* exportRepoCarAsync({
 	const rootHeight = rootLoaded.node.requireHeight();
 	let top: ExportFrame | null = {
 		node: rootLoaded.node,
-		lpath: NodeWalker.PATH_MIN,
-		rpath: NodeWalker.PATH_MAX,
+		lpath: PATH_MIN,
+		rpath: PATH_MAX,
 		depth: 0,
 		idx: -1,
 		parent: null,

@@ -3,8 +3,9 @@ import type { CidLink } from '@atcute/cid';
 import { InvalidMstNodeError } from '../errors.ts';
 import { Stack } from '../utils/stack.ts';
 
-import { MAX_MST_DEPTH } from './key.ts';
+import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN } from './key.ts';
 import type { MSTNode } from './node.ts';
+import type { MstRangeOptions } from './types.ts';
 
 /**
  * single frame in the {@link NodeWalker} stack
@@ -57,9 +58,9 @@ export interface NodeWalkerOptions {
  */
 export class NodeWalker {
 	/** sentinel less than every valid MST key */
-	static readonly PATH_MIN = '';
+	static readonly PATH_MIN = PATH_MIN;
 	/** sentinel greater than every valid MST key */
-	static readonly PATH_MAX = '\xff';
+	static readonly PATH_MAX = PATH_MAX;
 
 	#stack: Stack<StackFrame>;
 
@@ -291,24 +292,6 @@ export const validateChildNode = (
 };
 
 // #region range bounds
-
-/** range options for iterating MST entries */
-export interface MstRangeOptions {
-	/** key prefix filter */
-	prefix?: string;
-	/** exclusive lower bound */
-	gt?: string;
-	/** inclusive lower bound */
-	gte?: string;
-	/** exclusive upper bound */
-	lt?: string;
-	/** inclusive upper bound */
-	lte?: string;
-	/** iterate in descending key order */
-	reverse?: boolean;
-	/** maximum number of entries to yield */
-	limit?: number;
-}
 
 /**
  * single bound in a normalized key range

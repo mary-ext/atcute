@@ -79,6 +79,24 @@ export interface MstOptions {
 	cacheSize?: number;
 }
 
+/** range options for iterating MST entries */
+export interface MstRangeOptions {
+	/** key prefix filter */
+	prefix?: string;
+	/** exclusive lower bound */
+	gt?: string;
+	/** inclusive lower bound */
+	gte?: string;
+	/** exclusive upper bound */
+	lt?: string;
+	/** inclusive upper bound */
+	lte?: string;
+	/** iterate in descending key order */
+	reverse?: boolean;
+	/** maximum number of entries to yield */
+	limit?: number;
+}
+
 /** write operation for {@link Mst.apply} and {@link AsyncMst.apply} */
 export type MstWriteOp =
 	| {

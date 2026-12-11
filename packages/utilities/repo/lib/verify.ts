@@ -11,11 +11,10 @@ import {
 	MissingBlockError,
 } from './errors.ts';
 import { isSameCidLink } from './mst/internal.ts';
-import { MAX_MST_DEPTH, assertMstKey, parseMstKey } from './mst/key.ts';
+import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, parseMstKey } from './mst/key.ts';
 import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
-import { NodeWalker } from './mst/walker.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import type { Commit } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
@@ -495,8 +494,8 @@ const descend = (
 	targetKey: string,
 ): { cid: CidLink; bytes: Uint8Array; record: unknown } | null => {
 	let cur: CidLink | null = pointer;
-	let lpath = NodeWalker.PATH_MIN;
-	let rpath = NodeWalker.PATH_MAX;
+	let lpath = PATH_MIN;
+	let rpath = PATH_MAX;
 	let d = 0;
 
 	while (cur !== null) {

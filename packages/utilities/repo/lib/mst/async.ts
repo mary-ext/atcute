@@ -23,18 +23,18 @@ import {
 	prepareBatchOps,
 	validateNodeHeights,
 } from './internal.ts';
-import { MAX_MST_DEPTH, assertMstKey, getKeyHeight } from './key.ts';
+import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, getKeyHeight } from './key.ts';
 import { type MutationLoader, NotLoaded, OverlayAsyncSource, applyPreparedOpsSync } from './mutate.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
-import type { MstApplyResult, MstDiffResult, MstOptions, MstProofResult, MstWriteOp } from './types.ts';
-import {
-	type MstRangeOptions,
-	NodeWalker,
-	matchesLower,
-	matchesUpper,
-	normalizeRange,
-	validateChildNode,
-} from './walker.ts';
+import type {
+	MstApplyResult,
+	MstDiffResult,
+	MstOptions,
+	MstProofResult,
+	MstRangeOptions,
+	MstWriteOp,
+} from './types.ts';
+import { NodeWalker, matchesLower, matchesUpper, normalizeRange, validateChildNode } from './walker.ts';
 
 type PrefetchCursor =
 	| { kind: 'search'; cid: CidLink; op: PreparedMstOp; lpath: string; rpath: string }
@@ -242,7 +242,7 @@ export class AsyncMst {
 		};
 
 		for (let i = 0; i < count; i++) {
-			stepNode(root, i, keys[i]!, heights[i]!, curHeight, NodeWalker.PATH_MIN, NodeWalker.PATH_MAX, frontier);
+			stepNode(root, i, keys[i]!, heights[i]!, curHeight, PATH_MIN, PATH_MAX, frontier);
 		}
 
 		while (frontier.length > 0) {
@@ -401,10 +401,10 @@ export class AsyncMst {
 		if (range.reverse) {
 			let top: RangeFrame | null = {
 				node: root,
-				lpath: NodeWalker.PATH_MIN,
-				rpath: NodeWalker.PATH_MAX,
+				lpath: PATH_MIN,
+				rpath: PATH_MAX,
 				depth: 0,
-				idx: initialReverseIdx(root, NodeWalker.PATH_MAX, upper),
+				idx: initialReverseIdx(root, PATH_MAX, upper),
 				descended: false,
 				parent: null,
 			};
@@ -499,10 +499,10 @@ export class AsyncMst {
 
 		let top: RangeFrame | null = {
 			node: root,
-			lpath: NodeWalker.PATH_MIN,
-			rpath: NodeWalker.PATH_MAX,
+			lpath: PATH_MIN,
+			rpath: PATH_MAX,
 			depth: 0,
-			idx: initialForwardIdx(root, NodeWalker.PATH_MIN, lower),
+			idx: initialForwardIdx(root, PATH_MIN, lower),
 			descended: false,
 			parent: null,
 		};
@@ -606,8 +606,8 @@ export class AsyncMst {
 		const rootHeight = root.requireHeight();
 		let top: NodeFrame | null = {
 			node: root,
-			lpath: NodeWalker.PATH_MIN,
-			rpath: NodeWalker.PATH_MAX,
+			lpath: PATH_MIN,
+			rpath: PATH_MAX,
 			depth: 0,
 			idx: 0,
 			parent: null,
@@ -706,8 +706,8 @@ export class AsyncMst {
 
 		let node = root;
 		let curHeight = root.requireHeight();
-		let lpath = NodeWalker.PATH_MIN;
-		let rpath = NodeWalker.PATH_MAX;
+		let lpath = PATH_MIN;
+		let rpath = PATH_MAX;
 		let depth = 0;
 
 		while (true) {
@@ -790,26 +790,10 @@ export class AsyncMst {
 
 		if (rootA.isEmpty) {
 			deleted.set(CID.toLinkBytes(rootA.cid), rootA);
-			await other.#collectSubtree(
-				rootB,
-				rootB.requireHeight(),
-				NodeWalker.PATH_MIN,
-				NodeWalker.PATH_MAX,
-				0,
-				created,
-				visitedB,
-			);
+			await other.#collectSubtree(rootB, rootB.requireHeight(), PATH_MIN, PATH_MAX, 0, created, visitedB);
 		} else if (rootB.isEmpty) {
 			created.set(CID.toLinkBytes(rootB.cid), rootB);
-			await this.#collectSubtree(
-				rootA,
-				rootA.requireHeight(),
-				NodeWalker.PATH_MIN,
-				NodeWalker.PATH_MAX,
-				0,
-				deleted,
-				visitedA,
-			);
+			await this.#collectSubtree(rootA, rootA.requireHeight(), PATH_MIN, PATH_MAX, 0, deleted, visitedA);
 		} else {
 			const walkerA = NodeWalker.create(rootA);
 			const walkerB = NodeWalker.create(rootB);
@@ -864,14 +848,7 @@ export class AsyncMst {
 		const visited = new CidSet();
 		visited.add(CID.toLinkBytes(this.#root));
 
-		await this.#verifySubtree(
-			root,
-			root.requireHeight(),
-			NodeWalker.PATH_MIN,
-			NodeWalker.PATH_MAX,
-			0,
-			visited,
-		);
+		await this.#verifySubtree(root, root.requireHeight(), PATH_MIN, PATH_MAX, 0, visited);
 	}
 
 	// #region internal helpers
@@ -1263,7 +1240,7 @@ export class AsyncMst {
 		};
 
 		for (let i = 0, ol = ops.length; i < ol; i++) {
-			enqueueFromNode(root, ops[i]!, curHeight, NodeWalker.PATH_MIN, NodeWalker.PATH_MAX, frontier);
+			enqueueFromNode(root, ops[i]!, curHeight, PATH_MIN, PATH_MAX, frontier);
 		}
 
 		while (frontier.length > 0) {
@@ -1341,8 +1318,8 @@ export class AsyncMst {
 
 		let node = root;
 		let curHeight = root.requireHeight();
-		let lpath = NodeWalker.PATH_MIN;
-		let rpath = NodeWalker.PATH_MAX;
+		let lpath = PATH_MIN;
+		let rpath = PATH_MAX;
 		let depth = 0;
 
 		const keyHeight = getKeyHeight(key);
