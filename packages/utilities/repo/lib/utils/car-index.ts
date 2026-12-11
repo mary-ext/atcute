@@ -17,6 +17,7 @@ export const CAR_INDEX_MAX_BYTES = 0xffff_ffff;
 export interface CarBlockLookup {
 	getBytes(cidBytes: Uint8Array): Uint8Array | null;
 	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
+	rawEntries(): IterableIterator<[cid: Uint8Array, bytes: Uint8Array]>;
 }
 
 /**
@@ -64,6 +65,11 @@ export const openCarLookup = (
 		lookup: {
 			getBytes: (cidBytes) => map.get(cidBytes)?.bytes ?? null,
 			getCarEntry: (cidBytes) => map.get(cidBytes),
+			*rawEntries() {
+				for (const [cid, entry] of map.rawEntries()) {
+					yield [cid, entry.bytes];
+				}
+			},
 		},
 		blockCount,
 	};

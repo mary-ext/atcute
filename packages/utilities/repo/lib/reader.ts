@@ -10,7 +10,8 @@ import {
 } from './errors.ts';
 import { MAX_MST_DEPTH } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
-import { assertDagCborCid } from './storage.ts';
+import { Mst } from './mst/sync.ts';
+import { BlockMap, assertDagCborCid } from './storage.ts';
 import { type Commit, RepoEntry, type RepoReaderOptions, isDecodedCommit } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 import { CidSet } from './utils/cid-set.ts';
@@ -30,6 +31,10 @@ export interface SyncRepoReader {
 	readonly commit: Commit;
 	/** root commit CID */
 	readonly commitCid: CidLink;
+	/** indexed block map over all blocks in the CAR archive */
+	readonly blocks: BlockMap;
+	/** read-only MST handle rooted at `commit.data` */
+	readonly tree: Mst;
 
 	[Symbol.iterator](): IterableIterator<RepoEntry>;
 }
@@ -77,9 +82,21 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 		throw new CommitVerificationError(`expected commit block; cid=${commitCid.$link}`);
 	}
 
+	let blocks: BlockMap | undefined;
+	let tree: Mst | undefined;
+
 	return {
 		commit,
 		commitCid,
+
+		get blocks(): BlockMap {
+			return (blocks ??= BlockMap._fromCarLookup(lookup));
+		},
+
+		get tree(): Mst {
+			// blocks were already verified (or intentionally skipped) during `openCarLookup`
+			return (tree ??= Mst.open(this.blocks, commit.data, { verifyBlocks: false }));
+		},
 
 		*[Symbol.iterator](): IterableIterator<RepoEntry> {
 			const visited = new CidSet();

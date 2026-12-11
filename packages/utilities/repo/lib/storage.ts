@@ -5,7 +5,12 @@ import * as CID from '@atcute/cid';
 import { toSha256Sync } from '@atcute/uint8array';
 
 import { BlockMismatchError, RepoError } from './errors.ts';
-import { CAR_INDEX_MAX_BYTES, CarBlockIndex, toPlainUint8Array } from './utils/car-index.ts';
+import {
+	CAR_INDEX_MAX_BYTES,
+	CarBlockIndex,
+	type CarBlockLookup,
+	toPlainUint8Array,
+} from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
 
 /** synchronous read-only block source */
@@ -147,6 +152,27 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 			roots: car.roots,
 			blocks,
 		};
+	}
+
+	/**
+	 * wraps an already-indexed {@link CarBlockLookup} into a {@link BlockMap} without copying
+	 *
+	 * @param lookup indexed CAR block lookup
+	 * @returns block map backed by `lookup`
+	 * @internal
+	 */
+	static _fromCarLookup(lookup: CarBlockLookup): BlockMap {
+		const blocks = new BlockMap();
+		if (lookup instanceof CarBlockIndex) {
+			blocks.#base = lookup;
+			blocks.#size = lookup.size;
+			return blocks;
+		}
+
+		for (const [rawCid, bytes] of lookup.rawEntries()) {
+			blocks.#setRaw(rawCid, bytes);
+		}
+		return blocks;
 	}
 
 	/** number of stored blocks */

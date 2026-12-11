@@ -173,6 +173,27 @@ describe('fromUint8Array', () => {
 		// SyncRepoReader can be iterated more than once
 		expect(Array.from(repo)).toHaveLength(2);
 	});
+
+	it('exposes indexed blocks and lazy MST tree for direct lookups and collection ranges', () => {
+		const repo = fromUint8Array(SAMPLE_REPO_CAR);
+
+		expect(repo.blocks.has(repo.commitCid)).toBe(true);
+		expect(repo.blocks.has(repo.commit.data)).toBe(true);
+		expect(repo.blocks).toBe(repo.blocks);
+		expect(repo.tree).toBe(repo.tree);
+		expect(repo.tree.root.$link).toBe(repo.commit.data.$link);
+
+		const profileCid = repo.tree.get('app.bsky.actor.profile/self');
+		expect(profileCid?.$link).toBe(EXPECTED_SAMPLE_RECORDS[0]!.cid);
+		expect(CBOR.decode(repo.blocks.get(profileCid!)!)).toEqual(EXPECTED_SAMPLE_RECORDS[0]!.record);
+
+		const posts = Array.from(repo.tree.entries({ prefix: 'app.bsky.feed.post/' }));
+		expect(posts.map(([k, c]) => [k, c.$link])).toEqual([
+			['app.bsky.feed.post/3km5ymk4hhk2z', EXPECTED_SAMPLE_RECORDS[1]!.cid],
+		]);
+		expect(repo.tree.get('app.bsky.feed.post/nonexistent')).toBeNull();
+	});
+
 	it('decodes an empty repository (0 records) in both readers', async () => {
 		const car = await buildNodeCar([]);
 
