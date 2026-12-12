@@ -48,6 +48,13 @@ const resolved = await schemaResolver.resolve(authority, 'app.bsky.feed.post');
 // -> { uri: string, cid: string, rawSchema: unknown, schema: LexiconDoc }
 ```
 
+### server-side resolution and SSRF
+
+an NSID's authority chooses the PDS its schemas are fetched from, and `LexiconSchemaResolver` does
+not restrict destination IPs. when resolving untrusted NSIDs on a server, pass a `fetch` that
+rejects non-public addresses to both `LexiconSchemaResolver` and its DID document resolvers (see
+[server-side resolution and SSRF](../../identity/identity-resolver/README.md#server-side-resolution-and-ssrf)).
+
 ### error handling
 
 ```ts
