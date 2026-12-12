@@ -1331,3 +1331,54 @@ describe('SyncBlockSource ergonomics', () => {
 		}
 	});
 });
+
+describe('collections()', () => {
+	it('lists distinct collections in ascending order for sync and async MSTs', async () => {
+		// empty tree yields nothing
+		expect(Array.from(Mst.empty().collections())).toEqual([]);
+		expect(await Array.fromAsync(AsyncMst.empty().collections())).toEqual([]);
+
+		// include prefix-overlapping collections exercising ASCII ordering around '/' (0x2f):
+		// '-' (0x2d) < '.' (0x2e) < '/' (0x2f) < '0' (0x30) < 'a' (0x61)
+		const expectedCollections = [
+			'a.b-c',
+			'a.b.c',
+			'a.b',
+			'a.b0',
+			'a.ba',
+			'app.bsky.actor.profile',
+			'app.bsky.feed.like',
+			'app.bsky.feed.post',
+		];
+
+		const entries: [string, CidLink][] = [];
+		for (const col of expectedCollections) {
+			for (let i = 0; i < 25; i++) {
+				entries.push([`${col}/k${String(i).padStart(3, '0')}`, VALUE_CID]);
+			}
+		}
+		entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+		const built = buildMstFromEntries(entries);
+		let syncReads = 0;
+		const countingSync: SyncBlockSource = {
+			get(cid) {
+				syncReads++;
+				return built.blocks.get(cid);
+			},
+		};
+		const countingAsync: AsyncBlockSource = {
+			async get(cid) {
+				return built.blocks.get(cid);
+			},
+		};
+
+		const syncTree = Mst.open(countingSync, built.root);
+		const asyncTree = AsyncMst.open(countingAsync, built.root);
+
+		expect(Array.from(syncTree.collections())).toEqual(expectedCollections);
+		expect(await Array.fromAsync(asyncTree.collections())).toEqual(expectedCollections);
+		// should visit far fewer nodes than the full tree (200 entries)
+		expect(syncReads).toBeLessThan(built.blocks.size);
+	});
+});

@@ -374,6 +374,33 @@ export class Mst {
 	}
 
 	/**
+	 * iterates over distinct collection names present in the tree in ascending order, seeking past each
+	 * collection in O(log N) per collection
+	 *
+	 * @returns iterator of collection strings
+	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
+	 */
+	*collections(): IterableIterator<string> {
+		let gte: string | undefined;
+
+		while (true) {
+			const next = this.entries({ gte, limit: 1 }).next();
+			if (next.done) {
+				return;
+			}
+
+			const key = next.value[0];
+			const collection = key.slice(0, key.indexOf('/'));
+			yield collection;
+
+			// `'0'` (0x30) immediately follows `'/'` (0x2f) in ASCII, so seeking `collection + '0'` jumps past all
+			// remaining keys in `collection/` in O(log N)
+			gte = `${collection}0`;
+		}
+	}
+
+	/**
 	 * iterates over all MST nodes in pre-order
 	 *
 	 * @returns iterator of {@link MSTNode}
