@@ -82,6 +82,23 @@ describe('AuthorizationServerMetadataResolver', () => {
 			await expect(resolver.resolve('http://localhost:3000')).rejects.toThrow('http issuer not allowed');
 		});
 
+		it.each([
+			'authorization_endpoint',
+			'token_endpoint',
+			'pushed_authorization_request_endpoint',
+			'revocation_endpoint',
+		])('should reject http %s by default', async (name) => {
+			const issuer = 'https://auth.example.com';
+			const metadata = { ...createValidMetadata(issuer), [name]: 'http://127.0.0.1:3000/endpoint' };
+
+			const resolver = new AuthorizationServerMetadataResolver({
+				cache: new MemoryStore({}),
+				fetch: vi.fn().mockResolvedValue(createMockResponse(200, metadata)),
+			});
+
+			await expect(resolver.resolve(issuer)).rejects.toThrow('http endpoint not allowed');
+		});
+
 		it('should allow http issuers when allowHttp is true', async () => {
 			const issuer = 'http://localhost:3000';
 			const metadata = createValidMetadata(issuer);

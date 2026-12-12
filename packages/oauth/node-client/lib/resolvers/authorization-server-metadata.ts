@@ -24,7 +24,7 @@ const processResponse = pipe(
 export interface AuthorizationServerMetadataResolverOptions {
 	/** metadata cache, keyed by issuer */
 	cache: AuthorizationServerMetadataCache;
-	/** allow http:// loopback issuers (for development only) */
+	/** allow http:// loopback issuers and endpoints (for development only) */
 	allowHttp?: boolean;
 	/** custom fetch implementation */
 	fetch?: typeof globalThis.fetch;
@@ -87,6 +87,22 @@ export class AuthorizationServerMetadataResolver extends CachedGetter<
 		// validate issuer matches (MIX-UP attack prevention)
 		if (metadata.issuer !== issuer) {
 			throw new OAuthResolverError(`issuer mismatch: expected ${issuer}, got ${metadata.issuer}`);
+		}
+
+		// the schema permits loopback http on any endpoint, even under an https issuer
+		if (!this.allowHttp) {
+			const endpoints = [
+				metadata.authorization_endpoint,
+				metadata.token_endpoint,
+				metadata.pushed_authorization_request_endpoint,
+				metadata.revocation_endpoint,
+			];
+
+			for (const endpoint of endpoints) {
+				if (endpoint?.startsWith('http:')) {
+					throw new OAuthResolverError(`http endpoint not allowed (set allowHttp for development)`);
+				}
+			}
 		}
 
 		return metadata;
