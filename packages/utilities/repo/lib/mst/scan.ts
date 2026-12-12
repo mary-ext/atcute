@@ -162,22 +162,12 @@ export class RangeScan {
 
 // #region range bounds
 
-/**
- * single bound in a normalized key range
- *
- * @internal
- */
-export interface RangeBound {
+interface RangeBound {
 	value: string;
 	inclusive: boolean;
 }
 
-/**
- * normalized range interval formed by intersecting `prefix` with `gt`/`gte`/`lt`/`lte`
- *
- * @internal
- */
-export interface NormalizedRange {
+interface NormalizedRange {
 	lower: RangeBound | null;
 	upper: RangeBound | null;
 	reverse: boolean;

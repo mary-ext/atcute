@@ -10,8 +10,7 @@ import type { MSTNode } from './node.ts';
 import { type NodePosition, childPosition, rootPosition, validateChildNode } from './position.ts';
 import type { MstDiffResult, RecordDelta } from './types.ts';
 
-/** @internal */
-export interface DiffCursor {
+interface DiffCursor {
 	cid: CidLink;
 	position: NodePosition;
 }

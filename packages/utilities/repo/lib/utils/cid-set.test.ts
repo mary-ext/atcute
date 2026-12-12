@@ -20,25 +20,16 @@ const makeCid = (
 };
 
 describe('CidSet', () => {
-	it('adds, checks membership, and rejects duplicates', () => {
+	it('rejects duplicates', () => {
 		const set = new CidSet();
 		const a = makeCid(1);
-		const aCopy = a.slice();
 		const b = makeCid(2);
 
-		expect(set.size).toBe(0);
-		expect(set.has(a)).toBe(false);
-
 		expect(set.add(a)).toBe(true);
-		expect(set.size).toBe(1);
-		expect(set.has(a)).toBe(true);
-		expect(set.has(aCopy)).toBe(true);
-		expect(set.add(aCopy)).toBe(false);
-		expect(set.size).toBe(1);
+		expect(set.add(a.slice())).toBe(false);
 
 		expect(set.add(b)).toBe(true);
-		expect(set.size).toBe(2);
-		expect(set.has(b)).toBe(true);
+		expect(set.add(b)).toBe(false);
 	});
 
 	it('distinguishes CIDs that differ only in header or tail byte', () => {
@@ -49,11 +40,8 @@ describe('CidSet', () => {
 		diffTail[35] = (diffTail[35]! + 1) & 0xff;
 
 		expect(set.add(a)).toBe(true);
-		expect(set.has(diffCodec)).toBe(false);
-		expect(set.has(diffTail)).toBe(false);
 		expect(set.add(diffCodec)).toBe(true);
 		expect(set.add(diffTail)).toBe(true);
-		expect(set.size).toBe(3);
 	});
 
 	it('grows across multiple rehashes without losing entries', () => {
@@ -63,22 +51,18 @@ describe('CidSet', () => {
 		for (let i = 0; i < count; i++) {
 			expect(set.add(makeCid(i))).toBe(true);
 		}
-		expect(set.size).toBe(count);
 
 		for (let i = 0; i < count; i++) {
-			expect(set.has(makeCid(i))).toBe(true);
 			expect(set.add(makeCid(i))).toBe(false);
 		}
-		expect(set.has(makeCid(count + 1))).toBe(false);
 
 		set.clear();
-		expect(set.size).toBe(0);
-		expect(set.has(makeCid(0))).toBe(false);
+		expect(set.add(makeCid(0))).toBe(true);
 	});
 
 	it('throws RangeError for non-36-byte buffers', () => {
 		const set = new CidSet();
 		expect(() => set.add(new Uint8Array(35))).toThrow(RangeError);
-		expect(() => set.has(new Uint8Array(37))).toThrow(RangeError);
+		expect(() => set.add(new Uint8Array(37))).toThrow(RangeError);
 	});
 });

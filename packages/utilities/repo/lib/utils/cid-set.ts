@@ -17,39 +17,6 @@ export class CidSet {
 	// 1 bit per slot
 	#occ: Uint32Array | null = null;
 
-	/** number of CIDs stored in the set */
-	get size(): number {
-		return this.#size;
-	}
-
-	/**
-	 * checks whether a raw 36-byte CID is in the set
-	 *
-	 * @param cid raw 36-byte CID bytes
-	 * @returns true if present
-	 */
-	has(cid: Uint8Array): boolean {
-		if (cid.length !== 36) {
-			throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
-		}
-
-		if (this.#size === 0) {
-			return false;
-		}
-
-		const w0 = readCidU32(cid, 0);
-		const w1 = readCidU32(cid, 4);
-		const w2 = readCidU32(cid, 8);
-		const w3 = readCidU32(cid, 12);
-		const w4 = readCidU32(cid, 16);
-		const w5 = readCidU32(cid, 20);
-		const w6 = readCidU32(cid, 24);
-		const w7 = readCidU32(cid, 28);
-		const w8 = readCidU32(cid, 32);
-
-		return this.#probeWords(w0, w1, w2, w3, w4, w5, w6, w7, w8) >= 0;
-	}
-
 	/**
 	 * inserts a raw 36-byte CID if absent
 	 *

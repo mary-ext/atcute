@@ -5,12 +5,7 @@ import { type CidLink, isCidLink } from '@atcute/cid';
 
 import type { CarBlockIndex } from './utils/car-index.ts';
 
-/**
- * reference to a block in an indexed CAR
- *
- * @internal
- */
-export interface CarBlockRef {
+interface CarBlockRef {
 	index: CarBlockIndex;
 	slot: number;
 }
