@@ -35,6 +35,12 @@ import type {
 	MstWriteOp,
 } from './types.ts';
 
+interface WalkFrame {
+	cid: CidLink;
+	position: NodePosition;
+	below: WalkFrame | null;
+}
+
 /** synchronous read-only MST handle backed by a {@link SyncBlockSource} */
 export class Mst {
 	readonly #source: SyncBlockSource;
@@ -209,29 +215,8 @@ export class Mst {
 	 * @throws {InvalidMstNodeError} if a node is invalid or linked more than once
 	 */
 	*nodes(): IterableIterator<MSTNode> {
-		const root = this.#load(this.#root, { cache: true });
-		yield root;
-
-		const stack: { cid: CidLink; position: NodePosition }[] = [];
-
-		const pushChildren = (node: MSTNode, position: NodePosition): void => {
-			const subtrees = node.subtrees;
-			for (let i = subtrees.length - 1; i >= 0; i--) {
-				const cid = subtrees[i]!;
-				if (cid !== null) {
-					stack.push({ cid, position: childPosition(node, position, i) });
-				}
-			}
-		};
-
-		pushChildren(root, rootPosition(root));
-
-		let next: { cid: CidLink; position: NodePosition } | undefined;
-		while ((next = stack.pop()) !== undefined) {
-			const node = this.#loadChild(next.cid, next.position, { cache: false });
+		for (const [node] of this.#walk()) {
 			yield node;
-
-			pushChildren(node, next.position);
 		}
 	}
 
@@ -341,24 +326,12 @@ export class Mst {
 	 * @throws {InvalidMstNodeError} if a node is invalid or linked more than once
 	 */
 	verify(): void {
-		const visit = (node: MSTNode, position: NodePosition): void => {
+		for (const [node, position] of this.#walk()) {
 			validateNodeHeight(node, position);
 			if (this.#trusted) {
 				validateUniformKeyHeights(node);
 			}
-
-			const subtrees = node.subtrees;
-			for (let i = 0, len = subtrees.length; i < len; i++) {
-				const subtree = subtrees[i]!;
-				if (subtree !== null) {
-					const subtreePosition = childPosition(node, position, i);
-					visit(this.#loadChild(subtree, subtreePosition, { cache: false }), subtreePosition);
-				}
-			}
-		};
-
-		const root = this.#load(this.#root, { cache: true });
-		visit(root, rootPosition(root));
+		}
 	}
 
 	// #region internal helpers
@@ -393,6 +366,33 @@ export class Mst {
 		validateChildNode(node, position, { trusted: this.#trusted });
 
 		return node;
+	}
+
+	// goes through all nodes in pre-order
+	*#walk(): Generator<[node: MSTNode, position: NodePosition]> {
+		let node = this.#load(this.#root, { cache: true });
+		let position = rootPosition(node);
+		let top: WalkFrame | null = null;
+
+		while (true) {
+			yield [node, position];
+
+			const subtrees = node.subtrees;
+			for (let i = subtrees.length - 1; i >= 0; i--) {
+				const cid = subtrees[i]!;
+				if (cid !== null) {
+					top = { cid, position: childPosition(node, position, i), below: top };
+				}
+			}
+
+			if (top === null) {
+				return;
+			}
+
+			position = top.position;
+			node = this.#loadChild(top.cid, position, { cache: false });
+			top = top.below;
+		}
 	}
 
 	#find(key: string, proof: BlockMap | null): CidLink | null {
