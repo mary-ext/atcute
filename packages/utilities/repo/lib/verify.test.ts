@@ -1,4 +1,3 @@
-import * as CAR from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import * as CID from '@atcute/cid';
 import { P256PrivateKeyExportable } from '@atcute/crypto';
@@ -107,7 +106,7 @@ describe('verifyRecordProof', () => {
 		).rejects.toThrow(InvalidProofError);
 
 		// 3. missing MST path node throws MissingBlockError (NOT status: 'absent')
-		const missingNodeCar = CAR.writeCar([c1.cid], new BlockMap([[c1.cid, c1.commitBytes]]));
+		const missingNodeCar = new BlockMap([[c1.cid, c1.commitBytes]]).toCar([c1.cid]);
 		await expect(
 			verifyRecordProof({
 				carBytes: missingNodeCar,
@@ -120,7 +119,7 @@ describe('verifyRecordProof', () => {
 		// 4. missing record block throws MissingBlockError (NOT status: 'absent')
 		const { blocks: incBlocks } = BlockMap.fromCar(incCar);
 		incBlocks.delete(c1.ops[0]!.cid!);
-		const missingRecCar = CAR.writeCar([c1.cid], incBlocks);
+		const missingRecCar = incBlocks.toCar([c1.cid]);
 		await expect(
 			verifyRecordProof({
 				carBytes: missingRecCar,
@@ -143,14 +142,11 @@ describe('verifyRecordProof', () => {
 			sig: CBOR.toBytes(new Uint8Array(64)),
 		});
 		const badCommitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, badCommitBytes));
-		const badCar = CAR.writeCar(
-			[badCommitCid],
-			new BlockMap([
-				[badCommitCid, badCommitBytes],
-				[badRoot.cid, badRoot.bytes],
-				[badChild.cid, badChild.bytes],
-			]),
-		);
+		const badCar = new BlockMap([
+			[badCommitCid, badCommitBytes],
+			[badRoot.cid, badRoot.bytes],
+			[badChild.cid, badChild.bytes],
+		]).toCar([badCommitCid]);
 		await expect(
 			verifyRecordProof({
 				carBytes: badCar,
@@ -201,7 +197,7 @@ describe('verifyInductiveCommit', () => {
 			],
 		});
 
-		const carBytes = CAR.writeCar([next.cid], next.relevantBlocks);
+		const carBytes = next.relevantBlocks.toCar([next.cid]);
 
 		// every one of the 4! = 24 op permutations must verify cleanly
 		for (const perm of permutations(next.ops)) {
@@ -249,8 +245,8 @@ describe('verifyInductiveCommit', () => {
 			],
 		});
 
-		const c1Car = CAR.writeCar([c1.cid], c1.relevantBlocks);
-		const c2Car = CAR.writeCar([c2.cid], c2.relevantBlocks);
+		const c1Car = c1.relevantBlocks.toCar([c1.cid]);
+		const c2Car = c2.relevantBlocks.toCar([c2.cid]);
 
 		// wrong public key
 		await expect(
@@ -313,11 +309,11 @@ describe('verifyInductiveCommit', () => {
 		).rejects.toThrow(InvalidProofError);
 
 		// missing record block in CAR
-		const missingRecordBlocks = new BlockMap(c1.relevantBlocks.entries());
+		const missingRecordBlocks = new BlockMap(c1.relevantBlocks);
 		missingRecordBlocks.delete(c1.ops[0]!.cid!);
 		await expect(
 			verifyInductiveCommit({
-				blocks: CAR.writeCar([c1.cid], missingRecordBlocks),
+				blocks: missingRecordBlocks.toCar([c1.cid]),
 				ops: c1.ops,
 				prevData: null,
 				publicKey: null,
@@ -325,11 +321,11 @@ describe('verifyInductiveCommit', () => {
 		).rejects.toThrow(MissingBlockError);
 
 		// tampered record block in CAR
-		const tamperedBlocks = new BlockMap(c1.relevantBlocks.entries());
+		const tamperedBlocks = new BlockMap(c1.relevantBlocks);
 		tamperedBlocks.set(c1.ops[0]!.cid!, CBOR.encode({ text: 'forged' }));
 		await expect(
 			verifyInductiveCommit({
-				blocks: CAR.writeCar([c1.cid], tamperedBlocks),
+				blocks: tamperedBlocks.toCar([c1.cid]),
 				ops: c1.ops,
 				prevData: null,
 				publicKey: null,

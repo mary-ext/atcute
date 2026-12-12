@@ -138,7 +138,6 @@ const { root, blocks } = buildMstFromEntries(sortedEntries);
 `SyncBlockSource` or an `AsyncBlockSource`:
 
 ```ts
-import * as CAR from '@atcute/car';
 import { prepareCommit } from '@atcute/repo/writer';
 
 const prepared = await prepareCommit({
@@ -152,14 +151,13 @@ const prepared = await prepareCommit({
 
 // persist prepared.newBlocks and prune prepared.removedNodes / prepared.removedLeaves
 // serialize firehose commit CAR:
-const carBytes = CAR.writeCar([prepared.cid], prepared.relevantBlocks);
+const carBytes = prepared.relevantBlocks.toCar([prepared.cid]);
 ```
 
 if you need to keep block reads and database transactions synchronous without `await` (for example,
 with synchronous SQLite APIs), stage writes synchronously with `stageWrites` and sign separately:
 
 ```ts
-import * as CAR from '@atcute/car';
 import { encodeCommit, signCommit } from '@atcute/repo/commit';
 import { stageWrites } from '@atcute/repo/writer';
 
@@ -177,7 +175,7 @@ const { cid, bytes } = encodeCommit(commit);
 
 db.transaction(() => {
 	putBlock(cid.$link, bytes);
-	for (const [blockCid, blockBytes] of staged.newBlocks.entries()) {
+	for (const [blockCid, blockBytes] of staged.newBlocks) {
 		putBlock(blockCid.$link, blockBytes);
 	}
 	for (const oldCid of staged.removedNodes) {
@@ -188,7 +186,7 @@ db.transaction(() => {
 
 staged.relevantBlocks.set(cid, bytes);
 
-const carBytes = CAR.writeCar([cid], staged.relevantBlocks);
+const carBytes = staged.relevantBlocks.toCar([cid]);
 ```
 
 to build a CAR proof for a single record (as served by `com.atproto.sync.getRecord`), use

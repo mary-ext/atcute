@@ -102,7 +102,7 @@ export const verifyBlockBytes = (cid: CidLink, bytes: Uint8Array): void => {
 };
 
 /** in-memory block map */
-export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
+export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes: Uint8Array]> {
 	// optional compact offset index when created via `BlockMap.fromCar`
 	#base: CarBlockIndex | null = null;
 	// direct storage when `#base === null`, or mutations/tombstones (`null`) layered over `#base`
@@ -331,10 +331,29 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 	 *
 	 * @returns iterator of {@link CarBlock}
 	 */
-	*[Symbol.iterator](): IterableIterator<CarBlock> {
+	*carBlocks(): IterableIterator<CarBlock> {
 		for (const [cid, data] of this.#rawEntries()) {
 			yield { cid, data };
 		}
+	}
+
+	/**
+	 * serializes the blocks in this map into a CAR v1 archive
+	 *
+	 * @param roots root CIDs for the CAR header
+	 * @returns serialized CAR v1 bytes
+	 */
+	toCar(roots: readonly CidLink[]): Uint8Array<ArrayBuffer> {
+		return CAR.writeCar(roots, this.carBlocks());
+	}
+
+	/**
+	 * iterates over `[cid, bytes]` entries
+	 *
+	 * @returns iterator of `[cid, bytes]` tuples
+	 */
+	[Symbol.iterator](): IterableIterator<[cid: CidLink, bytes: Uint8Array]> {
+		return this.entries();
 	}
 
 	#setRaw(rawCid: Uint8Array, bytes: Uint8Array): void {

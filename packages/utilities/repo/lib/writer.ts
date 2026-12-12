@@ -1,4 +1,3 @@
-import * as CAR from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
@@ -573,7 +572,7 @@ const finishRecordProofCar = (
 		proofBlocks.set(value, recordBytes);
 	}
 
-	return CAR.writeCar([commitCid], proofBlocks);
+	return proofBlocks.toCar([commitCid]);
 };
 
 interface ExportFrame {

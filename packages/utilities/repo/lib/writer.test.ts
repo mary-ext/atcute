@@ -82,7 +82,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		);
 
 		genesisStaged.relevantBlocks.set(genesisEncoded.cid, genesisEncoded.bytes);
-		const genesisCar = CAR.writeCar([genesisEncoded.cid], genesisStaged.relevantBlocks);
+		const genesisCar = genesisStaged.relevantBlocks.toCar([genesisEncoded.cid]);
 		const verifiedGenesis = await verifyInductiveCommit({
 			blocks: genesisCar,
 			ops: genesisStaged.ops,
@@ -118,7 +118,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 
 		s2.relevantBlocks.set(e2.cid, e2.bytes);
 		const v2 = await verifyInductiveCommit({
-			blocks: CAR.writeCar([e2.cid], s2.relevantBlocks),
+			blocks: s2.relevantBlocks.toCar([e2.cid]),
 			ops: s2.ops,
 			prevData: genesisStaged.data,
 			did,
@@ -167,7 +167,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 
 		s3.relevantBlocks.set(e3.cid, e3.bytes);
 		const v3 = await verifyInductiveCommit({
-			blocks: CAR.writeCar([e3.cid], s3.relevantBlocks),
+			blocks: s3.relevantBlocks.toCar([e3.cid]),
 			ops: s3.ops,
 			prevData: s2.data,
 			did,
@@ -247,7 +247,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		persistCommit(db, p1.newBlocks, p1.removedNodes);
 
 		const v1 = await verifyInductiveCommit({
-			blocks: CAR.writeCar([p1.cid], p1.relevantBlocks),
+			blocks: p1.relevantBlocks.toCar([p1.cid]),
 			ops: p1.ops,
 			prevData: null,
 			did,

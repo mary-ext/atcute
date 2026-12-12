@@ -27,6 +27,7 @@ describe('BlockMap', () => {
 
 		expect([...map.cids()].map((c) => c.$link).toSorted()).toEqual([cidA.$link, cidB.$link].toSorted());
 		expect([...map.entries()]).toHaveLength(2);
+		expect(new BlockMap(map).size).toBe(2);
 
 		expect(map.delete(cidA)).toBe(true);
 		expect(map.delete(cidA)).toBe(false);
@@ -48,7 +49,8 @@ describe('BlockMap', () => {
 			[cidB, bytesB],
 		]);
 
-		const carBytes = concat(await Array.fromAsync(writeCarStream([cidA], original)));
+		const carBytes = concat(await Array.fromAsync(writeCarStream([cidA], original.carBlocks())));
+		expect(original.toCar([cidA])).toEqual(carBytes);
 		const { roots, blocks } = BlockMap.fromCar(carBytes);
 
 		expect(roots).toHaveLength(1);
@@ -83,6 +85,7 @@ describe('BlockMap', () => {
 		expect([...blocks.cids()].map((c) => c.$link).toSorted()).toEqual([cidA.$link, cidC.$link].toSorted());
 		expect([...blocks.entries()]).toHaveLength(2);
 		expect([...blocks]).toHaveLength(2);
+		expect([...blocks.carBlocks()]).toHaveLength(2);
 
 		// re-insert previously deleted CAR block
 		blocks.set(cidB, bytesB);
