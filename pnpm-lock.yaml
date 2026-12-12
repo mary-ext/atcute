@@ -878,6 +878,9 @@ importers:
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
+      '@atcute/util-fetch':
+        specifier: workspace:^
+        version: link:../../misc/util-fetch
       nanoid:
         specifier: ^6.0.2
         version: 6.0.2

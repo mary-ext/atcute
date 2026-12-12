@@ -122,6 +122,38 @@ describe('createDpopFetch', () => {
 			expect(await nonces.get('https://example.com')).toBe('new-nonce');
 		});
 
+		it('should stop reading oversized auth server errors', async () => {
+			const key = await generateDpopKey();
+
+			let pulls = 0;
+			const body = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (++pulls > 100) {
+						controller.close();
+						return;
+					}
+					controller.enqueue(new Uint8Array(1024).fill(0x20));
+				},
+			});
+
+			const mockFetch = vi
+				.fn()
+				.mockResolvedValue(new Response(body, { status: 400, headers: { 'DPoP-Nonce': 'new-nonce' } }));
+
+			const dpopFetch = createDpopFetch({
+				key,
+				nonces: createMemoryNonceCache(),
+				isAuthServer: true,
+				fetch: mockFetch,
+			});
+
+			const response = await dpopFetch('https://auth.example.com/token', { method: 'POST' });
+
+			expect(response.status).toBe(400);
+			expect(mockFetch).toHaveBeenCalledTimes(1);
+			expect(pulls).toBeLessThan(20);
+		});
+
 		it('should retry with new nonce on use_dpop_nonce error (auth server)', async () => {
 			const jwk = await generateDpopKey();
 			const key = jwk;

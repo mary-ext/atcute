@@ -1,7 +1,13 @@
+import { readResponseAsText } from '@atcute/util-fetch';
+
 import { sha256Base64Url } from '../hash/sha256.ts';
 
 import { createDpopProofSigner } from './proof.ts';
 import type { DpopNonceCache, DpopPrivateJwk } from './types.ts';
+
+const ERROR_RESPONSE_MAX_SIZE = 8 * 1024;
+
+const readErrorResponse = readResponseAsText(ERROR_RESPONSE_MAX_SIZE);
 
 export interface CreateDpopFetchOptions {
 	/** DPoP private key (JWK with `alg` set) */
@@ -128,7 +134,8 @@ const isUseDpopNonceError = async (response: Response, isAuthServer?: boolean): 
 	if (isAuthServer !== false) {
 		if (response.status === 400) {
 			try {
-				const json = await response.clone().json();
+				const { text } = await readErrorResponse(response.clone());
+				const json = JSON.parse(text);
 				return typeof json === 'object' && json?.error === 'use_dpop_nonce';
 			} catch {
 				return false;
