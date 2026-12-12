@@ -137,6 +137,11 @@ export class CarBlockIndex {
 		return this.#size;
 	}
 
+	/** number of slots, including the ones that are unoccupied */
+	get capacity(): number {
+		return this.#mask + 1;
+	}
+
 	/**
 	 * records a CAR block's byte offsets in the archive (last write wins on duplicate CIDs)
 	 *
@@ -146,7 +151,7 @@ export class CarBlockIndex {
 	 */
 	add(entryStart: number, cidStart: number, bytesEnd: number): void {
 		if (this.#size >= this.#threshold) {
-			this.#grow();
+			this.#rehash((this.#mask + 1) << 1, null);
 		}
 
 		const buf = this.#buf;
@@ -188,7 +193,7 @@ export class CarBlockIndex {
 	 * @returns true if present
 	 */
 	has(cid: Uint8Array): boolean {
-		return this.#findSlot(cid) >= 0;
+		return this.findSlot(cid) >= 0;
 	}
 
 	/**
@@ -198,11 +203,17 @@ export class CarBlockIndex {
 	 * @returns block bytes subarray, or null if absent
 	 */
 	getBytes(cid: Uint8Array): Uint8Array | null {
-		const slot = this.#findSlot(cid);
-		if (slot < 0) {
-			return null;
-		}
+		const slot = this.findSlot(cid);
+		return slot >= 0 ? this.bytesAt(slot) : null;
+	}
 
+	/**
+	 * returns a subarray view of the block payload in a slot
+	 *
+	 * @param slot occupied slot, as returned by {@link findSlot}
+	 * @returns block bytes subarray
+	 */
+	bytesAt(slot: number): Uint8Array {
 		const off = slot * 3;
 		const cidStart = this.#table[off]!;
 		const bytesEnd = this.#table[off + 1]!;
@@ -210,17 +221,12 @@ export class CarBlockIndex {
 	}
 
 	/**
-	 * reconstructs a full {@link CarEntry} for a raw 36-byte CID, or undefined if absent
+	 * reconstructs the full {@link CarEntry} for the block in a slot
 	 *
-	 * @param cid raw 36-byte CID bytes
-	 * @returns reconstructed CAR entry, or undefined if absent
+	 * @param slot occupied slot, as returned by {@link findSlot}
+	 * @returns reconstructed CAR entry
 	 */
-	getCarEntry(cid: Uint8Array): CarEntry | undefined {
-		const slot = this.#findSlot(cid);
-		if (slot < 0) {
-			return undefined;
-		}
-
+	entryAt(slot: number): CarEntry {
 		const table = this.#table;
 		const off = slot * 3;
 		const cidStart = table[off]!;
@@ -283,7 +289,22 @@ export class CarBlockIndex {
 		}
 	}
 
-	#findSlot(cid: Uint8Array): number {
+	/**
+	 * drops all blocks that aren't in a set
+	 *
+	 * @param blocks set of blocks in this index to keep
+	 */
+	retain(blocks: CarBlockSet): void {
+		this.#rehash(this.#mask + 1, blocks);
+	}
+
+	/**
+	 * finds the slot holding a raw 36-byte CID, which stays the same until the index is modified
+	 *
+	 * @param cid raw 36-byte CID bytes
+	 * @returns slot number, or -1 if absent
+	 */
+	findSlot(cid: Uint8Array): number {
 		if (cid.length !== 36) {
 			throw new RangeError(`invalid cid length; expected=36; got=${cid.length}`);
 		}
@@ -314,17 +335,17 @@ export class CarBlockIndex {
 		}
 	}
 
-	#grow(): void {
+	#rehash(newCap: number, retain: CarBlockSet | null): void {
 		const oldCap = this.#mask + 1;
 		const oldTable = this.#table;
-		const newCap = oldCap << 1;
 		const newMask = newCap - 1;
 		const newTable = new Uint32Array(newCap * 3);
+		let size = 0;
 
 		for (let i = 0; i < oldCap; i++) {
 			const oldOff = i * 3;
 			const cidStart = oldTable[oldOff]!;
-			if (cidStart === 0) {
+			if (cidStart === 0 || (retain !== null && !retain.has(i))) {
 				continue;
 			}
 
@@ -340,11 +361,63 @@ export class CarBlockIndex {
 			newTable[newOff] = cidStart;
 			newTable[newOff + 1] = bytesEnd;
 			newTable[newOff + 2] = meta;
+			size++;
 		}
 
 		this.#mask = newMask;
 		this.#threshold = thresholdFor(newCap);
 		this.#table = newTable;
+		this.#size = size;
+	}
+}
+
+/**
+ * set of blocks in a {@link CarBlockIndex}, only taking up one bit for every slot in it
+ *
+ * @internal
+ */
+export class CarBlockSet {
+	readonly #bits: Uint32Array;
+	#size = 0;
+
+	/**
+	 * creates an empty set, which is valid until the index is modified
+	 *
+	 * @param index CAR block index
+	 */
+	constructor(index: CarBlockIndex) {
+		this.#bits = new Uint32Array(Math.ceil(index.capacity / 32));
+	}
+
+	/** number of blocks in the set */
+	get size(): number {
+		return this.#size;
+	}
+
+	/**
+	 * checks whether a block is in the set
+	 *
+	 * @param slot slot of the block
+	 * @returns true if present
+	 */
+	has(slot: number): boolean {
+		return (this.#bits[slot >>> 5]! & (1 << (slot & 31))) !== 0;
+	}
+
+	/**
+	 * adds a block to the set
+	 *
+	 * @param slot slot of the block
+	 * @returns true if newly added, false if already present
+	 */
+	add(slot: number): boolean {
+		if (this.has(slot)) {
+			return false;
+		}
+
+		this.#bits[slot >>> 5]! |= 1 << (slot & 31);
+		this.#size++;
+		return true;
 	}
 }
 

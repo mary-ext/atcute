@@ -1,4 +1,3 @@
-import type { CarEntry } from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
@@ -18,8 +17,7 @@ import type { MstWriteOp } from './mst/types.ts';
 import type { SyncRepoReader } from './reader.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, type CommitOp, RepoEntry } from './types.ts';
-import { CarBlockIndex } from './utils/car-index.ts';
-import { CidSet } from './utils/cid-set.ts';
+import { CarBlockIndex, CarBlockSet } from './utils/car-index.ts';
 
 export type { CommitOp };
 
@@ -176,8 +174,8 @@ export interface VerifiedInductiveCommit {
  * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
  * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
  * @throws {BlockMismatchError} if a reachable block does not match its CID
- * @throws {VisitedCidError} if an MST node CID is visited more than once
- * @throws {InvalidMstNodeError} if an MST node is malformed or violates tree invariants
+ * @throws {InvalidMstNodeError} if an MST node is malformed, violates tree invariants, or is linked more than
+ *   once
  * @throws {InvalidMstKeyError} if a decoded MST key is invalid
  */
 export const verifyRepo = async ({
@@ -195,8 +193,8 @@ export const verifyRepo = async ({
 		publicKey,
 	);
 
-	const reachableCids = new CidSet();
-	reachableCids.add(commitRaw);
+	const reachable = new CarBlockSet(index);
+	reachable.add(index.findSlot(commitRaw));
 
 	// reuse `Mst.nodes()` with `cacheSize: 0` to enforce all MST structural invariants in a single pass
 	const mst = Mst.open({ get: (cid) => index.getBytes(CID.toLinkBytes(cid)) }, commit.data, {
@@ -206,32 +204,27 @@ export const verifyRepo = async ({
 	});
 
 	for (const node of mst.nodes()) {
-		reachableCids.add(CID.toLinkBytes(node.cid));
+		reachable.add(index.findSlot(CID.toLinkBytes(node.cid)));
 
 		const values = node.values;
 		for (let i = 0, len = values.length; i < len; i++) {
-			const valCid = values[i]!;
-			const rawCid = assertDagCborCid(valCid);
-			if (!reachableCids.add(rawCid)) {
-				continue;
+			const cid = values[i]!;
+			const slot = index.findSlot(assertDagCborCid(cid));
+			if (slot < 0) {
+				throw new MissingBlockError(cid.$link, 'record');
 			}
 
-			const bytes = index.getBytes(rawCid);
-			if (bytes === null) {
-				throw new MissingBlockError(valCid.$link, 'record');
+			if (reachable.add(slot)) {
+				verifyBlockBytes(cid, index.bytesAt(slot));
 			}
-
-			verifyBlockBytes(valCid, bytes);
 		}
 	}
 
-	// zero-copy wrap `index` when every block in the CAR is reachable; filter only when unreachable blocks exist
-	const blocks =
-		reachableCids.size === index.size
-			? BlockMap._fromCarIndex(index)
-			: BlockMap._fromFilteredCarIndex(index, reachableCids);
+	if (reachable.size !== index.size) {
+		index.retain(reachable);
+	}
 
-	return createVerifiedRepoReader(commit, commitCid, blocks, index);
+	return createVerifiedRepoReader(commit, commitCid, BlockMap._fromCarIndex(index), index);
 };
 
 /**
@@ -576,21 +569,21 @@ const createVerifiedRepoReader = (
 		*[Symbol.iterator](): IterableIterator<RepoEntry> {
 			for (const [key, cid] of getTree().entries()) {
 				const slash = key.indexOf('/');
-				const carEntry = index.getCarEntry(assertDagCborCid(cid))!;
-				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, carEntry);
+				const slot = index.findSlot(CID.toLinkBytes(cid));
+				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, index.entryAt(slot));
 			}
 		},
 	};
 };
 
-const loadVerified = (index: CarBlockIndex, link: CidLink): CarEntry | undefined => {
-	const cidBytes = assertDagCborCid(link);
-	const entry = index.getCarEntry(cidBytes);
-	if (entry !== undefined) {
-		verifyBlockBytes(link, entry.bytes);
+const loadVerified = (index: CarBlockIndex, link: CidLink, role: string): Uint8Array => {
+	const bytes = index.getBytes(assertDagCborCid(link));
+	if (bytes === null) {
+		throw new MissingBlockError(link.$link, role);
 	}
 
-	return entry;
+	verifyBlockBytes(link, bytes);
+	return bytes;
 };
 
 const descend = (
@@ -608,12 +601,7 @@ const descend = (
 			throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
 		}
 
-		const block = loadVerified(index, cur);
-		if (block === undefined) {
-			throw new MissingBlockError(cur.$link, 'mst-node');
-		}
-
-		const node = deserializeMstNode(block.bytes, false, cur);
+		const node = deserializeMstNode(loadVerified(index, cur, 'mst-node'), false, cur);
 		if (d > 0 && node.isEmpty) {
 			throw new InvalidMstNodeError(`non-root mst node cannot be empty`, cur.$link);
 		}
@@ -659,10 +647,6 @@ const loadRecord = (
 	index: CarBlockIndex,
 	pointer: CidLink,
 ): { cid: CidLink; bytes: Uint8Array; record: unknown } => {
-	const block = loadVerified(index, pointer);
-	if (block === undefined) {
-		throw new MissingBlockError(pointer.$link, 'record');
-	}
-
-	return { cid: pointer, bytes: block.bytes, record: CBOR.decode(block.bytes) };
+	const bytes = loadVerified(index, pointer, 'record');
+	return { cid: pointer, bytes, record: CBOR.decode(bytes) };
 };

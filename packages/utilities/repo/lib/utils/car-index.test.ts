@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BlockMismatchError } from '../errors.ts';
 
-import { CarBlockIndex } from './car-index.ts';
+import { CarBlockIndex, CarBlockSet } from './car-index.ts';
 
 describe('CarBlockIndex', () => {
 	it('indexes CAR entries, reconstructs exact CarEntry offsets, and grows past threshold', () => {
@@ -36,22 +36,44 @@ describe('CarBlockIndex', () => {
 			expect(index.has(orig.cid.bytes)).toBe(true);
 			expect(index.getBytes(orig.cid.bytes)).toEqual(orig.bytes);
 
-			const reconstructed = index.getCarEntry(orig.cid.bytes);
-			expect(reconstructed).toBeDefined();
-			expect(reconstructed!.entryStart).toBe(orig.entryStart);
-			expect(reconstructed!.entryEnd).toBe(orig.entryEnd);
-			expect(reconstructed!.cidStart).toBe(orig.cidStart);
-			expect(reconstructed!.cidEnd).toBe(orig.cidEnd);
-			expect(reconstructed!.bytesStart).toBe(orig.bytesStart);
-			expect(reconstructed!.bytesEnd).toBe(orig.bytesEnd);
-			expect(reconstructed!.bytes).toEqual(orig.bytes);
-			expect(CID.toString(reconstructed!.cid)).toBe(cidStr);
+			const reconstructed = index.entryAt(index.findSlot(orig.cid.bytes));
+			expect(reconstructed.entryStart).toBe(orig.entryStart);
+			expect(reconstructed.entryEnd).toBe(orig.entryEnd);
+			expect(reconstructed.cidStart).toBe(orig.cidStart);
+			expect(reconstructed.cidEnd).toBe(orig.cidEnd);
+			expect(reconstructed.bytesStart).toBe(orig.bytesStart);
+			expect(reconstructed.bytesEnd).toBe(orig.bytesEnd);
+			expect(reconstructed.bytes).toEqual(orig.bytes);
+			expect(CID.toString(reconstructed.cid)).toBe(cidStr);
 		}
 
 		const absent = CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ absent: true })).bytes;
 		expect(index.has(absent)).toBe(false);
 		expect(index.getBytes(absent)).toBeNull();
-		expect(index.getCarEntry(absent)).toBeUndefined();
+		expect(index.findSlot(absent)).toBe(-1);
+	});
+
+	it('drops blocks that are not retained', () => {
+		const blocks = Array.from({ length: 200 }, (_, n) => {
+			const data = CBOR.encode({ n });
+			return { cid: CID.createSync(CID.CODEC_DCBOR, data).bytes, data };
+		});
+		const { index } = CarBlockIndex.fromCar(CAR.writeCar([new CID.CidLinkWrapper(blocks[0]!.cid)], blocks));
+
+		const keep = new CarBlockSet(index);
+		for (let i = 0; i < blocks.length; i += 3) {
+			expect(keep.add(index.findSlot(blocks[i]!.cid))).toBe(true);
+			expect(keep.add(index.findSlot(blocks[i]!.cid))).toBe(false);
+		}
+		expect(keep.size).toBe(67);
+
+		index.retain(keep);
+		expect(index.size).toBe(67);
+		expect([...index.rawCids()]).toHaveLength(67);
+		for (let i = 0; i < blocks.length; i++) {
+			const { cid, data } = blocks[i]!;
+			expect(index.getBytes(cid)).toEqual(i % 3 === 0 ? data : null);
+		}
 	});
 
 	it('overwrites duplicate CIDs with last-write-wins without changing size', () => {
@@ -74,14 +96,14 @@ describe('CarBlockIndex', () => {
 		}
 
 		expect(index.size).toBe(1);
-		expect(index.getCarEntry(cid)!.cidStart).toBe(lastEntry!.cidStart);
+		expect(index.entryAt(index.findSlot(cid)).cidStart).toBe(lastEntry!.cidStart);
 	});
 
 	it('rejects non-36-byte CID buffers on lookup', () => {
 		const index = new CarBlockIndex(new Uint8Array(64));
 		expect(() => index.has(new Uint8Array(35))).toThrow(RangeError);
 		expect(() => index.getBytes(new Uint8Array(37))).toThrow(RangeError);
-		expect(() => index.getCarEntry(new Uint8Array(0))).toThrow(RangeError);
+		expect(() => index.findSlot(new Uint8Array(0))).toThrow(RangeError);
 	});
 
 	it('scans and verifies CAR v1 framing directly in CarBlockIndex.fromCar', () => {

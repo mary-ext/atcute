@@ -7,7 +7,6 @@ import { toSha256Sync } from '@atcute/uint8array';
 import { BlockMismatchError, RepoError } from './errors.ts';
 import { CarBlockIndex } from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
-import type { CidSet } from './utils/cid-set.ts';
 
 /** synchronous read-only block source */
 export interface SyncBlockSource {
@@ -164,24 +163,6 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 		const blocks = new BlockMap();
 		blocks.#base = index;
 		blocks.#size = index.size;
-		return blocks;
-	}
-
-	/**
-	 * builds a {@link BlockMap} containing only the blocks in `index` whose raw CIDs appear in `keep`
-	 *
-	 * @param index CAR block index
-	 * @param keep set of raw 36-byte CIDs to retain
-	 * @returns filtered block map
-	 * @internal
-	 */
-	static _fromFilteredCarIndex(index: CarBlockIndex, keep: CidSet): BlockMap {
-		const blocks = new BlockMap();
-		for (const [rawCid, bytes] of index.rawEntries()) {
-			if (keep.has(rawCid)) {
-				blocks.#setRaw(rawCid, bytes);
-			}
-		}
 		return blocks;
 	}
 

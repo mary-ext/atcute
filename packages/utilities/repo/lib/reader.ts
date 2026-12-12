@@ -217,13 +217,12 @@ export interface SyncRepoReader {
 
 const createRecordEntry = (index: CarBlockIndex, key: string, cid: CidLink): RepoEntry => {
 	const slash = key.indexOf('/');
-	const cidBytes = assertDagCborCid(cid);
-	const carEntry = index.getCarEntry(cidBytes);
-	if (carEntry === undefined) {
+	const slot = index.findSlot(assertDagCborCid(cid));
+	if (slot < 0) {
 		throw new MissingBlockError(cid.$link, 'record');
 	}
 
-	return new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, carEntry);
+	return new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, index.entryAt(slot));
 };
 
 /**
