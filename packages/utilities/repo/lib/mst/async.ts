@@ -25,7 +25,7 @@ import {
 	validateNodeHeights,
 } from './internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, getKeyHeight } from './key.ts';
-import { type MutationLoader, NotLoaded, applyPreparedOpsSync } from './mutate.ts';
+import { type MutationLoader, type MutationOutcome, NotLoaded, applyPreparedOps } from './mutate.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
 import { OverlayAsyncSource } from './overlay.ts';
 import type {
@@ -307,7 +307,9 @@ export class AsyncMst {
 		// fast path: if the root is already cached, attempt the synchronous core directly with zero awaits
 		if (this.#cache.get(CID.toLinkBytes(this.#root)) !== undefined) {
 			try {
-				const outcome = applyPreparedOpsSync(this.#fastLoader, this.#root, sorted, maxSetHeight);
+				const outcome = applyPreparedOps(this.#fastLoader, this.#root, sorted, maxSetHeight, {
+					trusted: this.#trusted,
+				});
 				return this.#finishApply(outcome);
 			} catch (err) {
 				if (!(err instanceof NotLoaded)) {
@@ -327,7 +329,9 @@ export class AsyncMst {
 
 		while (true) {
 			try {
-				const outcome = applyPreparedOpsSync(loader, this.#root, sorted, maxSetHeight);
+				const outcome = applyPreparedOps(loader, this.#root, sorted, maxSetHeight, {
+					trusted: this.#trusted,
+				});
 				return this.#finishApply(outcome);
 			} catch (err) {
 				if (!(err instanceof NotLoaded)) {
@@ -865,7 +869,7 @@ export class AsyncMst {
 
 	// #region internal helpers
 
-	#finishApply(outcome: ReturnType<typeof applyPreparedOpsSync>): MstApplyResult<AsyncMst> {
+	#finishApply(outcome: MutationOutcome): MstApplyResult<AsyncMst> {
 		if (!outcome.changed) {
 			return {
 				root: this.#root,

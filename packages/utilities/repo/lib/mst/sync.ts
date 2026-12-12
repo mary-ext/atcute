@@ -24,7 +24,7 @@ import {
 	validateNodeHeights,
 } from './internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, getKeyHeight } from './key.ts';
-import { type MutationLoader, applyPreparedOpsSync } from './mutate.ts';
+import { type MutationLoader, applyPreparedOps } from './mutate.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
 import { OverlaySyncSource } from './overlay.ts';
 import type {
@@ -147,7 +147,9 @@ export class Mst {
 
 		const { sorted, maxSetHeight } = prepareBatchOps(ops);
 
-		const outcome = applyPreparedOpsSync(this.#mutationLoader, this.#root, sorted, maxSetHeight);
+		const outcome = applyPreparedOps(this.#mutationLoader, this.#root, sorted, maxSetHeight, {
+			trusted: this.#trusted,
+		});
 		if (!outcome.changed) {
 			return {
 				root: this.#root,

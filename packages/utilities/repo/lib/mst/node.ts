@@ -13,6 +13,7 @@ import {
 	encodeKey,
 	getKeyHeight,
 	getKeyHeightBytes,
+	lowerBound,
 } from './key.ts';
 import type { NodeData, TreeEntry } from './types.ts';
 
@@ -216,21 +217,7 @@ export class MSTNode {
 	 * @returns index in `[0, keys.length]`
 	 */
 	lowerBound(key: string): number {
-		const keys = this.keys;
-
-		let lo = 0;
-		let hi = keys.length;
-
-		while (lo < hi) {
-			const mid = (lo + hi) >>> 1;
-			if (keys[mid]! < key) {
-				lo = mid + 1;
-			} else {
-				hi = mid;
-			}
-		}
-
-		return lo;
+		return lowerBound(this.keys, key);
 	}
 }
 

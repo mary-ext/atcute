@@ -100,6 +100,30 @@ export const assertMstKey = (str: string): void => {
 };
 
 /**
+ * finds the smallest index whose key is greater than or equal to `key`
+ *
+ * @param keys sorted keys
+ * @param key key to search for
+ * @returns index in `[0, keys.length]`
+ * @internal
+ */
+export const lowerBound = (keys: readonly string[], key: string): number => {
+	let lo = 0;
+	let hi = keys.length;
+
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (keys[mid]! < key) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+
+	return lo;
+};
+
+/**
  * splits a validated MST key into its collection and record key
  *
  * @param key validated MST key (`collection/rkey`)

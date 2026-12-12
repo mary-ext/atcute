@@ -21,15 +21,6 @@ import type { RangeBound } from './walker.ts';
 export const DEFAULT_CACHE_SIZE = 1024;
 
 /** @internal */
-export const EMPTY_STRINGS: readonly string[] = [];
-
-/** @internal */
-export const EMPTY_CIDS: readonly CidLink[] = [];
-
-/** @internal */
-export const EMPTY_SUBTREES: readonly (CidLink | null)[] = [null];
-
-/** @internal */
 export const EMPTY_SYNC_SOURCE: SyncBlockSource = {
 	get() {
 		return null;
@@ -65,24 +56,6 @@ export const getEmptyBlockMap = (): BlockMap => {
  */
 export const isSameCidLink = (a: CidLink, b: CidLink): boolean => {
 	return a === b || equals(CID.toLinkBytes(a), CID.toLinkBytes(b));
-};
-
-/**
- * compares two nullable CID links by their raw bytes
- *
- * @param a first CID link or null
- * @param b second CID link or null
- * @returns true if both are null or have identical bytes
- * @internal
- */
-export const isSameNullableCidLink = (a: CidLink | null, b: CidLink | null): boolean => {
-	if (a === b) {
-		return true;
-	}
-	if (a === null || b === null) {
-		return false;
-	}
-	return equals(CID.toLinkBytes(a), CID.toLinkBytes(b));
 };
 
 /**
@@ -306,63 +279,4 @@ export const prepareBatchOps = (
 
 	sorted.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 	return { sorted, maxSetHeight };
-};
-
-/**
- * checks if a slice of sorted ops contains any op that can affect a subtree at `maxHeight`
- *
- * @param sorted sorted prepared ops
- * @param lo start index (inclusive)
- * @param hi end index (exclusive)
- * @param maxHeight maximum op height to match
- * @param emptySubtree whether the target subtree is empty (deletes are no-ops)
- * @returns true if at least one op applies at or below `maxHeight`
- * @internal
- */
-export const hasOpAtOrBelow = (
-	sorted: readonly PreparedMstOp[],
-	lo: number,
-	hi: number,
-	maxHeight: number,
-	emptySubtree: boolean,
-): boolean => {
-	for (let i = lo; i < hi; i++) {
-		const op = sorted[i]!;
-		if (op.height <= maxHeight && (!emptySubtree || op.action === 'set')) {
-			return true;
-		}
-	}
-	return false;
-};
-
-/**
- * advances `cursor` to the next op at `height` that is either a `set` or a `delete` at or past `minKey`
- *
- * @param sorted sorted prepared ops
- * @param cursor current search index
- * @param hi end index (exclusive)
- * @param height target MST node height
- * @param minKey current existing node key, or null when no existing keys remain
- * @returns index of the next active op at `height`, or `hi` if none
- * @internal
- */
-export const advanceToOpAtHeight = (
-	sorted: readonly PreparedMstOp[],
-	cursor: number,
-	hi: number,
-	height: number,
-	minKey: string | null,
-): number => {
-	let idx = cursor;
-	while (idx < hi) {
-		const candidate = sorted[idx]!;
-		if (
-			candidate.height === height &&
-			(candidate.action === 'set' || (minKey !== null && candidate.key >= minKey))
-		) {
-			break;
-		}
-		idx++;
-	}
-	return idx;
 };
