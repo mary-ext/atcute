@@ -72,6 +72,8 @@ export interface ConfidentialOAuthClientOptions {
 	/** lock function for coordinating token refresh, defaults to in-memory */
 	requestLock?: LockFunction;
 
+	/** allow PDSes and authorization servers on http:// loopback hosts (for development only) */
+	allowHttp?: boolean;
 	/** custom fetch implementation */
 	fetch?: typeof globalThis.fetch;
 }
@@ -92,6 +94,8 @@ export interface PublicOAuthClientOptions {
 	/** lock function for coordinating token refresh, defaults to in-memory */
 	requestLock?: LockFunction;
 
+	/** allow PDSes and authorization servers on http:// loopback hosts (for development only) */
+	allowHttp?: boolean;
 	/** custom fetch implementation */
 	fetch?: typeof globalThis.fetch;
 }
@@ -230,10 +234,12 @@ export class OAuthClient {
 			options.actorResolver,
 			new ProtectedResourceMetadataResolver({
 				cache: protectedResourceMetadataCache,
+				allowHttp: options.allowHttp,
 				fetch: this.fetch,
 			}),
 			new AuthorizationServerMetadataResolver({
 				cache: authorizationServerMetadataCache,
+				allowHttp: options.allowHttp,
 				fetch: this.fetch,
 			}),
 		);

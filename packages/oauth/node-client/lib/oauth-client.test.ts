@@ -415,4 +415,78 @@ describe('OAuthClient', () => {
 		assert(deleted.cause instanceof TokenInvalidError);
 		expect(deleted.cause.sessionId).toBe('sid-1');
 	});
+
+	describe('allowHttp', () => {
+		const pdsUrl = 'http://localhost:2583';
+		const issuer = 'http://localhost:2584';
+
+		const createLoopbackClient = (allowHttp: boolean | undefined) => {
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+
+				switch (url) {
+					case `${pdsUrl}/.well-known/oauth-protected-resource`: {
+						return jsonResponse(200, {
+							...createPrMetadata(),
+							resource: pdsUrl,
+							authorization_servers: [issuer],
+						});
+					}
+					case `${issuer}/.well-known/oauth-authorization-server`: {
+						return jsonResponse(200, {
+							...createAsMetadata(),
+							issuer: issuer,
+							authorization_endpoint: `${issuer}/oauth/authorize`,
+							token_endpoint: `${issuer}/oauth/token`,
+							pushed_authorization_request_endpoint: `${issuer}/oauth/par`,
+							revocation_endpoint: `${issuer}/oauth/revoke`,
+							token_endpoint_auth_methods_supported: ['none'],
+						});
+					}
+					case `${issuer}/oauth/par`: {
+						return jsonResponse(201, {
+							request_uri: 'urn:ietf:params:oauth:request_uri:req-1',
+							expires_in: 60,
+						});
+					}
+				}
+
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			const oauth = new OAuthClient({
+				metadata: {
+					redirect_uris: ['http://127.0.0.1:8080/callback'],
+					scope: 'atproto',
+				},
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.test', pds: pdsUrl }),
+				},
+				stores: {
+					sessions: new MemoryStore<string, StoredSession>({}),
+					states: new MemoryStore<string, StoredState>({}),
+				},
+				allowHttp,
+				fetch: mockFetch,
+			});
+
+			return { oauth, mockFetch };
+		};
+
+		it('should authorize against loopback http servers when enabled', async () => {
+			const { oauth } = createLoopbackClient(true);
+
+			const { url } = await oauth.authorize({ target: { type: 'account', identifier: TEST_DID } });
+			expect(url.origin).toBe(issuer);
+		});
+
+		it('should reject loopback http servers by default', async () => {
+			const { oauth, mockFetch } = createLoopbackClient(undefined);
+
+			await expect(oauth.authorize({ target: { type: 'account', identifier: TEST_DID } })).rejects.toThrow(
+				'failed to resolve protected resource metadata',
+			);
+			expect(mockFetch).not.toHaveBeenCalled();
+		});
+	});
 });
