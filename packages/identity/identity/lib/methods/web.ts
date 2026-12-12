@@ -33,20 +33,34 @@ export const normalizeWebDid = (did: Did<'web'>): Did<'web'> => {
 	return `did:web:${normalizedHost}`;
 };
 
-/** converts did:web identifier into the DID document's URL */
-export const webDidToDocumentUrl = (did: Did<'web'>): URL => {
-	const [host, ...paths] = did.slice(8).split(':').map(decodeURIComponent);
+// a colon before the port is the only part of the host that may be percent-encoded
+const WEB_DID_HOST_RE = /^([a-zA-Z0-9._-]+)(?:%3[aA](\d+))?$/;
 
-	let pathname = '/' + paths.join('/');
-	if (pathname === '/') {
-		pathname = `/.well-known/did.json`;
-	} else {
-		pathname += `/did.json`;
+/**
+ * converts did:web identifier into the DID document's URL
+ *
+ * @param did did:web identifier
+ * @returns URL of the DID document, using `http:` if the host is `localhost`
+ * @throws {TypeError} if the host or path is invalid
+ */
+export const webDidToDocumentUrl = (did: Did<'web'>): URL => {
+	const [host, ...paths] = did.slice(8).split(':');
+
+	const match = WEB_DID_HOST_RE.exec(host!);
+	if (match === null) {
+		throw new TypeError(`invalid did:web host; did=${did}`);
 	}
 
-	const url = new URL(`https://${host}${pathname}`);
-	if (url.hostname === 'localhost') {
-		url.protocol = 'http:';
+	const [, hostname, port] = match;
+	const protocol = hostname!.toLowerCase() === 'localhost' ? 'http:' : 'https:';
+	const authority = port !== undefined ? `${hostname}:${port}` : hostname;
+
+	// keep path segments verbatim; decoding them would let `%3F` or `%23` cut off the trailing `did.json`
+	const pathname = paths.length > 0 ? `/${paths.join('/')}/did.json` : `/.well-known/did.json`;
+
+	const url = new URL(`${protocol}//${authority}${pathname}`);
+	if (url.pathname !== pathname) {
+		throw new TypeError(`invalid did:web path; did=${did}`);
 	}
 
 	return url;
