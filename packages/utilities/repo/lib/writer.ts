@@ -165,6 +165,8 @@ export interface BuildRecordProofCarOptions extends MstOptions {
 	collection: string;
 	/** target record key */
 	rkey: string;
+	/** optional already-open MST handle rooted at the commit's `data` CID to reuse its node cache */
+	tree?: Mst;
 }
 
 /** options for {@link buildRecordProofCarAsync} */
@@ -177,46 +179,8 @@ export interface BuildRecordProofCarAsyncOptions extends MstOptions {
 	collection: string;
 	/** target record key */
 	rkey: string;
-}
-
-/** options for {@link buildRecordProofCarFromTree} */
-export interface BuildRecordProofCarFromTreeOptions {
-	/** MST handle rooted at the commit's `data` CID */
-	tree: Mst;
-	/** block source holding record blocks */
-	blocks: SyncBlockSource;
-	/** encoded signed commit bytes */
-	commitBytes: Uint8Array;
-	/** target record collection */
-	collection: string;
-	/** target record key */
-	rkey: string;
-	/**
-	 * verify the record block against its CID; MST nodes follow the tree's own setting
-	 *
-	 * @default true
-	 */
-	verifyBlocks?: boolean;
-}
-
-/** options for {@link buildRecordProofCarFromTreeAsync} */
-export interface BuildRecordProofCarFromTreeAsyncOptions {
-	/** async MST handle rooted at the commit's `data` CID */
-	tree: AsyncMst;
-	/** async block source holding record blocks */
-	blocks: AsyncBlockSource;
-	/** encoded signed commit bytes */
-	commitBytes: Uint8Array;
-	/** target record collection */
-	collection: string;
-	/** target record key */
-	rkey: string;
-	/**
-	 * verify the record block against its CID; MST nodes follow the tree's own setting
-	 *
-	 * @default true
-	 */
-	verifyBlocks?: boolean;
+	/** optional already-open async MST handle rooted at the commit's `data` CID to reuse its node cache */
+	tree?: AsyncMst;
 }
 
 /** options for {@link exportRepoCar} */
@@ -419,11 +383,15 @@ export const prepareCommit = async ({
 };
 
 /**
- * builds a CAR v1 inclusion or exclusion proof for a record
+ * builds a CAR v1 inclusion or exclusion proof for a record.
+ *
+ * passing an already-open `tree` rooted at the commit's `data` CID reuses its decoded node cache across
+ * multiple proofs against the same commit.
  *
  * @param options proof options
  * @returns CAR v1 bytes
  * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
+ * @throws {RepoError} if `tree` is provided and not rooted at the commit's `data` CID
  * @throws {MissingBlockError} if a required block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
  */
@@ -432,48 +400,33 @@ export const buildRecordProofCar = ({
 	commitBytes,
 	collection,
 	rkey,
+	tree,
 	verifyBlocks,
 	trusted,
 	cacheSize,
 }: BuildRecordProofCarOptions): Uint8Array<ArrayBuffer> => {
 	const commit = decodeCommit(commitBytes);
-	const tree = Mst.open(blocks, commit.data, { verifyBlocks, trusted, cacheSize });
+	let mst: Mst;
+	if (tree !== undefined) {
+		assertTreeMatchesCommit(tree.root, commit);
+		mst = tree;
+	} else {
+		mst = Mst.open(blocks, commit.data, { verifyBlocks, trusted, cacheSize });
+	}
 
-	return writeRecordProofCar(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks ?? true);
+	return writeRecordProofCar(mst, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks ?? true);
 };
 
 /**
- * builds a CAR v1 inclusion or exclusion proof for a record from an already-open MST handle.
+ * asynchronously builds a CAR v1 inclusion or exclusion proof for a record.
  *
- * reusing one handle across calls keeps decoded nodes in its cache, so serving many proofs against the same
- * commit avoids re-reading and re-hashing the upper MST nodes each time.
+ * passing an already-open `tree` rooted at the commit's `data` CID reuses its decoded node cache across
+ * multiple proofs against the same commit.
  *
  * @param options proof options
  * @returns CAR v1 bytes
  * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
- * @throws {RepoError} if `tree` is not rooted at the commit's `data` CID
- * @throws {MissingBlockError} if a required block is missing
- * @throws {BlockMismatchError} if a block does not match its CID
- */
-export const buildRecordProofCarFromTree = ({
-	tree,
-	blocks,
-	commitBytes,
-	collection,
-	rkey,
-	verifyBlocks = true,
-}: BuildRecordProofCarFromTreeOptions): Uint8Array<ArrayBuffer> => {
-	assertTreeMatchesCommit(tree.root, decodeCommit(commitBytes));
-
-	return writeRecordProofCar(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks);
-};
-
-/**
- * asynchronously builds a CAR v1 inclusion or exclusion proof for a record
- *
- * @param options proof options
- * @returns CAR v1 bytes
- * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
+ * @throws {RepoError} if `tree` is provided and not rooted at the commit's `data` CID
  * @throws {MissingBlockError} if a required block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
  */
@@ -482,40 +435,21 @@ export const buildRecordProofCarAsync = async ({
 	commitBytes,
 	collection,
 	rkey,
+	tree,
 	verifyBlocks,
 	trusted,
 	cacheSize,
 }: BuildRecordProofCarAsyncOptions): Promise<Uint8Array<ArrayBuffer>> => {
 	const commit = decodeCommit(commitBytes);
-	const tree = AsyncMst.open(blocks, commit.data, { verifyBlocks, trusted, cacheSize });
+	let mst: AsyncMst;
+	if (tree !== undefined) {
+		assertTreeMatchesCommit(tree.root, commit);
+		mst = tree;
+	} else {
+		mst = AsyncMst.open(blocks, commit.data, { verifyBlocks, trusted, cacheSize });
+	}
 
-	return writeRecordProofCarAsync(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks ?? true);
-};
-
-/**
- * asynchronously builds a CAR v1 inclusion or exclusion proof for a record from an already-open MST handle.
- *
- * reusing one handle across calls keeps decoded nodes in its cache, so serving many proofs against the same
- * commit avoids re-reading and re-hashing the upper MST nodes each time.
- *
- * @param options proof options
- * @returns CAR v1 bytes
- * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
- * @throws {RepoError} if `tree` is not rooted at the commit's `data` CID
- * @throws {MissingBlockError} if a required block is missing
- * @throws {BlockMismatchError} if a block does not match its CID
- */
-export const buildRecordProofCarFromTreeAsync = async ({
-	tree,
-	blocks,
-	commitBytes,
-	collection,
-	rkey,
-	verifyBlocks = true,
-}: BuildRecordProofCarFromTreeAsyncOptions): Promise<Uint8Array<ArrayBuffer>> => {
-	assertTreeMatchesCommit(tree.root, decodeCommit(commitBytes));
-
-	return writeRecordProofCarAsync(tree, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks);
+	return writeRecordProofCarAsync(mst, blocks, commitBytes, `${collection}/${rkey}`, verifyBlocks ?? true);
 };
 
 const assertTreeMatchesCommit = (root: CidLink, commit: Commit): void => {

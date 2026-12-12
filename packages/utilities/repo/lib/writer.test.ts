@@ -19,8 +19,6 @@ import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify
 import {
 	buildRecordProofCar,
 	buildRecordProofCarAsync,
-	buildRecordProofCarFromTree,
-	buildRecordProofCarFromTreeAsync,
 	exportRepoCar,
 	exportRepoCarAsync,
 	prepareCommit,
@@ -573,14 +571,14 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 				collection: 'app.bsky.feed.post',
 				rkey,
 			});
-			const fromTree = buildRecordProofCarFromTree({
+			const fromTree = buildRecordProofCar({
 				tree,
 				blocks: db,
 				commitBytes: second.commitBytes,
 				collection: 'app.bsky.feed.post',
 				rkey,
 			});
-			const fromAsyncTree = await buildRecordProofCarFromTreeAsync({
+			const fromAsyncTree = await buildRecordProofCarAsync({
 				tree: asyncTree,
 				blocks: toAsyncSource(db),
 				commitBytes: second.commitBytes,
@@ -603,7 +601,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		// a tree from another commit is rejected rather than producing an unverifiable proof
 		const staleTree = Mst.open(db, first.data);
 		expect(() =>
-			buildRecordProofCarFromTree({
+			buildRecordProofCar({
 				tree: staleTree,
 				blocks: db,
 				commitBytes: second.commitBytes,
@@ -612,7 +610,7 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 			}),
 		).toThrow(RepoError);
 		await expect(
-			buildRecordProofCarFromTreeAsync({
+			buildRecordProofCarAsync({
 				tree: AsyncMst.open(toAsyncSource(db), first.data),
 				blocks: toAsyncSource(db),
 				commitBytes: second.commitBytes,
@@ -622,10 +620,10 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		).rejects.toThrow(RepoError);
 
 		// the record block is still checked against its CID
-		const tamperedDb = new BlockMap(db.entries());
+		const tamperedDb = new BlockMap(db);
 		tamperedDb.set(first.ops[0]!.cid!, CBOR.encode({ tampered: true }));
 		expect(() =>
-			buildRecordProofCarFromTree({
+			buildRecordProofCar({
 				tree,
 				blocks: tamperedDb,
 				commitBytes: second.commitBytes,
