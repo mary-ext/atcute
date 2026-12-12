@@ -1225,6 +1225,34 @@ describe.each(FACTORIES)('$name', (factory) => {
 			);
 		});
 
+		it.each([{ trusted: false }, { trusted: true }])(
+			'rejects mutations that go through a subtree with keys out of bounds (trusted=$trusted)',
+			async ({ trusted }) => {
+				const kMid = keyAtHeight('b.col', 1);
+				const badLeft = MSTNode.create([keyAtHeight('c.col', 0)], [VALUE_CID], [null, null]);
+				const right = MSTNode.create([keyAtHeight('d.col', 0)], [VALUE_CID], [null, null]);
+				const root = MSTNode.create([kMid], [VALUE_CID], [badLeft.cid, right.cid]);
+
+				const blocks = new BlockMap([
+					[badLeft.cid, badLeft.bytes],
+					[right.cid, right.bytes],
+					[root.cid, root.bytes],
+				]);
+				const tree = factory.open(blocks, root.cid, { trusted });
+
+				// merges both subtrees
+				await expect(tree.delete(kMid)).rejects.toThrow(/violates upper bound/);
+				// splits the left one
+				await expect(tree.set(keyAtHeight('a.col', 1), VALUE_CID)).rejects.toThrow(/violates upper bound/);
+				// adds to the left one
+				await expect(tree.set(keyAtHeight('a.col', 0), VALUE_CID)).rejects.toThrow(/violates upper bound/);
+
+				// not affected by it
+				const key = keyAtHeight('e.col', 0);
+				expect((await (await tree.set(key, VALUE_CID)).get(key))?.$link).toBe(VALUE_CID.$link);
+			},
+		);
+
 		it('rejects tampered block bytes when verifyBlocks is enabled and throws MissingBlockError when absent', async () => {
 			const node = MSTNode.create(['app.bsky.feed.post/aaaa'], [VALUE_CID], [null, null]);
 			const tampered = new BlockMap([[node.cid, MSTNode.empty().bytes]]);

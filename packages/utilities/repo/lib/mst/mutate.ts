@@ -6,8 +6,9 @@ import { BlockMap } from '../storage.ts';
 import { CidMap } from '../utils/cid-map.ts';
 
 import { type PreparedMstOp, isSameCidLink } from './internal.ts';
-import { MAX_MST_DEPTH, lowerBound } from './key.ts';
+import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, lowerBound } from './key.ts';
 import { MSTNode } from './node.ts';
+import { type NodePosition, childPosition, validateChildNode, validateNodeHeight } from './position.ts';
 
 /**
  * internal control-flow signal thrown when a synchronous mutation hits an uncached block under
@@ -60,12 +61,6 @@ const createDraft = (
 	return keys.length > 0 || subtrees[0] !== null ? new Draft(keys, values, subtrees, height) : null;
 };
 
-const assertHeight = (node: MSTNode | Draft, height: number): void => {
-	if (node.keys.length > 0 && node.height !== height) {
-		throw new InvalidMstNodeError(`inconsistent mst subtree height; got=${node.height}; expected=${height}`);
-	}
-};
-
 /**
  * applies prepared MST write operations synchronously without mutating any external state, returning the new
  * root CID, newly created blocks, and replaced node CIDs
@@ -92,21 +87,13 @@ export const applyPreparedOps = (
 	const newNodes = new CidMap<MSTNode>();
 	const newBlocks = new BlockMap();
 
-	const open = (subtree: CidLink | Draft, height: number): MSTNode | Draft => {
+	const open = (subtree: CidLink | Draft, position: NodePosition): MSTNode | Draft => {
 		if (subtree instanceof Draft) {
 			return subtree;
 		}
 
 		const node = load(subtree);
-		if (node.isEmpty) {
-			throw new InvalidMstNodeError(`non-root mst node cannot be empty`);
-		}
-		if (height < 0) {
-			throw new InvalidMstNodeError(`mst subtree below height 0`);
-		}
-		if (!trusted) {
-			assertHeight(node, height);
-		}
+		validateChildNode(node, position, { trusted });
 
 		return node;
 	};
@@ -117,15 +104,16 @@ export const applyPreparedOps = (
 		}
 	};
 
-	const split = (subtree: Subtree, key: string, height: number): [left: Subtree, right: Subtree] => {
+	const split = (subtree: Subtree, key: string, position: NodePosition): [left: Subtree, right: Subtree] => {
 		if (subtree === null) {
 			return [null, null];
 		}
 
-		const node = open(subtree, height);
+		const { height } = position;
+		const node = open(subtree, position);
 		const { keys, values, subtrees } = node;
 		const idx = lowerBound(keys, key);
-		const [left, right] = split(subtrees[idx]!, key, height - 1);
+		const [left, right] = split(subtrees[idx]!, key, childPosition(node, position, idx));
 
 		// everything falls on one side of `key`
 		if (right === null && idx === keys.length) {
@@ -142,7 +130,12 @@ export const applyPreparedOps = (
 		];
 	};
 
-	const merge = (leftSubtree: Subtree, rightSubtree: Subtree, height: number): Subtree => {
+	const merge = (
+		leftSubtree: Subtree,
+		leftPosition: NodePosition,
+		rightSubtree: Subtree,
+		rightPosition: NodePosition,
+	): Subtree => {
 		if (leftSubtree === null) {
 			return rightSubtree;
 		}
@@ -150,28 +143,34 @@ export const applyPreparedOps = (
 			return leftSubtree;
 		}
 
-		const left = open(leftSubtree, height);
-		const right = open(rightSubtree, height);
+		const left = open(leftSubtree, leftPosition);
+		const right = open(rightSubtree, rightPosition);
 		retire(left);
 		retire(right);
 
-		const boundary = merge(left.subtrees.at(-1)!, right.subtrees[0]!, height - 1);
+		const boundary = merge(
+			left.subtrees.at(-1)!,
+			childPosition(left, leftPosition, left.keys.length),
+			right.subtrees[0]!,
+			childPosition(right, rightPosition, 0),
+		);
 
 		return createDraft(
 			[...left.keys, ...right.keys],
 			[...left.values, ...right.values],
 			[...left.subtrees.slice(0, -1), boundary, ...right.subtrees.slice(1)],
-			height,
+			leftPosition.height,
 		);
 	};
 
 	// applies `ops[lo..hi)`, whose keys all fall within the bounds of `subtree`
-	const applyAt = (subtree: Subtree, height: number, lo: number, hi: number): Subtree => {
+	const applyAt = (subtree: Subtree, position: NodePosition, lo: number, hi: number): Subtree => {
+		const { height } = position;
 		if (!hasOpAtOrBelow(ops, lo, hi, height, subtree === null)) {
 			return subtree;
 		}
 
-		const node = subtree !== null ? open(subtree, height) : null;
+		const node = subtree !== null ? open(subtree, position) : null;
 		const oldKeys = node !== null ? node.keys : [];
 		const oldLen = oldKeys.length;
 
@@ -185,8 +184,13 @@ export const applyPreparedOps = (
 		let gap: Subtree = node !== null ? node.subtrees[0]! : null;
 		let start = lo;
 
-		const applyToGap = (end: number): Subtree => {
-			const updated = applyAt(gap, height - 1, start, end);
+		// position of `gap`, where `rpath` is the key to the right of it
+		const gapPosition = (rpath: string): NodePosition => {
+			return { height: height - 1, lpath: keys.at(-1) ?? position.lpath, rpath };
+		};
+
+		const applyToGap = (end: number, rpath: string): Subtree => {
+			const updated = applyAt(gap, gapPosition(rpath), start, end);
 			if (updated !== gap) {
 				changed = true;
 			}
@@ -208,7 +212,7 @@ export const applyPreparedOps = (
 					mid++;
 				}
 
-				subtrees.push(applyToGap(mid));
+				subtrees.push(applyToGap(mid, key));
 				keys.push(key);
 				values.push(node!.values[oldIdx]!);
 				gap = node!.subtrees[oldIdx + 1]!;
@@ -234,23 +238,29 @@ export const applyPreparedOps = (
 					right = node!.subtrees[++oldIdx]!;
 				} else {
 					changed = true;
-					[gap, right] = split(gap, op.key, height - 1);
+					[gap, right] = split(gap, op.key, gapPosition(oldKeys[oldIdx] ?? position.rpath));
 				}
 
-				subtrees.push(applyToGap(i));
+				subtrees.push(applyToGap(i, op.key));
 				keys.push(op.key);
 				values.push(op.value);
 				gap = right;
 				start = i + 1;
 			} else if (exists) {
 				changed = true;
-				gap = merge(applyToGap(i), node!.subtrees[++oldIdx]!, height - 1);
+				gap = merge(
+					applyToGap(i, op.key),
+					gapPosition(op.key),
+					node!.subtrees[oldIdx + 1]!,
+					childPosition(node!, position, oldIdx + 1),
+				);
+				oldIdx++;
 				start = i + 1;
 			}
 		}
 
 		copyKeys(null, hi);
-		subtrees.push(applyToGap(hi));
+		subtrees.push(applyToGap(hi, position.rpath));
 
 		if (!changed) {
 			return subtree;
@@ -290,12 +300,14 @@ export const applyPreparedOps = (
 		}
 	}
 
+	const topPosition = (): NodePosition => ({ height, lpath: PATH_MIN, rpath: PATH_MAX });
+
 	let top: Subtree;
 	let height: number;
 
 	if (root.isEmpty) {
-		top = applyAt(null, maxSetHeight, 0, ops.length);
 		height = maxSetHeight;
+		top = applyAt(null, topPosition(), 0, ops.length);
 
 		if (top !== null) {
 			retire(root);
@@ -311,7 +323,7 @@ export const applyPreparedOps = (
 			top = new Draft([], [], [top], height + 1);
 		}
 
-		top = applyAt(top, height, 0, ops.length);
+		top = applyAt(top, topPosition(), 0, ops.length);
 	}
 
 	if (top === rootCid || (top === null && root.isEmpty)) {
@@ -326,10 +338,13 @@ export const applyPreparedOps = (
 
 	// prune keyless nodes left at the top
 	while (top !== null) {
-		const node = open(top, height);
+		const position = topPosition();
+		const node = open(top, position);
 		if (node.keys.length > 0) {
-			// this could be an existing subtree that was never compared against its parent
-			assertHeight(node, height);
+			// the root's height is taken as a given from here on, so check it even for trusted trees
+			if (node instanceof MSTNode) {
+				validateNodeHeight(node, position);
+			}
 			break;
 		}
 

@@ -38,7 +38,11 @@ export const rootPosition = (root: MSTNode): NodePosition => {
  * @returns position of the child
  * @internal
  */
-export const childPosition = (parent: MSTNode, position: NodePosition, idx: number): NodePosition => {
+export const childPosition = (
+	parent: { readonly keys: readonly string[] },
+	position: NodePosition,
+	idx: number,
+): NodePosition => {
 	const keys = parent.keys;
 
 	return {
