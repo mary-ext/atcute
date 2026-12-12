@@ -30,6 +30,7 @@ type RecordTask = {
 type NodeTask = {
 	e: CarEntry;
 	d: number;
+	below: NodeTask | null;
 };
 
 /** block referenced by the repository but absent from the stream */
@@ -164,7 +165,7 @@ export const fromStream = (
 	// yield ready records before expanding more MST nodes, and expand nodes depth-first so a late-arriving
 	// root cannot queue the entire tree's entries in memory at once
 	const recordQueue = new Queue<RecordTask>();
-	const nodeStack: NodeTask[] = [];
+	let topNode: NodeTask | null = null;
 	let commitEntry: CarEntry | undefined;
 
 	let missingBlocks: MissingBlockEntry[] = [];
@@ -183,7 +184,7 @@ export const fromStream = (
 			strays.clear();
 			visitedNodes.clear();
 			recordQueue.clear();
-			nodeStack.length = 0;
+			topNode = null;
 			commitEntry = undefined;
 			await car.dispose();
 		}
@@ -196,7 +197,7 @@ export const fromStream = (
 				break;
 			}
 			case 1: {
-				nodeStack.push({ e: entry, d: meta.d });
+				topNode = { e: entry, d: meta.d, below: topNode };
 				break;
 			}
 			case 2: {
@@ -369,8 +370,10 @@ export const fromStream = (
 							continue;
 						}
 
-						const nodeTask = nodeStack.pop();
-						if (nodeTask !== undefined) {
+						const nodeTask = topNode;
+						if (nodeTask !== null) {
+							topNode = nodeTask.below;
+
 							const node = deserializeMstNode(nodeTask.e.bytes, false, nodeTask.e.cid);
 							const keys = node.keys;
 							const values = node.values;
