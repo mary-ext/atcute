@@ -29,7 +29,14 @@ export type {
 	MstWriteOp,
 	RecordDelta,
 } from './mst/types.ts';
-export { type SyncRepoReader, fromUint8Array } from './reader.ts';
+export {
+	type DecodedRecordOp,
+	type ReadCommitOpsOptions,
+	type ReadCommitOpsResult,
+	type SyncRepoReader,
+	fromUint8Array,
+	readCommitOps,
+} from './reader.ts';
 export { type AsyncBlockSource, BlockMap, type SyncBlockSource, verifyBlockBytes } from './storage.ts';
 export {
 	type MissingBlockEntry,

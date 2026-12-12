@@ -18,9 +18,11 @@ import type { MstWriteOp } from './mst/types.ts';
 import { validateChildNode } from './mst/walker.ts';
 import type { SyncRepoReader } from './reader.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
-import { type Commit, RepoEntry } from './types.ts';
+import { type Commit, type CommitOp, RepoEntry } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
 import { CidSet } from './utils/cid-set.ts';
+
+export type { CommitOp };
 
 /** options for {@link verifyRepo} */
 export interface VerifyRepoOptions {
@@ -81,18 +83,6 @@ export interface VerifyRecordOptions {
 	publicKey: CommitVerifier | null;
 	/** CAR archive bytes */
 	carBytes: Uint8Array;
-}
-
-/** operation from a Sync v1.1 `#commit` event */
-export interface CommitOp {
-	/** operation type */
-	action: 'create' | 'update' | 'delete' | (string & {});
-	/** MST key (`collection/rkey`) */
-	path: string;
-	/** new record CID, or null for deletes */
-	cid: CidLink | null;
-	/** previous record CID */
-	prev?: CidLink | null;
 }
 
 /** options for {@link verifyInductiveCommit} */

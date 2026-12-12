@@ -71,6 +71,18 @@ export interface Commit extends UnsignedCommit {
 	sig: Bytes;
 }
 
+/** operation from a firehose `#commit` event */
+export interface CommitOp {
+	/** operation type */
+	action: 'create' | 'update' | 'delete' | (string & {});
+	/** MST key (`collection/rkey`) */
+	path: string;
+	/** new record CID, or null for deletes */
+	cid: CidLink | null;
+	/** previous record CID */
+	prev?: CidLink | null;
+}
+
 /**
  * checks if a value is a signed v3 commit
  *

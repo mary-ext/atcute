@@ -9,6 +9,7 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
+	BlockMap,
 	BlockMismatchError,
 	CommitVerificationError,
 	InvalidMstKeyError,
@@ -17,12 +18,14 @@ import {
 	MissingBlockError,
 	RepoError,
 	VisitedCidError,
+	encodeCommit,
 	fromStream,
 	fromUint8Array,
+	readCommitOps,
 	repoEntryTransform,
 	verifyRecord,
 } from './index.ts';
-import { MAX_MST_DEPTH, MAX_NODE_ENTRIES, MSTNode, type TreeEntry } from './mst/index.ts';
+import { EMPTY_NODE_CID, MAX_MST_DEPTH, MAX_NODE_ENTRIES, MSTNode, type TreeEntry } from './mst/index.ts';
 import type { Commit } from './types.ts';
 
 const suffix = (str: string): TreeEntry['k'] => toBytes(encodeUtf8(str));
@@ -797,5 +800,136 @@ describe('verifyRecord', () => {
 				publicKey: null,
 			}),
 		).rejects.toThrow(CommitVerificationError);
+	});
+});
+
+describe('readCommitOps', () => {
+	it('decodes create, update, and delete ops from a #commit CAR', () => {
+		const rec1Bytes = CBOR.encode({ $type: 'app.bsky.feed.post', text: 'created' });
+		const rec1Cid = toCidLink(CID.createSync(CID.CODEC_DCBOR, rec1Bytes));
+		const rec2Bytes = CBOR.encode({ $type: 'app.bsky.feed.post', text: 'updated' });
+		const rec2Cid = toCidLink(CID.createSync(CID.CODEC_DCBOR, rec2Bytes));
+		const prevCid = toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ old: true })));
+
+		const { cid: commitCid, bytes: commitBytes } = encodeCommit({
+			version: 3,
+			did: 'did:plc:firehosetest',
+			data: EMPTY_NODE_CID,
+			rev: '3l5q5fjentc2a',
+			prev: null,
+			sig: toBytes(new Uint8Array(64)),
+		});
+
+		// include an unrelated corrupted block to confirm only commit + referenced op records are verified
+		const unrelatedCid = toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ mst: 'node' })));
+		const blocks = new BlockMap([
+			[commitCid, commitBytes],
+			[rec1Cid, rec1Bytes],
+			[rec2Cid, rec2Bytes],
+			[unrelatedCid, CBOR.encode({ corrupted: true })],
+		]).toCar([commitCid]);
+
+		const res = readCommitOps({
+			blocks,
+			ops: [
+				{ action: 'create', path: 'app.bsky.feed.post/1', cid: rec1Cid },
+				{ action: 'update', path: 'app.bsky.feed.post/2', cid: rec2Cid },
+				{ action: 'delete', path: 'app.bsky.feed.post/3', cid: null, prev: prevCid },
+			],
+		});
+
+		expect(res.cid.$link).toBe(commitCid.$link);
+		expect(res.commit.did).toBe('did:plc:firehosetest');
+		expect(res.ops).toEqual([
+			{
+				action: 'create',
+				path: 'app.bsky.feed.post/1',
+				collection: 'app.bsky.feed.post',
+				rkey: '1',
+				cid: rec1Cid,
+				bytes: rec1Bytes,
+				record: { $type: 'app.bsky.feed.post', text: 'created' },
+			},
+			{
+				action: 'update',
+				path: 'app.bsky.feed.post/2',
+				collection: 'app.bsky.feed.post',
+				rkey: '2',
+				cid: rec2Cid,
+				prev: undefined,
+				bytes: rec2Bytes,
+				record: { $type: 'app.bsky.feed.post', text: 'updated' },
+			},
+			{
+				action: 'delete',
+				path: 'app.bsky.feed.post/3',
+				collection: 'app.bsky.feed.post',
+				rkey: '3',
+				cid: null,
+				prev: prevCid,
+				bytes: null,
+				record: undefined,
+			},
+		]);
+	});
+
+	it('throws on missing records, tampered blocks, invalid paths, and malformed ops', () => {
+		const recBytes = CBOR.encode({ text: 'ok' });
+		const recCid = toCidLink(CID.createSync(CID.CODEC_DCBOR, recBytes));
+		const { cid: commitCid, bytes: commitBytes } = encodeCommit({
+			version: 3,
+			did: 'did:plc:firehosetest',
+			data: EMPTY_NODE_CID,
+			rev: '3l5q5fjentc2a',
+			prev: null,
+			sig: toBytes(new Uint8Array(64)),
+		});
+
+		const missingCar = new BlockMap([[commitCid, commitBytes]]).toCar([commitCid]);
+		expect(() =>
+			readCommitOps({
+				blocks: missingCar,
+				ops: [{ action: 'create', path: 'app.bsky.feed.post/1', cid: recCid }],
+			}),
+		).toThrow(MissingBlockError);
+
+		const tamperedCar = new BlockMap([
+			[commitCid, commitBytes],
+			[recCid, CBOR.encode({ text: 'forged' })],
+		]).toCar([commitCid]);
+		expect(() =>
+			readCommitOps({
+				blocks: tamperedCar,
+				ops: [{ action: 'create', path: 'app.bsky.feed.post/1', cid: recCid }],
+			}),
+		).toThrow(BlockMismatchError);
+		expect(
+			readCommitOps({
+				blocks: tamperedCar,
+				ops: [{ action: 'create', path: 'app.bsky.feed.post/1', cid: recCid }],
+				verifyBlocks: false,
+			}).ops[0]!.record,
+		).toEqual({ text: 'forged' });
+
+		expect(() =>
+			readCommitOps({
+				blocks: missingCar,
+				ops: [{ action: 'delete', path: 'invalid-path', cid: null }],
+			}),
+		).toThrow(InvalidMstKeyError);
+
+		expect(() =>
+			readCommitOps({
+				blocks: missingCar,
+				ops: [{ action: 'create', path: 'app.bsky.feed.post/1', cid: null }],
+			}),
+		).toThrow(RepoError);
+
+		expect(() =>
+			readCommitOps({
+				blocks: missingCar,
+				ops: [{ action: 'bogus', path: 'app.bsky.feed.post/1', cid: null }],
+			}),
+		).toThrow(RepoError);
 	});
 });
