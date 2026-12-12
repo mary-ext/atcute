@@ -25,8 +25,9 @@ import {
 	validateNodeHeights,
 } from './internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, getKeyHeight } from './key.ts';
-import { type MutationLoader, NotLoaded, OverlayAsyncSource, applyPreparedOpsSync } from './mutate.ts';
+import { type MutationLoader, NotLoaded, applyPreparedOpsSync } from './mutate.ts';
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
+import { OverlayAsyncSource } from './overlay.ts';
 import type {
 	MstApplyResult,
 	MstDiffResult,
@@ -127,7 +128,7 @@ export class AsyncMst {
 		cache.put(CID.toLinkBytes(EMPTY_NODE_CID), MSTNode.empty());
 
 		return new AsyncMst(
-			OverlayAsyncSource.extend(source, getEmptyBlockMap()),
+			OverlayAsyncSource.extend(source, getEmptyBlockMap(), EMPTY_NODE_CID),
 			EMPTY_NODE_CID,
 			verifyBlocks,
 			trusted,
@@ -880,7 +881,7 @@ export class AsyncMst {
 
 		const nextSource =
 			outcome.newBlocks.size > 0
-				? OverlayAsyncSource.extend(this.#source, outcome.newBlocks, outcome.removedNodes)
+				? OverlayAsyncSource.extend(this.#source, outcome.newBlocks, outcome.root)
 				: this.#source;
 
 		return {

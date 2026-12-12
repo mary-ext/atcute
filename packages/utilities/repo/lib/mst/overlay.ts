@@ -1,0 +1,155 @@
+import type { CidLink } from '@atcute/cid';
+import * as CID from '@atcute/cid';
+
+import type { AsyncBlockSource, BlockMap, SyncBlockSource } from '../storage.ts';
+import { CidMap } from '../utils/cid-map.ts';
+
+import { deserializeMstNode } from './node.ts';
+
+// blocks are content-addressed, so a chain of handles can share a single append-only map: a block added by a
+// later handle is either never looked up by an earlier one, or is the same block
+interface Overlay {
+	readonly blocks: CidMap<Uint8Array>;
+	/** size past which superseded blocks are dropped */
+	readonly limit: number;
+	/** `blocks.size` as of this handle, smaller than the current one if another handle was derived from it */
+	readonly size: number;
+}
+
+const SLACK = 256;
+
+const extendOverlay = (parent: Overlay | null, added: BlockMap, root: CidLink): Overlay => {
+	if (parent === null) {
+		const blocks = new CidMap<Uint8Array>();
+		for (const [raw, bytes] of added._rawEntries()) {
+			blocks.set(raw, bytes);
+		}
+
+		return { blocks, limit: blocks.size * 2 + SLACK, size: blocks.size };
+	}
+
+	if (parent.blocks.size === parent.size && parent.size + added.size <= parent.limit) {
+		const blocks = parent.blocks;
+		for (const [raw, bytes] of added._rawEntries()) {
+			blocks.set(raw, bytes);
+		}
+
+		return { blocks, limit: parent.limit, size: blocks.size };
+	}
+
+	// start over with only what `root` reaches, either because the map is mostly garbage by now (the limit
+	// doubles with the live size, so this is amortized O(1) per block), or because `parent` already has another
+	// handle derived from it, and siblings shouldn't pile up in the same map
+	const live = new CidMap<Uint8Array>();
+	const stack = [CID.toLinkBytes(root)];
+
+	while (stack.length > 0) {
+		const raw = stack.pop()!;
+		const bytes = added._getRaw(raw) ?? parent.blocks.get(raw);
+		if (bytes === undefined) {
+			continue;
+		}
+
+		live.set(raw, bytes);
+
+		const subtrees = deserializeMstNode(bytes, false).subtrees;
+		for (let i = 0, len = subtrees.length; i < len; i++) {
+			const sub = subtrees[i]!;
+			if (sub !== null) {
+				stack.push(CID.toLinkBytes(sub));
+			}
+		}
+	}
+
+	return { blocks: live, limit: live.size * 2 + SLACK, size: live.size };
+};
+
+/**
+ * read-only {@link SyncBlockSource} with unpersisted blocks layered on top
+ *
+ * @internal
+ */
+export class OverlaySyncSource implements SyncBlockSource {
+	readonly #base: SyncBlockSource;
+	readonly #overlay: Overlay;
+
+	private constructor(base: SyncBlockSource, overlay: Overlay) {
+		this.#base = base;
+		this.#overlay = overlay;
+	}
+
+	/**
+	 * layers blocks on top of a source without affecting existing handles to it
+	 *
+	 * @param parent source to extend, flattened if it's already an overlay
+	 * @param added MST node blocks to add
+	 * @param root MST root the returned source is going to be read from
+	 * @returns extended source
+	 */
+	static extend(parent: SyncBlockSource, added: BlockMap, root: CidLink): OverlaySyncSource {
+		if (parent instanceof OverlaySyncSource) {
+			return new OverlaySyncSource(parent.#base, extendOverlay(parent.#overlay, added, root));
+		}
+
+		return new OverlaySyncSource(parent, extendOverlay(null, added, root));
+	}
+
+	get(cid: CidLink): Uint8Array | null {
+		return this.#overlay.blocks.get(CID.toLinkBytes(cid)) ?? this.#base.get(cid);
+	}
+}
+
+/**
+ * read-only {@link AsyncBlockSource} with unpersisted blocks layered on top
+ *
+ * @internal
+ */
+export class OverlayAsyncSource implements AsyncBlockSource {
+	readonly #base: AsyncBlockSource;
+	readonly #overlay: Overlay;
+
+	private constructor(base: AsyncBlockSource, overlay: Overlay) {
+		this.#base = base;
+		this.#overlay = overlay;
+	}
+
+	/**
+	 * layers blocks on top of a source without affecting existing handles to it
+	 *
+	 * @param parent source to extend, flattened if it's already an overlay
+	 * @param added MST node blocks to add
+	 * @param root MST root the returned source is going to be read from
+	 * @returns extended source
+	 */
+	static extend(parent: AsyncBlockSource, added: BlockMap, root: CidLink): OverlayAsyncSource {
+		if (parent instanceof OverlayAsyncSource) {
+			return new OverlayAsyncSource(parent.#base, extendOverlay(parent.#overlay, added, root));
+		}
+
+		return new OverlayAsyncSource(parent, extendOverlay(null, added, root));
+	}
+
+	async get(cid: CidLink): Promise<Uint8Array | null> {
+		return this.#overlay.blocks.get(CID.toLinkBytes(cid)) ?? (await this.#base.get(cid));
+	}
+
+	async getMany(cids: readonly CidLink[]): Promise<(Uint8Array | null)[]> {
+		const base = this.#base;
+		const results = cids.map((cid) => this.#overlay.blocks.get(CID.toLinkBytes(cid)) ?? null);
+		const missing = cids.filter((_, i) => results[i] === null);
+
+		if (missing.length > 0) {
+			const fetched =
+				base.getMany !== undefined
+					? await base.getMany(missing)
+					: await Promise.all(missing.map((cid) => base.get(cid)));
+
+			let next = 0;
+			for (let i = 0, len = results.length; i < len; i++) {
+				results[i] ??= fetched[next++] ?? null;
+			}
+		}
+
+		return results;
+	}
+}
