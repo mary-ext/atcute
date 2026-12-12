@@ -2,5 +2,4 @@
 '@atcute/lex-cli': patch
 ---
 
-canonicalize exported lexicon JSON (dag-cbor key order and set-like array sorting) to match `pull`
-output
+canonicalize exported lexicon JSON to match `pull` output

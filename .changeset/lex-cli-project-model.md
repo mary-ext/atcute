@@ -4,10 +4,7 @@
 
 replace `generate.files`, `export.files`, and `pull` with top-level `lexicons` and `dependencies`
 
-authored lexicons now live under top-level `lexicons` and vendored third-party lexicons under
-`dependencies`. `generate` reads both (excluding dependencies already mapped via `generate.imports`
-or `generate.mappings`), while `export` reads only `lexicons`. overlapping output directories across
-`export.outdir`, `dependencies.outdir`, and `generate.outdir` are rejected.
+authored lexicons now live under `lexicons` and vendored third-party lexicons under `dependencies`.
 
 ```ts
 // before

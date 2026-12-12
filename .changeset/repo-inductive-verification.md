@@ -2,6 +2,13 @@
 '@atcute/repo': minor
 ---
 
-add `verifyRepo()`, `verifyRecordProof()` (distinguishing inclusion, proven absence, and missing
-blocks), `verifyInductiveCommit()` for Sync v1.1 `#commit` verification, and `readCommitOps()` for
-unverified `#commit` op decoding (all `verify*` functions require `publicKey` or explicit `null`)
+add `verifyRepo()`, `verifyRecordProof()`, `verifyInductiveCommit()`, and `readCommitOps()`
+
+```ts
+import { verifyRecordProof } from '@atcute/repo/verify';
+
+const result = await verifyRecordProof({ did, collection, rkey, carBytes, publicKey });
+if (result.status === 'present') {
+	result.record;
+}
+```
