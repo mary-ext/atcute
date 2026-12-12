@@ -227,7 +227,20 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 	 * @returns this block map
 	 */
 	set(cid: CidLink, bytes: Uint8Array): this {
-		this.#setRaw(CID.toLinkBytes(cid), bytes);
+		const raw = CID.toLinkBytes(cid);
+		if (this.#base === null) {
+			const prevSize = this.#map.size;
+			this.#map.set(raw, bytes);
+			this.#size += this.#map.size - prevSize;
+			return this;
+		}
+
+		const overlay = this.#map.get(raw);
+		if (overlay === null || (overlay === undefined && !this.#base.has(raw))) {
+			this.#size++;
+		}
+
+		this.#map.set(raw, bytes);
 		return this;
 	}
 
@@ -340,26 +353,6 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 	 */
 	[Symbol.iterator](): IterableIterator<[cid: CidLink, bytes: Uint8Array]> {
 		return this.entries();
-	}
-
-	#setRaw(rawCid: Uint8Array, bytes: Uint8Array): void {
-		if (this.#base === null) {
-			const prevSize = this.#map.size;
-			this.#map.set(rawCid, bytes);
-			this.#size += this.#map.size - prevSize;
-			return;
-		}
-
-		const overlay = this.#map.get(rawCid);
-		if (overlay === undefined) {
-			if (!this.#base.has(rawCid)) {
-				this.#size++;
-			}
-		} else if (overlay === null) {
-			this.#size++;
-		}
-
-		this.#map.set(rawCid, bytes);
 	}
 
 	/**
