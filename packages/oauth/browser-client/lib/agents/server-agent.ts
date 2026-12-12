@@ -74,6 +74,8 @@ export class OAuthServerAgent {
 			method: 'post',
 			headers: { 'content-type': 'application/x-www-form-urlencoded' },
 			body: body.toString(),
+			// the DPoP proof is bound to this endpoint, so a redirect target could never accept it
+			redirect: 'manual',
 		});
 
 		if (extractContentType(response.headers) !== 'application/json') {
