@@ -1359,17 +1359,14 @@ export class AsyncMst {
 				collectBlocks.set(node.cid, node.bytes);
 			}
 
-			if (keyHeight > curHeight) {
-				return null;
-			}
-
 			const idx = node.lowerBound(key);
 			if (idx < node.keys.length && node.keys[idx] === key) {
 				return node.values[idx]!;
 			}
 
-			// absent keys cannot exist below their own layer; exclusion proofs still descend to a null leaf
-			if (collectBlocks === null && keyHeight === curHeight) {
+			// absent keys cannot exist below their own layer. verifiers of exclusion proofs go by key order alone
+			// though, so those still have to descend to a null leaf
+			if (collectBlocks === null && keyHeight >= curHeight) {
 				return null;
 			}
 

@@ -13,6 +13,7 @@ import {
 	MissingBlockError,
 	VisitedCidError,
 } from './errors.ts';
+import { getKeyHeight } from './mst/key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { BlockMap } from './storage.ts';
 import { verifyInductiveCommit, verifyRecord, verifyRecordProof, verifyRepo } from './verify.ts';
@@ -157,6 +158,49 @@ describe('verifyRecordProof', () => {
 				publicKey: null,
 			}),
 		).rejects.toThrow(InvalidMstNodeError);
+	});
+
+	it('proves absence of keys taller than the root', async () => {
+		const keypair = await P256PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:tallexclusiontest1234';
+
+		const commit = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			signer: keypair,
+			writes: Array.from({ length: 20 }, (_, i) => ({
+				action: 'create' as const,
+				collection: 'app.bsky.feed.post',
+				rkey: `k${String(i * 2).padStart(4, '0')}`,
+				record: { n: i },
+			})),
+		});
+		const rootHeight = MSTNode.deserialize(commit.newBlocks.get(commit.data)!).height!;
+
+		let checked = 0;
+		for (let i = 0; i < 1000; i++) {
+			const rkey = `k${String((i % 20) * 2 + 1).padStart(4, '0')}x${i}`;
+			if (getKeyHeight(`app.bsky.feed.post/${rkey}`) <= rootHeight) {
+				continue;
+			}
+
+			const carBytes = buildRecordProofCar({
+				blocks: commit.newBlocks,
+				commitBytes: commit.commitBytes,
+				collection: 'app.bsky.feed.post',
+				rkey,
+			});
+			const result = await verifyRecordProof({
+				carBytes,
+				collection: 'app.bsky.feed.post',
+				rkey,
+				publicKey: null,
+			});
+			expect(result.status).toBe('absent');
+			checked++;
+		}
+		expect(checked).toBeGreaterThan(0);
 	});
 });
 

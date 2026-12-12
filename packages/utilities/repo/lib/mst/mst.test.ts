@@ -561,7 +561,12 @@ describe.each(FACTORIES)('$name', (factory) => {
 					'bafyreifc5o2jzxobgxurt74vx5xryqyicjwv4xmnzipahgpxuexa22ixme',
 					'bafyreihswqzzn3acbcog6oa75ekawanf3u7gj7efkheljt5p6amj4hbdsu',
 				],
-				proof: ['bafyreicchipcwuquep7o662szctmrkzdgn42q5mgvunc3hmgqtgvnwjqiu'],
+				// atmst stops at the root, since the deleted key is taller than it. proofs have to hold up for verifiers
+				// that only go by key order, so they include the rest of the path
+				proof: [
+					'bafyreicchipcwuquep7o662szctmrkzdgn42q5mgvunc3hmgqtgvnwjqiu',
+					'bafyreicswpe7dzqwm4msdp4eectoto6mzjwdpdsxjzasfmtnongnywjhqq',
+				],
 			},
 			{
 				name: 'disjoint alternating swap (85 -> 42)',
