@@ -377,6 +377,13 @@ const oauth = new OAuthClient({
 
 the hosted metadata should set `token_endpoint_auth_method: 'none'` and omit `jwks`/`jwks_uri`.
 
+## server-side requests and SSRF
+
+signing in contacts user-chosen hosts (handle, DID, PDS, and authorization server), and
+`OAuthClient` does not restrict destination IPs. on a server, pass a `fetch` that rejects non-public
+addresses to both `OAuthClient` and the identity resolvers in `actorResolver` (see
+[server-side resolution and SSRF](../../identity/identity-resolver/README.md#server-side-resolution-and-ssrf)).
+
 ## custom stores
 
 for production deployments, implement the `Store` interface with a shared store like Redis:
