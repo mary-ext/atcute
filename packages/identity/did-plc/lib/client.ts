@@ -1,10 +1,12 @@
 import { type DidDocument, defs as identityDefs } from '@atcute/identity';
-import { parseResponseAsJson, pipe, validateJsonWith } from '@atcute/util-fetch';
+import { parseResponseAsJson, pipe, readResponseAsText, validateJsonWith } from '@atcute/util-fetch';
 
 import * as defs from './typedefs.ts';
 import type * as t from './types.ts';
 
 const MAX_RESPONSE_SIZE = 64 * 1024;
+
+const readErrorResponse = readResponseAsText(MAX_RESPONSE_SIZE);
 
 export interface PlcErrorBody {
 	message: string;
@@ -35,7 +37,7 @@ export class PlcClientError extends Error {
 		let message = `got http ${status}`;
 
 		try {
-			const text = await response.text();
+			const { text } = await readErrorResponse(response);
 			const json = JSON.parse(text);
 
 			if (typeof json.message === 'string') {

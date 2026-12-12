@@ -410,6 +410,25 @@ describe('PlcClient', () => {
 				expect(error.message).toBe('got http 500');
 			}
 		});
+
+		it('stops reading oversized error responses', async () => {
+			let pulls = 0;
+			const body = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (++pulls > 100) {
+						controller.close();
+						return;
+					}
+					controller.enqueue(new Uint8Array(16 * 1024).fill(0x20));
+				},
+			});
+
+			const error = await PlcClientError.fromResponse(new Response(body, { status: 500 }));
+
+			expect(error.status).toBe(500);
+			expect(error.body).toBeNull();
+			expect(pulls).toBeLessThan(20);
+		});
 	});
 });
 
