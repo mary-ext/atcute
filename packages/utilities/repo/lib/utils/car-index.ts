@@ -17,6 +17,7 @@ export const CAR_INDEX_MAX_BYTES = 0xffff_ffff;
 
 /** read-only block lookup over an indexed CAR archive @internal */
 export interface CarBlockLookup {
+	readonly size: number;
 	getBytes(cidBytes: Uint8Array): Uint8Array | null;
 	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
 	rawEntries(): IterableIterator<[cid: Uint8Array, bytes: Uint8Array]>;
@@ -72,6 +73,9 @@ export const openCarLookup = (
 	return {
 		roots: car.roots,
 		lookup: {
+			get size() {
+				return map.size;
+			},
 			getBytes: (cidBytes) => map.get(cidBytes)?.bytes ?? null,
 			getCarEntry: (cidBytes) => map.get(cidBytes),
 			*rawEntries() {

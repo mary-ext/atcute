@@ -15,7 +15,7 @@ import { AsyncMst } from './mst/async.ts';
 import { buildMstFromEntries } from './mst/build.ts';
 import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey } from './mst/key.ts';
-import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
+import type { MSTNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstOptions, MstWriteOp } from './mst/types.ts';
 import { validateChildNode } from './mst/walker.ts';
@@ -1159,13 +1159,6 @@ const finalizeStagedCommit = (
 	recordBlocks: BlockMap,
 	removedLeavesMap: CidMap<CidLink>,
 ): StagedCommit => {
-	if (ops.length === 0 && prevData === null) {
-		// initial 0-record commit must still persist and emit the canonical empty MST root
-		const emptyBytes = MSTNode.empty().bytes;
-		newBlocks.set(EMPTY_NODE_CID, emptyBytes);
-		relevantBlocks.set(EMPTY_NODE_CID, emptyBytes);
-	}
-
 	for (const [cid, bytes] of recordBlocks.entries()) {
 		newBlocks.set(cid, bytes);
 		relevantBlocks.set(cid, bytes);

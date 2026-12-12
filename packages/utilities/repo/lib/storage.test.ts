@@ -87,6 +87,17 @@ describe('BlockMap', () => {
 		expect([...blocks]).toHaveLength(2);
 		expect([...blocks.carBlocks()]).toHaveLength(2);
 
+		// cloning a CAR-backed BlockMap preserves overlay + tombstones independently
+		const cloned = new BlockMap(blocks);
+		expect(cloned.size).toBe(2);
+		expect(cloned.get(cidA)).toEqual(bytesA2);
+		expect(cloned.has(cidB)).toBe(false);
+		expect(cloned.get(cidC)).toEqual(bytesC);
+		cloned.set(cidB, bytesB);
+		cloned.delete(cidC);
+		expect(blocks.has(cidB)).toBe(false);
+		expect(blocks.has(cidC)).toBe(true);
+
 		// re-insert previously deleted CAR block
 		blocks.set(cidB, bytesB);
 		expect(blocks.size).toBe(3);

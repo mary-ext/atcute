@@ -1,6 +1,7 @@
 import type { CarEntry } from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
+import * as CID from '@atcute/cid';
 
 import { type CommitVerifier, decodeCommit, verifyCommitSignature } from './commit.ts';
 import {
@@ -8,14 +9,12 @@ import {
 	InvalidMstNodeError,
 	InvalidProofError,
 	MissingBlockError,
-	VisitedCidError,
 } from './errors.ts';
-import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
+import { isSameCidLink } from './mst/internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, parseMstKey } from './mst/key.ts';
-import { EMPTY_NODE_CID, type MSTNode, deserializeMstNode } from './mst/node.ts';
+import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
-import { validateChildNode } from './mst/walker.ts';
 import type { SyncRepoReader } from './reader.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, type CommitOp, RepoEntry } from './types.ts';
@@ -189,58 +188,32 @@ export const verifyRepo = async ({
 }: VerifyRepoOptions): Promise<SyncRepoReader> => {
 	// defer block hashing so only blocks reachable from the commit are hashed and returned
 	const { roots, lookup } = openCarLookup(carBytes, { verifyBlocks: false });
-	if (roots.length < 1) {
-		throw new InvalidProofError(`car must have at least one root`);
-	}
+	const { commit, commitCid, commitRaw } = await verifyRootCommit(
+		roots,
+		(raw) => lookup.getBytes(raw),
+		did,
+		undefined,
+		publicKey,
+	);
 
-	const commitCid = roots[0]!;
-	const commitEntry = loadVerified(lookup, commitCid);
-	if (commitEntry === undefined) {
-		throw new MissingBlockError(commitCid.$link, 'commit');
-	}
+	const reachableCids = new CidSet();
+	reachableCids.add(commitRaw);
 
-	const commit = decodeCommit(commitEntry.bytes, commitCid);
+	// reuse `Mst.nodes()` with `cacheSize: 0` to enforce all MST structural invariants in a single pass
+	const mst = Mst.open({ get: (cid) => lookup.getBytes(CID.toLinkBytes(cid)) }, commit.data, {
+		verifyBlocks: true,
+		trusted: false,
+		cacheSize: 0,
+	});
 
-	if (did !== undefined && commit.did !== did) {
-		throw new CommitVerificationError(`did in commit does not match expected did`);
-	}
+	for (const node of mst.nodes()) {
+		reachableCids.add(CID.toLinkBytes(node.cid));
 
-	if (publicKey !== null) {
-		await verifyCommitSignature(commit, publicKey);
-	}
-
-	const reachableBlocks = new BlockMap();
-	reachableBlocks.set(commitCid, commitEntry.bytes);
-
-	const visitedNodes = new CidSet();
-	const verifiedRecords = new CidSet();
-
-	const loadVerifiedNode = (cid: CidLink, depth: number): MSTNode => {
-		if (depth > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
-		}
-
-		const rawCid = assertDagCborCid(cid);
-		if (!visitedNodes.add(rawCid)) {
-			throw new VisitedCidError(cid.$link);
-		}
-
-		const bytes = lookup.getBytes(rawCid);
-		if (bytes === null) {
-			throw new MissingBlockError(cid.$link, 'mst-node');
-		}
-
-		const node = decodeNodeBlock(cid, bytes, { verifyBlocks: true, validateHeights: true });
-		reachableBlocks.set(cid, bytes);
-		return node;
-	};
-
-	const verifyNodeLeaves = (node: MSTNode): void => {
 		const values = node.values;
 		for (let i = 0, len = values.length; i < len; i++) {
 			const valCid = values[i]!;
 			const rawCid = assertDagCborCid(valCid);
-			if (!verifiedRecords.add(rawCid)) {
+			if (!reachableCids.add(rawCid)) {
 				continue;
 			}
 
@@ -250,89 +223,16 @@ export const verifyRepo = async ({
 			}
 
 			verifyBlockBytes(valCid, bytes);
-			reachableBlocks.set(valCid, bytes);
-		}
-	};
-
-	const rootNode = loadVerifiedNode(commit.data, 0);
-	if (!rootNode.isEmpty) {
-		verifyNodeLeaves(rootNode);
-
-		interface VerifyFrame {
-			node: MSTNode;
-			lpath: string;
-			rpath: string;
-			depth: number;
-			idx: number;
-			parent: VerifyFrame | null;
-		}
-
-		const rootHeight = rootNode.requireHeight();
-		let top: VerifyFrame | null = {
-			node: rootNode,
-			lpath: PATH_MIN,
-			rpath: PATH_MAX,
-			depth: 0,
-			idx: 0,
-			parent: null,
-		};
-
-		while (top !== null) {
-			const frame: VerifyFrame = top;
-			const { keys, subtrees } = frame.node;
-			const len = keys.length;
-
-			let i = frame.idx;
-			while (i <= len && subtrees[i] === null) {
-				i++;
-			}
-
-			if (i > len) {
-				top = frame.parent;
-				continue;
-			}
-
-			frame.idx = i + 1;
-
-			const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
-			const childRpath = i === len ? frame.rpath : keys[i]!;
-			const child = loadVerifiedNode(subtrees[i]!, frame.depth + 1);
-			validateChildNode(child, rootHeight - frame.depth, childLpath, childRpath);
-			verifyNodeLeaves(child);
-
-			top = {
-				node: child,
-				lpath: childLpath,
-				rpath: childRpath,
-				depth: frame.depth + 1,
-				idx: 0,
-				parent: frame,
-			};
 		}
 	}
 
-	let tree: Mst | undefined;
-	const getTree = (): Mst => {
-		return (tree ??= Mst.open(reachableBlocks, commit.data, { verifyBlocks: false, trusted: true }));
-	};
+	// zero-copy wrap `lookup` when every block in the CAR is reachable; filter only when unreachable blocks exist
+	const blocks =
+		reachableCids.size === lookup.size
+			? BlockMap._fromCarLookup(lookup)
+			: BlockMap._fromFilteredCarLookup(lookup, reachableCids);
 
-	return {
-		commit,
-		commitCid,
-		blocks: reachableBlocks,
-
-		get tree(): Mst {
-			return getTree();
-		},
-
-		*[Symbol.iterator](): IterableIterator<RepoEntry> {
-			for (const [key, cid] of getTree().entries()) {
-				const slash = key.indexOf('/');
-				const carEntry = lookup.getCarEntry(assertDagCborCid(cid))!;
-				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, carEntry);
-			}
-		},
-	};
+	return createVerifiedRepoReader(commit, commitCid, blocks, lookup);
 };
 
 /**
@@ -376,21 +276,13 @@ export const verifyRecordProof = async ({
 		throw new InvalidProofError(`car must have at least one block`);
 	}
 
-	const commitCid = roots[0]!;
-	const commitEntry = loadVerified(lookup, commitCid);
-	if (commitEntry === undefined) {
-		throw new MissingBlockError(commitCid.$link, 'commit');
-	}
-
-	const commit = decodeCommit(commitEntry.bytes, commitCid);
-
-	if (did !== undefined && commit.did !== did) {
-		throw new CommitVerificationError(`did in commit does not match expected did`);
-	}
-
-	if (publicKey !== null) {
-		await verifyCommitSignature(commit, publicKey);
-	}
+	const { commit, commitCid } = await verifyRootCommit(
+		roots,
+		(raw) => lookup.getBytes(raw),
+		did,
+		undefined,
+		publicKey,
+	);
 
 	const found = descend(lookup, commit.data, targetKey);
 	if (found === null) {
@@ -462,32 +354,13 @@ export const verifyInductiveCommit = async ({
 	publicKey,
 }: VerifyInductiveCommitOptions): Promise<VerifiedInductiveCommit> => {
 	const { roots, blocks: blockMap } = BlockMap.fromCar(blocks, { verifyBlocks: false });
-	if (roots.length < 1) {
-		throw new InvalidProofError(`car must have at least one root`);
-	}
-
-	const commitCid = roots[0]!;
-	assertDagCborCid(commitCid);
-
-	const commitBytes = blockMap.get(commitCid);
-	if (commitBytes === null) {
-		throw new MissingBlockError(commitCid.$link, 'commit');
-	}
-
-	verifyBlockBytes(commitCid, commitBytes);
-	const commit = decodeCommit(commitBytes);
-
-	if (did !== undefined && commit.did !== did) {
-		throw new CommitVerificationError(`did in commit does not match expected did`);
-	}
-
-	if (rev !== undefined && commit.rev !== rev) {
-		throw new CommitVerificationError(`rev in commit does not match expected rev`);
-	}
-
-	if (publicKey !== null) {
-		await verifyCommitSignature(commit, publicKey);
-	}
+	const { commit, commitCid } = await verifyRootCommit(
+		roots,
+		(raw) => blockMap._getRaw(raw),
+		did,
+		rev,
+		publicKey,
+	);
 
 	const expectedPrevData = prevData ?? EMPTY_NODE_CID;
 	assertDagCborCid(expectedPrevData);
@@ -642,6 +515,72 @@ export const verifyInductiveCommit = async ({
 		commit,
 		cid: commitCid,
 		ops: verifiedOps,
+	};
+};
+
+const verifyRootCommit = async (
+	roots: readonly CidLink[],
+	getBytes: (rawCid: Uint8Array) => Uint8Array | null,
+	did: string | undefined,
+	rev: string | undefined,
+	publicKey: CommitVerifier | null,
+): Promise<{ commit: Commit; commitCid: CidLink; commitRaw: Uint8Array }> => {
+	if (roots.length < 1) {
+		throw new InvalidProofError(`car must have at least one root`);
+	}
+
+	const commitCid = roots[0]!;
+	const commitRaw = assertDagCborCid(commitCid);
+	const commitBytes = getBytes(commitRaw);
+	if (commitBytes === null) {
+		throw new MissingBlockError(commitCid.$link, 'commit');
+	}
+
+	verifyBlockBytes(commitCid, commitBytes);
+	const commit = decodeCommit(commitBytes, commitCid);
+
+	if (did !== undefined && commit.did !== did) {
+		throw new CommitVerificationError(`did in commit does not match expected did`);
+	}
+
+	if (rev !== undefined && commit.rev !== rev) {
+		throw new CommitVerificationError(`rev in commit does not match expected rev`);
+	}
+
+	if (publicKey !== null) {
+		await verifyCommitSignature(commit, publicKey);
+	}
+
+	return { commit, commitCid, commitRaw };
+};
+
+const createVerifiedRepoReader = (
+	commit: Commit,
+	commitCid: CidLink,
+	blocks: BlockMap,
+	lookup: CarBlockLookup,
+): SyncRepoReader => {
+	let tree: Mst | undefined;
+	const getTree = (): Mst => {
+		return (tree ??= Mst.open(blocks, commit.data, { verifyBlocks: false, trusted: true }));
+	};
+
+	return {
+		commit,
+		commitCid,
+		blocks,
+
+		get tree(): Mst {
+			return getTree();
+		},
+
+		*[Symbol.iterator](): IterableIterator<RepoEntry> {
+			for (const [key, cid] of getTree().entries()) {
+				const slash = key.indexOf('/');
+				const carEntry = lookup.getCarEntry(assertDagCborCid(cid))!;
+				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, carEntry);
+			}
+		},
 	};
 };
 

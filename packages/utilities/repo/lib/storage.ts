@@ -12,6 +12,7 @@ import {
 	toPlainUint8Array,
 } from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
+import type { CidSet } from './utils/cid-set.ts';
 
 /** synchronous read-only block source */
 export interface SyncBlockSource {
@@ -115,10 +116,21 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 	 * @param blocks initial `[cid, bytes]` entries
 	 */
 	constructor(blocks?: Iterable<[CidLink, Uint8Array]>) {
-		if (blocks !== undefined) {
-			for (const [cid, bytes] of blocks) {
-				this.set(cid, bytes);
+		if (blocks === undefined) {
+			return;
+		}
+
+		if (blocks instanceof BlockMap) {
+			this.#base = blocks.#base;
+			this.#size = blocks.#size;
+			for (const [rawCid, bytes] of blocks.#map.rawEntries()) {
+				this.#map.set(rawCid, bytes);
 			}
+			return;
+		}
+
+		for (const [cid, bytes] of blocks) {
+			this.set(cid, bytes);
 		}
 	}
 
@@ -178,6 +190,24 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 
 		for (const [rawCid, bytes] of lookup.rawEntries()) {
 			blocks.#setRaw(rawCid, bytes);
+		}
+		return blocks;
+	}
+
+	/**
+	 * builds a {@link BlockMap} containing only the blocks in `lookup` whose raw CIDs appear in `keep`
+	 *
+	 * @param lookup indexed CAR block lookup
+	 * @param keep set of raw 36-byte CIDs to retain
+	 * @returns filtered block map
+	 * @internal
+	 */
+	static _fromFilteredCarLookup(lookup: CarBlockLookup, keep: CidSet): BlockMap {
+		const blocks = new BlockMap();
+		for (const [rawCid, bytes] of lookup.rawEntries()) {
+			if (keep.has(rawCid)) {
+				blocks.#setRaw(rawCid, bytes);
+			}
 		}
 		return blocks;
 	}

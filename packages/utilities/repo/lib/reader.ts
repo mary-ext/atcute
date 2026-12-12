@@ -123,17 +123,21 @@ export const readCommitOps = ({
 		throw new RepoError(`expected at least 1 root in the car archive; got=${roots.length}`);
 	}
 
+	const readBlock = (cid: CidLink, role: string): Uint8Array => {
+		const bytes = lookup.getBytes(assertDagCborCid(cid));
+		if (bytes === null) {
+			throw new MissingBlockError(cid.$link, role);
+		}
+
+		if (verifyBlocks) {
+			verifyBlockBytes(cid, bytes);
+		}
+
+		return bytes;
+	};
+
 	const commitCid = roots[0]!;
-	const commitBytes = lookup.getBytes(assertDagCborCid(commitCid));
-	if (commitBytes === null) {
-		throw new MissingBlockError(commitCid.$link, 'commit');
-	}
-
-	if (verifyBlocks) {
-		verifyBlockBytes(commitCid, commitBytes);
-	}
-
-	const commit = decodeCommit(commitBytes, commitCid);
+	const commit = decodeCommit(readBlock(commitCid, 'commit'), commitCid);
 	const decodedOps: DecodedRecordOp[] = [];
 
 	for (let i = 0, len = ops.length; i < len; i++) {
@@ -143,55 +147,37 @@ export const readCommitOps = ({
 		const { collection, rkey } = parseMstKey(path);
 
 		switch (op.action) {
-			case 'create': {
-				if (op.cid === null) {
-					throw new RepoError(`invalid create op; path=${path}`);
-				}
-
-				const recordBytes = lookup.getBytes(assertDagCborCid(op.cid));
-				if (recordBytes === null) {
-					throw new MissingBlockError(op.cid.$link, 'record');
-				}
-
-				if (verifyBlocks) {
-					verifyBlockBytes(op.cid, recordBytes);
-				}
-
-				decodedOps.push({
-					action: 'create',
-					path,
-					collection,
-					rkey,
-					cid: op.cid,
-					bytes: recordBytes,
-					record: CBOR.decode(recordBytes),
-				});
-				break;
-			}
+			case 'create':
 			case 'update': {
 				if (op.cid === null) {
-					throw new RepoError(`invalid update op; path=${path}`);
+					throw new RepoError(`invalid ${op.action} op; path=${path}`);
 				}
 
-				const recordBytes = lookup.getBytes(assertDagCborCid(op.cid));
-				if (recordBytes === null) {
-					throw new MissingBlockError(op.cid.$link, 'record');
-				}
+				const recordBytes = readBlock(op.cid, 'record');
+				const record = CBOR.decode(recordBytes);
 
-				if (verifyBlocks) {
-					verifyBlockBytes(op.cid, recordBytes);
+				if (op.action === 'create') {
+					decodedOps.push({
+						action: 'create',
+						path,
+						collection,
+						rkey,
+						cid: op.cid,
+						bytes: recordBytes,
+						record,
+					});
+				} else {
+					decodedOps.push({
+						action: 'update',
+						path,
+						collection,
+						rkey,
+						cid: op.cid,
+						prev: op.prev,
+						bytes: recordBytes,
+						record,
+					});
 				}
-
-				decodedOps.push({
-					action: 'update',
-					path,
-					collection,
-					rkey,
-					cid: op.cid,
-					prev: op.prev,
-					bytes: recordBytes,
-					record: CBOR.decode(recordBytes),
-				});
 				break;
 			}
 			case 'delete': {
