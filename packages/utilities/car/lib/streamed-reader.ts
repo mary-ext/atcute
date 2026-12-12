@@ -70,10 +70,20 @@ export const fromStream = (
 	options?: CarReaderOptions,
 ): StreamedCarReader => {
 	const verifyBlocks = options?.verifyBlocks ?? true;
+	const maxBytes = options?.maxBytes;
+	const maxBlocks = options?.maxBlocks;
+
+	if (maxBytes !== undefined && !(maxBytes >= 0)) {
+		throw new RangeError(`invalid maxBytes limit; got=${maxBytes}`);
+	}
+	if (maxBlocks !== undefined && !(maxBlocks >= 0)) {
+		throw new RangeError(`invalid maxBlocks limit; got=${maxBlocks}`);
+	}
 
 	let chunk: Uint8Array = new Uint8Array(0);
 	let chunkPos = 0;
 	let offset = 0;
+	let receivedBytes = 0;
 
 	let _header: CarHeader | undefined;
 
@@ -87,6 +97,11 @@ export const fromStream = (
 			const { value, done } = await reader.read();
 			if (done) {
 				return false;
+			}
+
+			receivedBytes += value.byteLength;
+			if (maxBytes !== undefined && receivedBytes > maxBytes) {
+				throw new RangeError(`car archive exceeds maxBytes limit; limit=${maxBytes}`);
 			}
 
 			chunk = value;
@@ -126,6 +141,10 @@ export const fromStream = (
 	};
 
 	const readExact = async (n: number): Promise<Uint8Array> => {
+		if (maxBytes !== undefined && offset + n > maxBytes) {
+			throw new RangeError(`car archive exceeds maxBytes limit; limit=${maxBytes}`);
+		}
+
 		// fast path: the bytes are contiguous in the current chunk, so hand back a view into
 		// it instead of copying (the sync reader returns views into its source buffer too)
 		if (chunkPos + n <= chunk.length) {
@@ -237,10 +256,17 @@ export const fromStream = (
 				await this.header();
 			}
 
+			let blockCount = 0;
+
 			while (true) {
 				if (!(await refill())) {
 					return;
 				}
+
+				if (maxBlocks !== undefined && blockCount >= maxBlocks) {
+					throw new RangeError(`car archive exceeds maxBlocks limit; limit=${maxBlocks}`);
+				}
+				blockCount++;
 
 				const entryStart = offset;
 				const entrySize = await readVarint();

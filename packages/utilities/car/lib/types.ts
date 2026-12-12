@@ -44,6 +44,10 @@ export interface CarReaderOptions {
 	 * @default true
 	 */
 	verifyBlocks?: boolean;
+	/** maximum total byte length allowed for the CAR archive */
+	maxBytes?: number;
+	/** maximum number of blocks allowed in the CAR archive */
+	maxBlocks?: number;
 }
 
 /** represents a block to be written to a CAR file */

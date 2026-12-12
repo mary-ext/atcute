@@ -312,3 +312,91 @@ describe('carEntryTransform', () => {
 		]);
 	});
 });
+
+const streamOf = (buf: Uint8Array, chunkSize = 64): ReadableStream<Uint8Array> => {
+	return new ReadableStream({
+		start(controller) {
+			for (let i = 0; i < buf.length; i += chunkSize) {
+				controller.enqueue(buf.subarray(i, i + chunkSize));
+			}
+			controller.close();
+		},
+	});
+};
+
+describe('reader limits', () => {
+	const sampleCar = fromBase64(
+		'OqJlcm9vdHOB2CpYJQABcRIgkD8I0DL+GsJ3OKREpf9k73yHguuSEYzEiXPGueoJg8FndmVy' +
+			'c2lvbgGPAQFxEiDqG8o/D37K3hldhQTMRq9/Uvyf7X9evn9eB9ZdgpYq6qRlJHR5cGV2YXBw' +
+			'LmJza3kuYWN0b3IucHJvZmlsZWljcmVhdGVkQXR4GDIwMjQtMDItMjRUMTI6MTU6NDEuMjE5' +
+			'WmtkZXNjcmlwdGlvbm90ZXN0aW5nIGFjY291bnRrZGlzcGxheU5hbWVg4AEBcRIgkD8I0DL+' +
+			'GsJ3OKREpf9k73yHguuSEYzEiXPGueoJg8GmY2RpZHggZGlkOnBsYzpzcmNxb3UybTd1cXVv' +
+			'Z3lkNXhrNGI1eTVjcmV2bTNsNXE1ZmplbnRjMmRjc2lnWEDeWWEO5/vV6SmnbUrLRu9WhWqI' +
+			'kHKANGFOin3xqFc4fgtuYzkbFXFJDMQU06nBWxict8FQ8Kas9Mr2fDAh++vVZGRhdGHYKlgl' +
+			'AAFxEiB2ibkpj3r4cdTag9v2ipIe8fxyjUFOgCjZbtYnfhyJ2GRwcmV29md2ZXJzaW9uA6QB' +
+			'AXESIHaJuSmPevhx1NqD2/aKkh7x/HKNQU6AKNlu1id+HInYomFlgaRha1gbYXBwLmJza3ku' +
+			'YWN0b3IucHJvZmlsZS9zZWxmYXAAYXTYKlglAAFxEiBvSJJSaF/w/fee+UmoLV84FDwZRC7p' +
+			'pJX484MghY0rM2F22CpYJQABcRIg6hvKPw9+yt4ZXYUEzEavf1L8n+1/Xr5/XgfWXYKWKuph' +
+			'bPaBAQFxEiBvSJJSaF/w/fee+UmoLV84FDwZRC7ppJX484MghY0rM6JhZYGkYWtYIGFwcC5i' +
+			'c2t5LmZlZWQucG9zdC8za201eW1rNGhoazJ6YXAAYXT2YXbYKlglAAFxEiDj+gU903L3F3Ar' +
+			'WCg+aeQZYEiM3ooIxqHbVvbQPZvEbGFs9qECAXESIOP6BT3TcvcXcCtYKD5p5BlgSIzeigjG' +
+			'odtW9tA9m8RspWR0ZXh0dWJlZXAgYm9vcCBAbWFyeS5teS5pZGUkdHlwZXJhcHAuYnNreS5m' +
+			'ZWVkLnBvc3RlbGFuZ3OBYmVuZmZhY2V0c4GjZSR0eXBld2FwcC5ic2t5LnJpY2h0ZXh0LmZh' +
+			'Y2V0ZWluZGV4omdieXRlRW5kFWlieXRlU3RhcnQKaGZlYXR1cmVzgaJjZGlkeCBkaWQ6cGxj' +
+			'OmlhNzZrdm5uZGp1dGdlZGdneDJpYnJlbWUkdHlwZXgfYXBwLmJza3kucmljaHRleHQuZmFj' +
+			'ZXQjbWVudGlvbmljcmVhdGVkQXR4GDIwMjQtMDItMjRUMTI6MTY6MjAuNjM3Wg',
+	);
+
+	it('enforces maxBytes and maxBlocks in fromUint8Array', () => {
+		expect(
+			Array.from(fromUint8Array(sampleCar, { maxBytes: sampleCar.byteLength, maxBlocks: 5 })),
+		).toHaveLength(5);
+
+		expect(() => fromUint8Array(sampleCar, { maxBytes: sampleCar.byteLength - 1 })).toThrow(RangeError);
+		expect(() => Array.from(fromUint8Array(sampleCar, { maxBlocks: 4 }))).toThrow(RangeError);
+		expect(() => fromUint8Array(sampleCar, { maxBytes: -1 })).toThrow(RangeError);
+		expect(() => fromUint8Array(sampleCar, { maxBlocks: Number.NaN })).toThrow(RangeError);
+	});
+
+	it('enforces maxBytes and maxBlocks in fromStream', async () => {
+		{
+			await using car = fromStream(streamOf(sampleCar), {
+				maxBytes: sampleCar.byteLength,
+				maxBlocks: 5,
+			});
+			const entries = [];
+			for await (const entry of car) {
+				entries.push(entry);
+			}
+			expect(entries).toHaveLength(5);
+		}
+
+		{
+			await using car = fromStream(streamOf(sampleCar), { maxBytes: sampleCar.byteLength - 1 });
+			await expect(async () => {
+				for await (const _ of car) {
+					// drain
+				}
+			}).rejects.toThrow(RangeError);
+		}
+
+		{
+			await using car = fromStream(streamOf(sampleCar), { maxBlocks: 4 });
+			await expect(async () => {
+				for await (const _ of car) {
+					// drain
+				}
+			}).rejects.toThrow(RangeError);
+		}
+
+		expect(() => fromStream(streamOf(sampleCar), { maxBytes: -1 })).toThrow(RangeError);
+		expect(() => fromStream(streamOf(sampleCar), { maxBlocks: Number.NaN })).toThrow(RangeError);
+	});
+
+	it('rejects oversized claimed header length before allocating in fromStream', async () => {
+		// varint claiming ~2 GiB header, followed by nothing
+		const crafted = new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x08]);
+		await using car = fromStream(streamOf(crafted, 5), { maxBytes: 1024 });
+		await expect(car.header()).rejects.toThrow(RangeError);
+	});
+});

@@ -26,6 +26,22 @@ export interface SyncCarReader {
  */
 export const fromUint8Array = (buffer: Uint8Array, options?: CarReaderOptions): SyncCarReader => {
 	const verifyBlocks = options?.verifyBlocks ?? true;
+	const maxBytes = options?.maxBytes;
+	const maxBlocks = options?.maxBlocks;
+
+	if (maxBytes !== undefined) {
+		if (!(maxBytes >= 0)) {
+			throw new RangeError(`invalid maxBytes limit; got=${maxBytes}`);
+		}
+		if (buffer.byteLength > maxBytes) {
+			throw new RangeError(`car archive exceeds maxBytes limit; limit=${maxBytes}; got=${buffer.byteLength}`);
+		}
+	}
+
+	if (maxBlocks !== undefined && !(maxBlocks >= 0)) {
+		throw new RangeError(`invalid maxBlocks limit; got=${maxBlocks}`);
+	}
+
 	const { header, nextOffset: headerOffset } = readHeader(buffer, 0);
 
 	return {
@@ -34,6 +50,7 @@ export const fromUint8Array = (buffer: Uint8Array, options?: CarReaderOptions): 
 
 		[Symbol.iterator](): IterableIterator<CarEntry> {
 			let pos = headerOffset;
+			let blockCount = 0;
 
 			return {
 				next(): IteratorResult<CarEntry> {
@@ -43,6 +60,11 @@ export const fromUint8Array = (buffer: Uint8Array, options?: CarReaderOptions): 
 							value: undefined,
 						};
 					}
+
+					if (maxBlocks !== undefined && blockCount >= maxBlocks) {
+						throw new RangeError(`car archive exceeds maxBlocks limit; limit=${maxBlocks}`);
+					}
+					blockCount++;
 
 					const entryStart = pos;
 					const { value: entryLength, nextOffset: lengthOffset } = varint.decode(buffer, pos, 8);
