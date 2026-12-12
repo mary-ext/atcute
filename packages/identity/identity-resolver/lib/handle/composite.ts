@@ -25,9 +25,14 @@ export class CompositeHandleResolver implements HandleResolver {
 		const { http, dns } = this.#methods;
 
 		const parentSignal = options?.signal;
+		// an already aborted signal never fires the listener below
+		parentSignal?.throwIfAborted();
+
 		const controller = new AbortController();
 		if (parentSignal) {
-			parentSignal.addEventListener('abort', () => controller.abort(), { signal: controller.signal });
+			parentSignal.addEventListener('abort', () => controller.abort(parentSignal.reason), {
+				signal: controller.signal,
+			});
 		}
 
 		const dnsPromise = dns.resolve(handle, { ...options, signal: controller.signal });
