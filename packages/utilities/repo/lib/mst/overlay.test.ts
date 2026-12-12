@@ -3,7 +3,11 @@ import * as CID from '@atcute/cid';
 
 import { expect, it } from 'vitest';
 
+import { type AsyncBlockSource, BlockMap } from '../storage.ts';
+
 import { AsyncMst } from './async.ts';
+import { EMPTY_NODE_CID } from './node.ts';
+import { OverlayAsyncSource } from './overlay.ts';
 import { Mst } from './sync.ts';
 
 const VALUES = Array.from({ length: 3 }, (_, n) => {
@@ -49,6 +53,18 @@ it('keeps every handle of a long unpersisted chain readable as superseded blocks
 			snapshot.entries,
 		);
 	}
+});
+
+const extend = (base: AsyncBlockSource): OverlayAsyncSource => {
+	return OverlayAsyncSource.extend(base, new BlockMap(), EMPTY_NODE_CID);
+};
+
+it('only offers getMany if the base source has it', () => {
+	const getOnly: AsyncBlockSource = { get: async () => null };
+	const batching: AsyncBlockSource = { ...getOnly, getMany: async (cids) => cids.map(() => null) };
+
+	expect(extend(extend(getOnly)).getMany).toBeUndefined();
+	expect(extend(extend(batching)).getMany).toBeDefined();
 });
 
 it('keeps handles independent when branching off the same one', () => {

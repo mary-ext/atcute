@@ -115,9 +115,13 @@ export class OverlayAsyncSource implements AsyncBlockSource {
 	readonly #base: AsyncBlockSource;
 	readonly #overlay: Overlay;
 
+	/** only present if the base source has it, as batching would otherwise make reads wait for the slowest one */
+	readonly getMany: AsyncBlockSource['getMany'];
+
 	private constructor(base: AsyncBlockSource, overlay: Overlay) {
 		this.#base = base;
 		this.#overlay = overlay;
+		this.getMany = base.getMany !== undefined ? (cids) => this.#getMany(cids) : undefined;
 	}
 
 	/**
@@ -140,16 +144,12 @@ export class OverlayAsyncSource implements AsyncBlockSource {
 		return this.#overlay.blocks.get(CID.toLinkBytes(cid)) ?? (await this.#base.get(cid));
 	}
 
-	async getMany(cids: readonly CidLink[]): Promise<(Uint8Array | null)[]> {
-		const base = this.#base;
+	async #getMany(cids: readonly CidLink[]): Promise<(Uint8Array | null)[]> {
 		const results = cids.map((cid) => this.#overlay.blocks.get(CID.toLinkBytes(cid)) ?? null);
 		const missing = cids.filter((_, i) => results[i] === null);
 
 		if (missing.length > 0) {
-			const fetched =
-				base.getMany !== undefined
-					? await base.getMany(missing)
-					: await Promise.all(missing.map((cid) => base.get(cid)));
+			const fetched = await this.#base.getMany!(missing);
 
 			let next = 0;
 			for (let i = 0, len = results.length; i < len; i++) {
