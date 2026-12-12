@@ -7,13 +7,7 @@ import { CidMap } from '../utils/cid-map.ts';
 
 import { isSameCidLink } from './internal.ts';
 import type { MSTNode } from './node.ts';
-import {
-	type NodePosition,
-	childPosition,
-	rootPosition,
-	validateNodeBounds,
-	validateNodeHeight,
-} from './position.ts';
+import { type NodePosition, childPosition, rootPosition, validateChildNode } from './position.ts';
 import type { MstDiffResult, RecordDelta } from './types.ts';
 
 /** @internal */
@@ -179,11 +173,7 @@ const expandFrontier = (side: DiffSide, nodes: readonly MSTNode[]): void => {
 		const { cid, position } = frontier[i]!;
 		const node = nodes[i]!;
 
-		validateNodeBounds(node, position);
-		if (!side.trusted) {
-			validateNodeHeight(node, position);
-		}
-
+		validateChildNode(node, position, { trusted: side.trusted });
 		side.nodes.set(CID.toLinkBytes(cid), node);
 
 		const subtrees = node.subtrees;

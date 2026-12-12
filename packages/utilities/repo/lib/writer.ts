@@ -10,13 +10,7 @@ import { buildMstFromEntries } from './mst/build.ts';
 import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
 import { assertMstKey } from './mst/key.ts';
 import type { MSTNode } from './mst/node.ts';
-import {
-	type NodePosition,
-	childPosition,
-	rootPosition,
-	validateNodeBounds,
-	validateNodeHeight,
-} from './mst/position.ts';
+import { type NodePosition, childPosition, rootPosition, validateChildNode } from './mst/position.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstOptions, MstWriteOp } from './mst/types.ts';
 import {
@@ -586,8 +580,7 @@ const parseExportCommit = (
 const parseExportNode = (
 	cid: CidLink,
 	bytes: Uint8Array | null,
-	verifyBlocks: boolean,
-	trusted: boolean,
+	{ verifyBlocks, trusted }: { verifyBlocks: boolean; trusted: boolean },
 ): { raw: Uint8Array; node: MSTNode; bytes: Uint8Array } => {
 	const raw = assertDagCborCid(cid);
 	if (bytes === null) {
@@ -602,15 +595,10 @@ const parseExportChildNode = (
 	cid: CidLink,
 	bytes: Uint8Array | null,
 	position: NodePosition,
-	verifyBlocks: boolean,
-	trusted: boolean,
+	options: { verifyBlocks: boolean; trusted: boolean },
 ): { raw: Uint8Array; node: MSTNode; bytes: Uint8Array } => {
-	const loaded = parseExportNode(cid, bytes, verifyBlocks, trusted);
-
-	validateNodeBounds(loaded.node, position);
-	if (!trusted) {
-		validateNodeHeight(loaded.node, position);
-	}
+	const loaded = parseExportNode(cid, bytes, options);
+	validateChildNode(loaded.node, position, options);
 
 	return loaded;
 };
@@ -719,7 +707,7 @@ export function* exportRepoCar({
 	yield encodeCarEntry(parsedCommit.raw, parsedCommit.bytes);
 
 	const rootCid = parsedCommit.commit.data;
-	const rootLoaded = parseExportNode(rootCid, blocks.get(rootCid), verifyBlocks, trusted);
+	const rootLoaded = parseExportNode(rootCid, blocks.get(rootCid), { verifyBlocks, trusted });
 	yield encodeCarEntry(rootLoaded.raw, rootLoaded.bytes);
 
 	let top: ExportFrame | null = {
@@ -735,7 +723,7 @@ export function* exportRepoCar({
 		subIdx: number,
 	): { entry: Uint8Array<ArrayBuffer>; childFrame: ExportFrame } => {
 		const position = childPosition(frame.node, frame.position, subIdx);
-		const child = parseExportChildNode(cid, blocks.get(cid), position, verifyBlocks, trusted);
+		const child = parseExportChildNode(cid, blocks.get(cid), position, { verifyBlocks, trusted });
 
 		return {
 			entry: encodeCarEntry(child.raw, child.bytes),
@@ -803,7 +791,7 @@ export async function* exportRepoCarAsync({
 	yield encodeCarEntry(parsedCommit.raw, parsedCommit.bytes);
 
 	const rootCid = parsedCommit.commit.data;
-	const rootLoaded = parseExportNode(rootCid, await blocks.get(rootCid), verifyBlocks, trusted);
+	const rootLoaded = parseExportNode(rootCid, await blocks.get(rootCid), { verifyBlocks, trusted });
 	yield encodeCarEntry(rootLoaded.raw, rootLoaded.bytes);
 
 	const rootPrefetched = await prefetchExportNodeBlocks(blocks, rootLoaded.node);
@@ -825,7 +813,7 @@ export async function* exportRepoCarAsync({
 		frame.subtreeBytes[subIdx] = null;
 
 		const position = childPosition(frame.node, frame.position, subIdx);
-		const child = parseExportChildNode(cid, bytes, position, verifyBlocks, trusted);
+		const child = parseExportChildNode(cid, bytes, position, { verifyBlocks, trusted });
 
 		const prefetched = await prefetchExportNodeBlocks(blocks, child.node);
 		return {

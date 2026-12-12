@@ -61,10 +61,10 @@ export const childPosition = (parent: MSTNode, position: NodePosition, idx: numb
  */
 export const validateNodeBounds = (node: MSTNode, position: NodePosition): void => {
 	if (node.isEmpty) {
-		throw new InvalidMstNodeError(`non-root mst node cannot be empty`);
+		throw new InvalidMstNodeError(`non-root mst node cannot be empty`, node.cid.$link);
 	}
 	if (position.height < 0) {
-		throw new InvalidMstNodeError(`mst subtree below height 0`);
+		throw new InvalidMstNodeError(`mst subtree below height 0`, node.cid.$link);
 	}
 
 	const keys = node.keys;
@@ -73,6 +73,7 @@ export const validateNodeBounds = (node: MSTNode, position: NodePosition): void 
 		if (firstKey <= position.lpath) {
 			throw new InvalidMstNodeError(
 				`mst child key violates lower bound; key=${firstKey}; lpath=${position.lpath}`,
+				node.cid.$link,
 			);
 		}
 
@@ -80,6 +81,7 @@ export const validateNodeBounds = (node: MSTNode, position: NodePosition): void 
 		if (lastKey >= position.rpath) {
 			throw new InvalidMstNodeError(
 				`mst child key violates upper bound; key=${lastKey}; rpath=${position.rpath}`,
+				node.cid.$link,
 			);
 		}
 	}
@@ -98,6 +100,30 @@ export const validateNodeHeight = (node: MSTNode, position: NodePosition): void 
 	if (height !== null && height !== position.height) {
 		throw new InvalidMstNodeError(
 			`inconsistent mst subtree height; got=${height}; expected=${position.height}`,
+			node.cid.$link,
 		);
+	}
+};
+
+/**
+ * validates that a non-root node could be at a position
+ *
+ * @param node node to validate
+ * @param position expected position
+ * @param options validation options
+ * @throws {InvalidMstNodeError} if the node is empty, below height 0, out of bounds, or at the wrong height
+ * @internal
+ */
+export const validateChildNode = (
+	node: MSTNode,
+	position: NodePosition,
+	options: {
+		/** skip validating the node's height */
+		trusted: boolean;
+	},
+): void => {
+	validateNodeBounds(node, position);
+	if (!options.trusted) {
+		validateNodeHeight(node, position);
 	}
 };

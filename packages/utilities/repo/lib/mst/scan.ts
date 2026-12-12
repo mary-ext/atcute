@@ -2,13 +2,7 @@ import type { CidLink } from '@atcute/cid';
 
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN } from './key.ts';
 import type { MSTNode } from './node.ts';
-import {
-	type NodePosition,
-	childPosition,
-	rootPosition,
-	validateNodeBounds,
-	validateNodeHeight,
-} from './position.ts';
+import { type NodePosition, childPosition, rootPosition, validateChildNode } from './position.ts';
 import type { MstRangeOptions } from './types.ts';
 
 interface ScanFrame {
@@ -87,10 +81,7 @@ export class RangeScan {
 				? { height: MAX_MST_DEPTH, lpath: PATH_MIN, rpath: PATH_MAX }
 				: rootPosition(node);
 		} else {
-			validateNodeBounds(node, position);
-			if (!this.#trusted) {
-				validateNodeHeight(node, position);
-			}
+			validateChildNode(node, position, { trusted: this.#trusted });
 		}
 
 		// skip ahead to the bound that the scan starts from, if it falls within this node

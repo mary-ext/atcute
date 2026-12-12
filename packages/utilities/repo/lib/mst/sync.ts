@@ -22,7 +22,7 @@ import {
 	type NodePosition,
 	childPosition,
 	rootPosition,
-	validateNodeBounds,
+	validateChildNode,
 	validateNodeHeight,
 } from './position.ts';
 import { RangeScan } from './scan.ts';
@@ -390,11 +390,7 @@ export class Mst {
 
 	#loadChild(cid: CidLink, position: NodePosition, options: { cache: boolean }): MSTNode {
 		const node = this.#load(cid, options);
-
-		validateNodeBounds(node, position);
-		if (!this.#trusted) {
-			validateNodeHeight(node, position);
-		}
+		validateChildNode(node, position, { trusted: this.#trusted });
 
 		return node;
 	}

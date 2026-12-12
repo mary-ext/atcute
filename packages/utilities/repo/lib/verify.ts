@@ -3,15 +3,11 @@ import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
 
 import { type CommitVerifier, decodeCommit, verifyCommitSignature } from './commit.ts';
-import {
-	CommitVerificationError,
-	InvalidMstNodeError,
-	InvalidProofError,
-	MissingBlockError,
-} from './errors.ts';
-import { isSameCidLink } from './mst/internal.ts';
+import { CommitVerificationError, InvalidProofError, MissingBlockError } from './errors.ts';
+import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, parseMstKey } from './mst/key.ts';
-import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
+import { EMPTY_NODE_CID } from './mst/node.ts';
+import { type NodePosition, childPosition, validateNodeBounds } from './mst/position.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
 import type { SyncRepoReader } from './reader.ts';
@@ -591,56 +587,30 @@ const descend = (
 	pointer: CidLink,
 	targetKey: string,
 ): { cid: CidLink; bytes: Uint8Array; record: unknown } | null => {
-	let cur: CidLink | null = pointer;
-	let lpath = PATH_MIN;
-	let rpath = PATH_MAX;
-	let d = 0;
+	let cur = pointer;
+	// heights only serve to limit the depth here, as proofs go by key order alone
+	let position: NodePosition = { height: MAX_MST_DEPTH, lpath: PATH_MIN, rpath: PATH_MAX };
 
-	while (cur !== null) {
-		if (d > MAX_MST_DEPTH) {
-			throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
-		}
-
-		const node = deserializeMstNode(loadVerified(index, cur, 'mst-node'), false, cur);
-		if (d > 0 && node.isEmpty) {
-			throw new InvalidMstNodeError(`non-root mst node cannot be empty`, cur.$link);
-		}
-
-		const keys = node.keys;
-		const len = keys.length;
-		if (len > 0) {
-			if (keys[0]! <= lpath) {
-				throw new InvalidMstNodeError(
-					`mst child key violates lower bound; key=${keys[0]}; lpath=${lpath}`,
-					cur.$link,
-				);
-			}
-			const lastKey = keys[len - 1]!;
-			if (lastKey >= rpath) {
-				throw new InvalidMstNodeError(
-					`mst child key violates upper bound; key=${lastKey}; rpath=${rpath}`,
-					cur.$link,
-				);
-			}
+	while (true) {
+		const bytes = loadVerified(index, cur, 'mst-node');
+		const node = decodeNodeBlock(cur, bytes, { verifyBlocks: false, validateHeights: false });
+		if (cur !== pointer) {
+			validateNodeBounds(node, position);
 		}
 
 		const idx = node.lowerBound(targetKey);
-		if (idx < len && keys[idx] === targetKey) {
+		if (node.keys[idx] === targetKey) {
 			return loadRecord(index, node.values[idx]!);
 		}
 
-		if (idx > 0) {
-			lpath = keys[idx - 1]!;
-		}
-		if (idx < len) {
-			rpath = keys[idx]!;
+		const subtree = node.subtrees[idx]!;
+		if (subtree === null) {
+			return null;
 		}
 
-		cur = node.subtrees[idx]!;
-		d++;
+		position = childPosition(node, position, idx);
+		cur = subtree;
 	}
-
-	return null;
 };
 
 const loadRecord = (

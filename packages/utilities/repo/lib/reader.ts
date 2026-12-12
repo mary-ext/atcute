@@ -3,8 +3,8 @@ import type { CidLink } from '@atcute/cid';
 
 import { decodeCommit } from './commit.ts';
 import { MissingBlockError, RepoError } from './errors.ts';
+import { decodeNodeBlock } from './mst/internal.ts';
 import { assertMstKey, parseMstKey } from './mst/key.ts';
-import { deserializeMstNode } from './mst/node.ts';
 import { RangeScan } from './mst/scan.ts';
 import { Mst } from './mst/sync.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
@@ -288,7 +288,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 					throw new MissingBlockError(cid.$link, 'mst-node');
 				}
 
-				scan.enter(deserializeMstNode(bytes, false, cid));
+				scan.enter(decodeNodeBlock(cid, bytes, { verifyBlocks: false, validateHeights: false }));
 
 				let entry: [key: string, value: CidLink] | null;
 				while ((entry = scan.next()) !== null) {
