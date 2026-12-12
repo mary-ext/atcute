@@ -3,7 +3,7 @@ import * as CBOR from '@atcute/cbor';
 import { type Bytes, isBytes } from '@atcute/cbor';
 import { type CidLink, isCidLink } from '@atcute/cid';
 
-/** record entry read from a repository CAR archive */
+/** record entry read from a repository CAR */
 export class RepoEntry {
 	#decoded = false;
 	#record: unknown;
@@ -25,12 +25,12 @@ export class RepoEntry {
 		this.carEntry = carEntry;
 	}
 
-	/** raw CBOR bytes of the record */
+	/** raw DAG-CBOR record bytes */
 	get bytes(): Uint8Array {
 		return this.carEntry.bytes;
 	}
 
-	/** decoded record data */
+	/** decoded record, decoded lazily on first access */
 	get record(): unknown {
 		if (!this.#decoded) {
 			this.#record = CBOR.decode(this.bytes);
@@ -41,7 +41,7 @@ export class RepoEntry {
 	}
 }
 
-/** options for reading a repository */
+/** options for repository CAR readers */
 export interface RepoReaderOptions {
 	/**
 	 * verify each block against its CID
@@ -51,13 +51,13 @@ export interface RepoReaderOptions {
 	verifyBlocks?: boolean;
 }
 
-/** unsigned AT Protocol v3 repository commit */
+/** unsigned v3 repository commit */
 export interface UnsignedCommit {
-	/** repository format version */
+	/** format version */
 	version: 3;
-	/** repository owner DID */
+	/** repository DID */
 	did: string;
-	/** root MST node CID */
+	/** MST root CID */
 	data: CidLink;
 	/** revision TID */
 	rev: string;
@@ -65,7 +65,7 @@ export interface UnsignedCommit {
 	prev: CidLink | null;
 }
 
-/** signed AT Protocol v3 repository commit */
+/** signed v3 repository commit */
 export interface Commit extends UnsignedCommit {
 	/** signature over the encoded {@link UnsignedCommit} */
 	sig: Bytes;
@@ -87,7 +87,7 @@ export interface CommitOp {
  * checks if a value is a signed v3 commit
  *
  * @param value value to check
- * @returns true if the value is a valid commit
+ * @returns true if valid
  */
 export const isCommit = (value: unknown): value is Commit => {
 	if (value === null || typeof value !== 'object') {

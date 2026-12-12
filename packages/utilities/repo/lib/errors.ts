@@ -110,7 +110,7 @@ export class CommitVerificationError extends RepoError {
 /** thrown when a compare-and-swap check fails */
 export class InvalidSwapError extends RepoError {
 	override name = 'InvalidSwapError';
-	/** repo path, if record-scoped */
+	/** MST key, if record-scoped */
 	readonly key: string | undefined;
 	/** expected CID, or null if absence was expected */
 	readonly expected: string | null;
@@ -122,7 +122,7 @@ export class InvalidSwapError extends RepoError {
 	 *
 	 * @param expected expected CID, or null
 	 * @param actual actual CID, or null
-	 * @param key repo path for record-level swaps
+	 * @param key MST key for record-level swaps
 	 */
 	constructor(expected: string | null, actual: string | null, key?: string) {
 		const target = key !== undefined ? `key=${key}; ` : ``;

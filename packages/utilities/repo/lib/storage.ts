@@ -87,7 +87,7 @@ export const assertDagCborCid = (cid: CidLink): Uint8Array => {
  *
  * @param cid expected CID
  * @param bytes block bytes
- * @throws {RepoError} if the CID is invalid
+ * @throws {RepoError} if the CID is not a SHA-256 `dag-cbor` or `raw` CIDv1
  * @throws {BlockMismatchError} if the bytes do not match the CID
  */
 export const verifyBlockBytes = (cid: CidLink, bytes: Uint8Array): void => {
@@ -135,15 +135,23 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 	}
 
 	/**
-	 * decodes a CAR archive into root CIDs and a block map
+	 * decodes a CAR v1 buffer into root CIDs and a block map
 	 *
-	 * @param carBytes CAR archive bytes
+	 * @param carBytes CAR v1 bytes
 	 * @param options reader options
 	 * @returns root CIDs and block map
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 */
 	static fromCar(
 		carBytes: Uint8Array,
-		options?: { verifyBlocks?: boolean },
+		options?: {
+			/**
+			 * verify each block against its CID
+			 *
+			 * @default true
+			 */
+			verifyBlocks?: boolean;
+		},
 	): { roots: CidLink[]; blocks: BlockMap } {
 		const plain = toPlainUint8Array(carBytes);
 		const blocks = new BlockMap();
@@ -368,7 +376,7 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 	}
 
 	/**
-	 * serializes the blocks in this map into a CAR v1 archive
+	 * serializes the blocks in this map into a CAR v1 buffer
 	 *
 	 * @param roots root CIDs for the CAR header
 	 * @returns serialized CAR v1 bytes

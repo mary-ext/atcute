@@ -3,13 +3,13 @@ import { type CidLink, isCidLink } from '@atcute/cid';
 
 import type { BlockMap } from '../storage.ts';
 
-/** single entry in a serialized MST node */
+/** serialized MST node entry */
 export interface TreeEntry {
 	/** prefix length shared with the previous entry */
 	p: number;
-	/** key suffix bytes after removing the shared prefix */
+	/** key suffix bytes */
 	k: Bytes;
-	/** record value CID */
+	/** value CID */
 	v: CidLink;
 	/** right subtree CID, or null */
 	t: CidLink | null;
@@ -19,7 +19,7 @@ export interface TreeEntry {
  * checks if a value is a {@link TreeEntry}
  *
  * @param value value to check
- * @returns true if value is a {@link TreeEntry}
+ * @returns true if valid
  */
 export const isTreeEntry = (value: unknown): value is TreeEntry => {
 	if (value === null || typeof value !== 'object') {
@@ -33,11 +33,11 @@ export const isTreeEntry = (value: unknown): value is TreeEntry => {
 	);
 };
 
-/** serialized DAG-CBOR structure of an MST node */
+/** serialized MST node data */
 export interface NodeData {
 	/** left subtree CID, or null */
 	l: CidLink | null;
-	/** ordered list of entries */
+	/** ordered entries */
 	e: TreeEntry[];
 }
 
@@ -45,7 +45,7 @@ export interface NodeData {
  * checks if a value is {@link NodeData}
  *
  * @param value value to check
- * @returns true if value is {@link NodeData}
+ * @returns true if valid
  */
 export const isNodeData = (value: unknown): value is NodeData => {
 	if (value === null || typeof value !== 'object') {
@@ -57,7 +57,7 @@ export const isNodeData = (value: unknown): value is NodeData => {
 	return (obj.l === null || isCidLink(obj.l)) && Array.isArray(obj.e) && obj.e.every(isTreeEntry);
 };
 
-/** options for opening an {@link Mst} or {@link AsyncMst} */
+/** options for opening an `Mst` or `AsyncMst` */
 export interface MstOptions {
 	/**
 	 * verify loaded blocks against their CIDs
@@ -72,14 +72,14 @@ export interface MstOptions {
 	 */
 	trusted?: boolean;
 	/**
-	 * maximum number of decoded MST nodes to cache
+	 * maximum decoded MST nodes to cache
 	 *
 	 * @default 1024
 	 */
 	cacheSize?: number;
 }
 
-/** range options for iterating MST entries */
+/** range options for iterating MST entries (`prefix` intersects with `gt`/`gte`/`lt`/`lte`) */
 export interface MstRangeOptions {
 	/** key prefix filter */
 	prefix?: string;
@@ -93,11 +93,11 @@ export interface MstRangeOptions {
 	lte?: string;
 	/** iterate in descending key order */
 	reverse?: boolean;
-	/** maximum number of entries to yield */
+	/** maximum entries to yield */
 	limit?: number;
 }
 
-/** write operation for {@link Mst.apply} and {@link AsyncMst.apply} */
+/** write operation for `Mst.apply` and `AsyncMst.apply` */
 export type MstWriteOp =
 	| {
 			action: 'set';
@@ -114,13 +114,13 @@ export type MstWriteOp =
 
 /** result of applying write operations to an MST */
 export interface MstApplyResult<TTree> {
-	/** resulting root MST node CID */
+	/** new MST root CID */
 	root: CidLink;
-	/** read-only MST handle backed by an overlay of `newBlocks` over the original source */
+	/** handle over an overlay of `newBlocks` on the original source */
 	tree: TTree;
-	/** MST node blocks created by this batch */
+	/** newly created MST node blocks */
 	newBlocks: BlockMap;
-	/** MST node CIDs replaced or removed by this batch */
+	/** replaced or removed MST node CIDs */
 	removedNodes: CidLink[];
 }
 
@@ -152,9 +152,9 @@ export type RecordDelta =
 
 /** result of diffing two MST states */
 export interface MstDiffResult {
-	/** MST node blocks present in target but not base */
+	/** MST node blocks in target but not base */
 	newBlocks: BlockMap;
-	/** MST node CIDs present in base but not target */
+	/** MST node CIDs in base but not target */
 	removedNodes: CidLink[];
 	/** record-level changes sorted by key */
 	ops: RecordDelta[];

@@ -35,16 +35,23 @@ type NodeTask = {
 /** block referenced by the repository but absent from the stream */
 export type MissingBlockEntry =
 	| {
+			/** missing block CID */
 			cid: string;
+			/** block role */
 			type: 'record';
+			/** MST key (`collection/rkey`) */
 			key: string;
 	  }
 	| {
+			/** missing block CID */
 			cid: string;
+			/** block role */
 			type: 'mst-node';
 	  }
 	| {
+			/** missing block CID */
 			cid: string;
+			/** block role */
 			type: 'commit';
 	  };
 
@@ -58,22 +65,31 @@ export interface StreamedRepoCommit {
 
 /** streaming repository CAR reader */
 export interface StreamedRepoReader {
-	/** blocks referenced by the repository that were absent from the stream */
+	/** unresolved block references, populated once iteration finishes */
 	readonly missingBlocks: readonly MissingBlockEntry[];
 
 	/**
-	 * resolves the root commit; may be called before, during, or after iteration
+	 * resolves the root commit; callable before, during, or after iteration
 	 *
 	 * @returns root commit and its CID
+	 * @throws {RepoError} if the CAR has no roots
 	 * @throws {MissingBlockError} if the stream ends before the root commit arrives
-	 * @throws {CommitVerificationError} if the root block is not a valid commit
+	 * @throws {CommitVerificationError} if the root block is not a valid v3 commit
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 */
 	commit(): Promise<StreamedRepoCommit>;
 
-	/** disposes the underlying CAR stream reader */
+	/** disposes the underlying CAR stream reader and releases buffered blocks */
 	dispose(): Promise<void>;
 
+	/** disposes the underlying CAR stream reader and releases buffered blocks */
 	[Symbol.asyncDispose](): Promise<void>;
+
+	/**
+	 * iterates over records as their blocks arrive (order is not guaranteed)
+	 *
+	 * @returns async iterator of {@link RepoEntry}
+	 */
 	[Symbol.asyncIterator](): AsyncIterator<RepoEntry>;
 }
 
@@ -117,13 +133,20 @@ export const repoEntryTransform = (
 };
 
 /**
- * reads a repository CAR from a stream
+ * reads a repository CAR from a byte stream
  *
- * @param stream CAR archive byte stream
+ * yields records as blocks arrive (not necessarily in key order) and records unresolved references in
+ * `missingBlocks` on EOF instead of throwing `MissingBlockError`. does not verify commit signatures or full
+ * MST invariants.
+ *
+ * @param stream CAR byte stream
  * @param options reader options
  * @returns streaming repository reader
- * @throws {RepoError} if the repository structure is invalid
- * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {RepoError} if the CAR has no roots or an invalid CID during iteration
+ * @throws {CommitVerificationError} if the root block is not a valid v3 commit during iteration
+ * @throws {BlockMismatchError} if a block does not match its CID during iteration
+ * @throws {VisitedCidError} if an MST node CID is visited more than once during iteration
+ * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits during iteration
  */
 export const fromStream = (
 	stream: ReadableStream<Uint8Array>,

@@ -24,7 +24,7 @@ interface WalkFrame {
 
 /** options for {@link readCommitOps} */
 export interface ReadCommitOpsOptions {
-	/** CAR archive bytes from a `#commit` event */
+	/** CAR slice bytes from a `#commit` event */
 	blocks: Uint8Array;
 	/** operations from the `#commit` event */
 	ops: readonly CommitOp[];
@@ -48,7 +48,7 @@ export type DecodedRecordOp =
 			rkey: string;
 			/** created record CID */
 			cid: CidLink;
-			/** raw record bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: Uint8Array;
 			/** decoded record */
 			record: unknown;
@@ -65,7 +65,7 @@ export type DecodedRecordOp =
 			cid: CidLink;
 			/** previous record CID, if present in the event */
 			prev?: CidLink | null;
-			/** raw record bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: Uint8Array;
 			/** decoded record */
 			record: unknown;
@@ -82,7 +82,7 @@ export type DecodedRecordOp =
 			cid: null;
 			/** deleted record CID, if present in the event */
 			prev?: CidLink | null;
-			/** raw record bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: null;
 			/** decoded record */
 			record: undefined;
@@ -99,19 +99,18 @@ export interface ReadCommitOpsResult {
 }
 
 /**
- * decodes the commit and record operations from a firehose `#commit` event CAR without verifying the commit
- * signature or inductive MST transition.
+ * decodes the commit and record ops from a `#commit` CAR slice without signature or MST verification
  *
- * only the root commit block and record blocks referenced by `ops` are read and hash-verified (unless
- * `verifyBlocks` is false). for full cryptographic and MST verification, use `verifyInductiveCommit`.
+ * only reads the commit block and record blocks referenced by `ops`; use `verifyInductiveCommit` for full
+ * verification.
  *
  * @param options decode options
  * @returns decoded commit, commit CID, and operations
  * @throws {RepoError} if the CAR has no roots or an op is malformed
  * @throws {CommitVerificationError} if the root block is not a valid v3 commit
- * @throws {InvalidMstKeyError} if an op path is not a valid MST key
- * @throws {MissingBlockError} if the commit block or a referenced record block is missing
- * @throws {BlockMismatchError} if `verifyBlocks` is true and an accessed block does not match its CID
+ * @throws {InvalidMstKeyError} if an op path is invalid
+ * @throws {MissingBlockError} if the commit or a referenced record block is missing
+ * @throws {BlockMismatchError} if an accessed block does not match its CID
  */
 export const readCommitOps = ({
 	blocks,
@@ -212,11 +211,16 @@ export interface SyncRepoReader {
 	readonly commit: Commit;
 	/** root commit CID */
 	readonly commitCid: CidLink;
-	/** indexed block map over all blocks in the CAR archive */
+	/** indexed block map for the CAR */
 	readonly blocks: BlockMap;
-	/** read-only MST handle rooted at `commit.data` */
+	/** MST handle rooted at `commit.data` */
 	readonly tree: Mst;
 
+	/**
+	 * iterates over all records in ascending key order
+	 *
+	 * @returns iterator of {@link RepoEntry}
+	 */
 	[Symbol.iterator](): IterableIterator<RepoEntry>;
 }
 
@@ -234,11 +238,17 @@ const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): R
 /**
  * reads a repository CAR from a buffer
  *
- * @param buf CAR archive bytes
+ * does not verify the commit signature or full MST invariants; use `verifyRepo` for full verification.
+ *
+ * @param buf CAR bytes
  * @param options reader options
  * @returns repository reader
- * @throws {RepoError} if the repository structure is invalid
+ * @throws {RepoError} if the CAR has no roots or fewer than 2 blocks
+ * @throws {CommitVerificationError} if the root block is not a valid v3 commit
+ * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {VisitedCidError} if an MST node CID is visited more than once during iteration
+ * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits during iteration
  */
 export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): SyncRepoReader => {
 	const { roots, lookup, blockCount } = openCarLookup(buf, options);

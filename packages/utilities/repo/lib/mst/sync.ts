@@ -36,7 +36,7 @@ import type {
 } from './types.ts';
 import { NodeWalker, matchesLower, matchesUpper, normalizeRange, validateChildNode } from './walker.ts';
 
-/** synchronous read-only handle to an MST backed by a {@link SyncBlockSource} */
+/** synchronous read-only MST handle backed by a {@link SyncBlockSource} */
 export class Mst {
 	readonly #source: SyncBlockSource;
 	readonly #root: CidLink;
@@ -66,9 +66,10 @@ export class Mst {
 	 * opens an MST rooted at `root`
 	 *
 	 * @param source block source
-	 * @param root root MST node CID
+	 * @param root MST root CID
 	 * @param options MST options
 	 * @returns MST handle
+	 * @throws {RepoError} if `root` is not a valid DAG-CBOR CIDv1
 	 */
 	static open(source: SyncBlockSource, root: CidLink, options?: MstOptions): Mst {
 		assertDagCborCid(root);
@@ -104,7 +105,7 @@ export class Mst {
 		);
 	}
 
-	/** root MST node CID */
+	/** MST root CID */
 	get root(): CidLink {
 		return this.#root;
 	}
@@ -124,12 +125,14 @@ export class Mst {
 	}
 
 	/**
-	 * applies a sequence of write operations without mutating this handle or its backing store
+	 * applies write operations (last write wins per key) without mutating this handle or its backing store
 	 *
 	 * @param ops write operations
-	 * @returns resulting root CID, updated handle over an overlay of `newBlocks`, created node blocks, and
-	 *   replaced node CIDs
+	 * @returns new root CID, overlaid handle, created node blocks, and replaced node CIDs
 	 * @throws {InvalidMstKeyError} if any key is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if an accessed or resulting node is invalid
 	 */
 	apply(ops: Iterable<MstWriteOp>): MstApplyResult<Mst> {
 		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
@@ -173,10 +176,12 @@ export class Mst {
 	}
 
 	/**
-	 * iterates over `[key, value]` entries
+	 * iterates over `[key, value]` entries in key order
 	 *
 	 * @param options range, direction, and limit options
 	 * @returns iterator of `[key, value]` pairs
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
@@ -374,10 +379,11 @@ export class Mst {
 	}
 
 	/**
-	 * iterates over distinct collection names present in the tree in ascending order, seeking past each
-	 * collection in O(log N) per collection
+	 * iterates over distinct collections in ascending order (O(log N) per collection)
 	 *
-	 * @returns iterator of collection strings
+	 * @returns iterator of collection names
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
@@ -404,6 +410,8 @@ export class Mst {
 	 * iterates over all MST nodes in pre-order
 	 *
 	 * @returns iterator of {@link MSTNode}
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
@@ -481,6 +489,9 @@ export class Mst {
 	 * @param key MST key (`collection/rkey`)
 	 * @returns value CID (or null if absent) and proof blocks
 	 * @throws {InvalidMstKeyError} if `key` is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if a descended node is invalid
 	 */
 	proof(key: string): MstProofResult {
 		const blocks = new BlockMap();
@@ -494,6 +505,9 @@ export class Mst {
 	 * @param key MST key (`collection/rkey`)
 	 * @returns covering MST node blocks
 	 * @throws {InvalidMstKeyError} if `key` is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if a descended node is invalid
 	 */
 	coveringProof(key: string): BlockMap {
 		const blocks = new BlockMap();
@@ -570,11 +584,14 @@ export class Mst {
 	}
 
 	/**
-	 * computes the difference between this tree and `other`
+	 * computes the difference from this tree to `other`
 	 *
 	 * @param other target MST handle
 	 * @returns new node blocks, removed node CIDs, and record deltas
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
 	diff(other: Mst): MstDiffResult {
 		if (isSameCidLink(this.#root, other.#root)) {
@@ -646,12 +663,12 @@ export class Mst {
 	}
 
 	/**
-	 * verifies the structure of the entire tree, ignoring the `trusted` option
+	 * verifies all MST structural invariants across the entire tree, ignoring `trusted`
 	 *
-	 * @throws {VisitedCidError} if a node CID is visited more than once
-	 * @throws {InvalidMstNodeError} if a node is invalid
 	 * @throws {MissingBlockError} if a referenced node block is missing
 	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
 	verify(): void {
 		const root = this.#load(this.#root);

@@ -14,7 +14,7 @@ interface OpenLayer {
 
 /** result returned by {@link buildMstFromEntries} */
 export interface BuiltMst {
-	/** root MST node CID */
+	/** MST root CID */
 	root: CidLink;
 	/** MST node blocks in the tree */
 	blocks: BlockMap;
@@ -23,8 +23,8 @@ export interface BuiltMst {
 /**
  * builds an MST from `[key, value]` entries in strictly ascending key order
  *
- * @param entries iterable of `[key, value]` pairs sorted in strictly ascending order
- * @returns root CID and MST node blocks
+ * @param entries iterable of `[key, value]` pairs in strictly ascending key order
+ * @returns MST root CID and node blocks
  * @throws {InvalidMstKeyError} if any key is invalid
  * @throws {InvalidMstNodeError} if entries are out of order, duplicated, or exceed `MAX_NODE_ENTRIES`
  */

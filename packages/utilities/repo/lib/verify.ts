@@ -25,11 +25,11 @@ export type { CommitOp };
 
 /** options for {@link verifyRepo} */
 export interface VerifyRepoOptions {
-	/** CAR archive bytes */
+	/** repository CAR bytes */
 	carBytes: Uint8Array;
 	/** expected repository DID */
 	did?: string;
-	/** signing key to verify the commit signature, or null to skip signature verification */
+	/** signing key verifier, or null to skip signature verification */
 	publicKey: CommitVerifier | null;
 }
 
@@ -37,7 +37,7 @@ export interface VerifyRepoOptions {
 export interface VerifiedRecord {
 	/** record CID */
 	cid: CidLink;
-	/** raw record DAG-CBOR bytes */
+	/** raw DAG-CBOR record bytes */
 	bytes: Uint8Array;
 	/** decoded record */
 	record: unknown;
@@ -53,7 +53,7 @@ export type VerifiedRecordProof =
 			status: 'present';
 			/** record CID */
 			cid: CidLink;
-			/** raw record DAG-CBOR bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: Uint8Array;
 			/** decoded record */
 			record: unknown;
@@ -74,19 +74,19 @@ export type VerifiedRecordProof =
 export interface VerifyRecordOptions {
 	/** expected repository DID */
 	did?: string;
-	/** target record collection */
+	/** record collection */
 	collection: string;
-	/** target record key */
+	/** record key */
 	rkey: string;
-	/** signing key to verify the commit signature, or null to skip signature verification */
+	/** signing key verifier, or null to skip signature verification */
 	publicKey: CommitVerifier | null;
-	/** CAR archive bytes */
+	/** proof CAR bytes */
 	carBytes: Uint8Array;
 }
 
 /** options for {@link verifyInductiveCommit} */
 export interface VerifyInductiveCommitOptions {
-	/** CAR bytes from the `#commit` event */
+	/** CAR slice bytes from the `#commit` event */
 	blocks: Uint8Array;
 	/** operations from the `#commit` event */
 	ops: readonly CommitOp[];
@@ -96,7 +96,7 @@ export interface VerifyInductiveCommitOptions {
 	did?: string;
 	/** expected commit revision */
 	rev?: string;
-	/** signing key to verify the commit signature, or null to skip signature verification */
+	/** signing key verifier, or null to skip signature verification */
 	publicKey: CommitVerifier | null;
 }
 
@@ -114,7 +114,7 @@ export type VerifiedRecordOp =
 			cid: CidLink;
 			/** omitted on creates per Sync v1.1 */
 			prev?: undefined;
-			/** raw record bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: Uint8Array;
 			/** decoded record */
 			record: unknown;
@@ -131,7 +131,7 @@ export type VerifiedRecordOp =
 			cid: CidLink;
 			/** previous record CID */
 			prev: CidLink;
-			/** raw record bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: Uint8Array;
 			/** decoded record */
 			record: unknown;
@@ -148,7 +148,7 @@ export type VerifiedRecordOp =
 			cid: null;
 			/** deleted record CID */
 			prev: CidLink;
-			/** raw record bytes */
+			/** raw DAG-CBOR record bytes */
 			bytes: null;
 			/** decoded record */
 			record: undefined;
@@ -165,21 +165,20 @@ export interface VerifiedInductiveCommit {
 }
 
 /**
- * verifies a full repository CAR archive: commit structure, optional DID and signature, complete MST
- * structure (heights, bounds, depth, uniqueness), and presence and integrity of every reachable record
- * block.
+ * verifies a full repository CAR: commit, optional DID and signature, full MST invariants, and every
+ * reachable record block
  *
- * returns a {@link SyncRepoReader} whose `blocks` contains only the verified blocks reachable from the commit
- * (excluding any unreferenced blocks in the CAR).
+ * the returned reader's `blocks` contains only verified reachable blocks, excluding unreferenced blocks.
  *
  * @param options verification options
  * @returns verified repository reader
  * @throws {InvalidProofError} if the CAR has no roots
- * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
- * @throws {MissingBlockError} if the commit, an MST node, or a referenced record block is missing
- * @throws {BlockMismatchError} if any reachable block does not match its CID
+ * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
+ * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
+ * @throws {BlockMismatchError} if a reachable block does not match its CID
  * @throws {VisitedCidError} if an MST node CID is visited more than once
- * @throws {InvalidMstNodeError} if any MST node is malformed or violates height, bound, or depth invariants
+ * @throws {InvalidMstNodeError} if an MST node is malformed or violates tree invariants
+ * @throws {InvalidMstKeyError} if a decoded MST key is invalid
  */
 export const verifyRepo = async ({
 	carBytes,
@@ -236,22 +235,17 @@ export const verifyRepo = async ({
 };
 
 /**
- * verifies a record inclusion or exclusion proof in a repository CAR.
+ * verifies a record inclusion or exclusion proof CAR
  *
- * returns `{ status: 'present', ... }` when the record is proven present under the commit's MST root, or `{
- * status: 'absent', ... }` when descending the signed path reaches a null subtree. missing path nodes or
- * record blocks throw {@link MissingBlockError} rather than reporting absence.
- *
- * only blocks along the target record's path are hashed and decoded: partial proof CARs intentionally omit
- * sibling subtrees, and MST structure outside the descended path does not affect the inclusion or absence of
- * the target key.
+ * only blocks along the target path are hashed and decoded. missing path nodes or record blocks throw
+ * {@link MissingBlockError} rather than returning `absent`.
  *
  * @param options verification options
- * @returns discriminated proof result (`present` or `absent`) with verified commit metadata
- * @throws {InvalidMstKeyError} if `collection/rkey` is not a valid MST key
- * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
+ * @returns `present` with record data, or `absent`, along with the verified commit
+ * @throws {InvalidMstKeyError} if `collection/rkey` is invalid
+ * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
  * @throws {InvalidProofError} if the CAR has no roots or blocks
- * @throws {MissingBlockError} if the commit block, a path MST node, or the record block is missing
+ * @throws {MissingBlockError} if the commit, a path MST node, or the record block is missing
  * @throws {InvalidMstNodeError} if a descended MST node is malformed or violates key bounds
  * @throws {BlockMismatchError} if a descended block does not match its CID
  */
@@ -304,17 +298,14 @@ export const verifyRecordProof = async ({
 };
 
 /**
- * verifies a record inclusion proof in a repository CAR and returns the record.
- *
- * thin wrapper over {@link verifyRecordProof} that throws {@link InvalidProofError} when the record is proven
- * absent.
+ * verifies a record inclusion proof CAR, throwing {@link InvalidProofError} if proven absent
  *
  * @param options verification options
- * @returns record CID, raw bytes, decoded record, and verified commit metadata
- * @throws {InvalidMstKeyError} if `collection/rkey` is not a valid MST key
- * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
- * @throws {InvalidProofError} if the proof is empty or the record is proven absent
- * @throws {MissingBlockError} if the commit block, a path MST node, or the record block is missing
+ * @returns record CID, raw bytes, decoded record, and verified commit
+ * @throws {InvalidMstKeyError} if `collection/rkey` is invalid
+ * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
+ * @throws {InvalidProofError} if the CAR is empty or the record is proven absent
+ * @throws {MissingBlockError} if the commit, a path MST node, or the record block is missing
  * @throws {InvalidMstNodeError} if a descended MST node is malformed or violates key bounds
  * @throws {BlockMismatchError} if a descended block does not match its CID
  */
@@ -334,13 +325,13 @@ export const verifyRecord = async (options: VerifyRecordOptions): Promise<Verifi
 };
 
 /**
- * verifies a Sync v1.1 inductive `#commit` event
+ * verifies a Sync v1.1 inductive `#commit` event via op inversion against `prevData`
  *
  * @param options verification options
  * @returns verified commit, commit CID, and operations
- * @throws {CommitVerificationError} if the commit is invalid, DID/rev mismatches, or signature verification
- *   fails
- * @throws {InvalidProofError} if the ops or inductive proof are invalid
+ * @throws {InvalidMstKeyError} if an op path is invalid
+ * @throws {CommitVerificationError} if the commit is invalid, DID/rev mismatches, or signature fails
+ * @throws {InvalidProofError} if the ops or inverted MST root are invalid
  * @throws {MissingBlockError} if a required block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
  * @throws {InvalidMstNodeError} if an accessed MST node is invalid

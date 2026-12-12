@@ -21,7 +21,7 @@ const KEY_BUF = /* @__PURE__ */ new Uint8Array(1024);
 // oxlint-disable-next-line typescript/unbound-method -- called via .call() to bypass Node Buffer.prototype.slice
 const u8Slice = Uint8Array.prototype.slice;
 
-/** node in a Merkle Search Tree (MST) */
+/** MST node */
 export class MSTNode {
 	#height: number | null | undefined;
 	/** @internal */
@@ -164,7 +164,7 @@ export class MSTNode {
 		return bytes;
 	}
 
-	/** CID link of this node */
+	/** CID of this node */
 	get cid(): CidLink {
 		let cid = this._cid;
 		if (cid === undefined) {
@@ -195,10 +195,10 @@ export class MSTNode {
 	}
 
 	/**
-	 * returns the node's height, throwing if indeterminate
+	 * returns the node's height, throwing for keyless intermediate nodes
 	 *
 	 * @returns node height
-	 * @throws {InvalidMstNodeError} if the height is indeterminate
+	 * @throws {InvalidMstNodeError} if the node is a keyless intermediate node
 	 */
 	requireHeight(): number {
 		const height = this.height;

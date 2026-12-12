@@ -10,7 +10,7 @@ import type { TreeEntry } from './types.ts';
 export const MAX_MST_DEPTH = 256;
 
 // bounds per-node work against key-mining attacks
-/** maximum number of entries in a single MST node */
+/** maximum entries in a single MST node */
 export const MAX_NODE_ENTRIES = 8192;
 
 /**

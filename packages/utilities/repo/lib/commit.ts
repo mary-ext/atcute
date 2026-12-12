@@ -75,7 +75,7 @@ const isDecodedCommit = (value: unknown): value is Commit => {
  * decodes a signed commit from DAG-CBOR bytes
  *
  * @param bytes encoded commit bytes
- * @param cid optional commit CID included in error messages
+ * @param cid commit CID for error messages
  * @returns decoded commit
  * @throws {CommitVerificationError} if the bytes are not a valid v3 commit
  */

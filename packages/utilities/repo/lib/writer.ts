@@ -49,7 +49,7 @@ export type RepoWriteOp =
 			rkey: string;
 			/** record data */
 			record: unknown;
-			/** expected previous record CID */
+			/** expected current record CID */
 			swapRecord?: CidLink;
 	  }
 	| {
@@ -58,7 +58,7 @@ export type RepoWriteOp =
 			collection: string;
 			/** record key */
 			rkey: string;
-			/** expected previous record CID */
+			/** expected current record CID */
 			swapRecord?: CidLink;
 	  };
 
@@ -106,7 +106,7 @@ export interface StagedCommit {
 	removedNodes: CidLink[];
 	/** replaced or deleted record CIDs (may still be referenced by other keys) */
 	removedLeaves: CidLink[];
-	/** covering proof blocks and new record blocks */
+	/** Sync v1.1 covering proof and new record blocks */
 	relevantBlocks: BlockMap;
 }
 
@@ -150,7 +150,7 @@ export type StageWritesAsyncOptions = MstOptions & {
 
 /** options for {@link prepareCommit} */
 export type PrepareCommitOptions = MstOptions & {
-	/** repository owner DID */
+	/** repository DID */
 	did: string;
 	/** revision TID */
 	rev: string;
@@ -179,7 +179,7 @@ export interface PreparedCommit extends StagedCommit {
 	commit: Commit;
 	/** signed commit CID */
 	cid: CidLink;
-	/** encoded commit bytes */
+	/** DAG-CBOR commit bytes */
 	commitBytes: Uint8Array<ArrayBuffer>;
 }
 
@@ -189,11 +189,11 @@ export interface BuildRecordProofCarOptions extends MstOptions {
 	blocks: SyncBlockSource;
 	/** encoded signed commit bytes */
 	commitBytes: Uint8Array;
-	/** target record collection */
+	/** record collection */
 	collection: string;
-	/** target record key */
+	/** record key */
 	rkey: string;
-	/** optional already-open MST handle rooted at the commit's `data` CID to reuse its node cache */
+	/** open MST rooted at `commit.data` to reuse its node cache */
 	tree?: Mst;
 }
 
@@ -203,11 +203,11 @@ export interface BuildRecordProofCarAsyncOptions extends MstOptions {
 	blocks: AsyncBlockSource;
 	/** encoded signed commit bytes */
 	commitBytes: Uint8Array;
-	/** target record collection */
+	/** record collection */
 	collection: string;
-	/** target record key */
+	/** record key */
 	rkey: string;
-	/** optional already-open async MST handle rooted at the commit's `data` CID to reuse its node cache */
+	/** open async MST rooted at `commit.data` to reuse its node cache */
 	tree?: AsyncMst;
 }
 
@@ -218,7 +218,7 @@ export interface ExportRepoCarOptions {
 	/** root commit CID */
 	commitCid: CidLink;
 	/**
-	 * verify each loaded block against its CID
+	 * verify loaded blocks against their CIDs
 	 *
 	 * @default true
 	 */
@@ -238,7 +238,7 @@ export interface ExportRepoCarAsyncOptions {
 	/** root commit CID */
 	commitCid: CidLink;
 	/**
-	 * verify each loaded block against its CID
+	 * verify loaded blocks against their CIDs
 	 *
 	 * @default true
 	 */
@@ -255,10 +255,13 @@ export interface ExportRepoCarAsyncOptions {
  * stages repository writes against an MST without signing a commit
  *
  * @param options staging options
- * @returns staged blocks, proof blocks, ops, and removed CIDs
+ * @returns staged blocks, covering proof blocks, ops, and removed CIDs
  * @throws {InvalidMstKeyError} if any `collection/rkey` is invalid
  * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` check fails
  * @throws {RepoError} if `writes` has duplicate paths or an `update`/`delete` targets a missing record
+ * @throws {MissingBlockError} if an existing MST node block is missing
+ * @throws {BlockMismatchError} if a loaded block does not match its CID
+ * @throws {InvalidMstNodeError} if an accessed or resulting MST node is invalid
  */
 export const stageWrites = ({
 	blocks,
@@ -301,10 +304,13 @@ export const stageWrites = ({
  * asynchronously stages repository writes against an MST without signing a commit
  *
  * @param options staging options
- * @returns staged blocks, proof blocks, ops, and removed CIDs
+ * @returns staged blocks, covering proof blocks, ops, and removed CIDs
  * @throws {InvalidMstKeyError} if any `collection/rkey` is invalid
  * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` check fails
  * @throws {RepoError} if `writes` has duplicate paths or an `update`/`delete` targets a missing record
+ * @throws {MissingBlockError} if an existing MST node block is missing
+ * @throws {BlockMismatchError} if a loaded block does not match its CID
+ * @throws {InvalidMstNodeError} if an accessed or resulting MST node is invalid
  */
 export const stageWritesAsync = async ({
 	blocks,
@@ -352,6 +358,9 @@ export const stageWritesAsync = async ({
  * @throws {InvalidMstKeyError} if any `collection/rkey` is invalid
  * @throws {InvalidSwapError} if a `create` target already exists or a `swapRecord` check fails
  * @throws {RepoError} if `writes` has duplicate paths or an `update`/`delete` targets a missing record
+ * @throws {MissingBlockError} if an existing MST node block is missing
+ * @throws {BlockMismatchError} if a loaded block does not match its CID
+ * @throws {InvalidMstNodeError} if an accessed or resulting MST node is invalid
  */
 export const prepareCommit = async ({
 	did,
@@ -418,17 +427,16 @@ export const prepareCommit = async ({
 };
 
 /**
- * builds a CAR v1 inclusion or exclusion proof for a record.
- *
- * passing an already-open `tree` rooted at the commit's `data` CID reuses its decoded node cache across
- * multiple proofs against the same commit.
+ * builds a CAR v1 inclusion or exclusion proof for a record
  *
  * @param options proof options
  * @returns CAR v1 bytes
+ * @throws {InvalidMstKeyError} if `collection/rkey` is invalid
  * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
- * @throws {RepoError} if `tree` is provided and not rooted at the commit's `data` CID
+ * @throws {RepoError} if `tree` is not rooted at `commit.data`
  * @throws {MissingBlockError} if a required block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {InvalidMstNodeError} if a descended MST node is invalid
  */
 export const buildRecordProofCar = ({
 	blocks,
@@ -453,17 +461,16 @@ export const buildRecordProofCar = ({
 };
 
 /**
- * asynchronously builds a CAR v1 inclusion or exclusion proof for a record.
- *
- * passing an already-open `tree` rooted at the commit's `data` CID reuses its decoded node cache across
- * multiple proofs against the same commit.
+ * asynchronously builds a CAR v1 inclusion or exclusion proof for a record
  *
  * @param options proof options
  * @returns CAR v1 bytes
+ * @throws {InvalidMstKeyError} if `collection/rkey` is invalid
  * @throws {CommitVerificationError} if `commitBytes` is not a valid v3 commit
- * @throws {RepoError} if `tree` is provided and not rooted at the commit's `data` CID
+ * @throws {RepoError} if `tree` is not rooted at `commit.data`
  * @throws {MissingBlockError} if a required block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
+ * @throws {InvalidMstNodeError} if a descended MST node is invalid
  */
 export const buildRecordProofCarAsync = async ({
 	blocks,
@@ -703,16 +710,16 @@ const prefetchExportNodeBlocks = async (
 };
 
 /**
- * streams a repository as CAR v1 chunks in preorder: commit block first, then MST nodes in preorder with each
- * record block emitted immediately after its entry (repeating shared record blocks in place)
+ * streams a repository as CAR v1 chunks in streamable pre-order (commit, then MST nodes with interleaved
+ * record blocks; shared record blocks are repeated in place)
  *
  * @param options export options
  * @yields CAR v1 byte chunks (header followed by block entries)
- * @throws {CommitVerificationError} if the root block is not a valid signed v3 commit
+ * @throws {CommitVerificationError} if the root block is not a valid v3 commit
  * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
- * @throws {BlockMismatchError} if `verifyBlocks` is true and a block does not match its CID
+ * @throws {BlockMismatchError} if a block does not match its CID
  * @throws {VisitedCidError} if an MST node CID is visited more than once
- * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits
+ * @throws {InvalidMstNodeError} if an MST node is malformed or violates tree invariants
  */
 export function* exportRepoCar({
 	blocks,
@@ -817,17 +824,16 @@ export function* exportRepoCar({
 }
 
 /**
- * asynchronously streams a repository as CAR v1 chunks in preorder: commit block first, then MST nodes in
- * preorder with each record block emitted immediately after its entry (repeating shared record blocks in
- * place)
+ * asynchronously streams a repository as CAR v1 chunks in streamable pre-order (commit, then MST nodes with
+ * interleaved record blocks; shared record blocks are repeated in place)
  *
  * @param options export options
  * @yields CAR v1 byte chunks (header followed by block entries)
- * @throws {CommitVerificationError} if the root block is not a valid signed v3 commit
+ * @throws {CommitVerificationError} if the root block is not a valid v3 commit
  * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
- * @throws {BlockMismatchError} if `verifyBlocks` is true and a block does not match its CID
+ * @throws {BlockMismatchError} if a block does not match its CID
  * @throws {VisitedCidError} if an MST node CID is visited more than once
- * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits
+ * @throws {InvalidMstNodeError} if an MST node is malformed or violates tree invariants
  */
 export async function* exportRepoCarAsync({
 	blocks,

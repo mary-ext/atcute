@@ -63,7 +63,7 @@ class CacheOnlyLoader implements MutationLoader {
 	}
 }
 
-/** asynchronous read-only handle to an MST backed by an {@link AsyncBlockSource} */
+/** asynchronous read-only MST handle backed by an {@link AsyncBlockSource} */
 export class AsyncMst {
 	readonly #source: AsyncBlockSource;
 	readonly #root: CidLink;
@@ -95,9 +95,10 @@ export class AsyncMst {
 	 * opens an MST rooted at `root`
 	 *
 	 * @param source async block source
-	 * @param root root MST node CID
+	 * @param root MST root CID
 	 * @param options MST options
 	 * @returns async MST handle
+	 * @throws {RepoError} if `root` is not a valid DAG-CBOR CIDv1
 	 */
 	static open(source: AsyncBlockSource, root: CidLink, options?: MstOptions): AsyncMst {
 		assertDagCborCid(root);
@@ -136,7 +137,7 @@ export class AsyncMst {
 		);
 	}
 
-	/** root MST node CID */
+	/** MST root CID */
 	get root(): CidLink {
 		return this.#root;
 	}
@@ -281,12 +282,14 @@ export class AsyncMst {
 	}
 
 	/**
-	 * applies a sequence of write operations without mutating this handle or its backing store
+	 * applies write operations (last write wins per key) without mutating this handle or its backing store
 	 *
 	 * @param ops write operations
-	 * @returns resulting root CID, updated handle over an overlay of `newBlocks`, created node blocks, and
-	 *   replaced node CIDs
+	 * @returns new root CID, overlaid handle, created node blocks, and replaced node CIDs
 	 * @throws {InvalidMstKeyError} if any key is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if an accessed or resulting node is invalid
 	 */
 	async apply(ops: Iterable<MstWriteOp>): Promise<MstApplyResult<AsyncMst>> {
 		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
@@ -341,10 +344,12 @@ export class AsyncMst {
 	}
 
 	/**
-	 * iterates over `[key, value]` entries
+	 * iterates over `[key, value]` entries in key order
 	 *
 	 * @param options range, direction, and limit options
 	 * @returns async iterator of `[key, value]` pairs
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
@@ -556,10 +561,11 @@ export class AsyncMst {
 	}
 
 	/**
-	 * iterates over distinct collection names present in the tree in ascending order, seeking past each
-	 * collection in O(log N) per collection
+	 * iterates over distinct collections in ascending order (O(log N) per collection)
 	 *
-	 * @returns async iterator of collection strings
+	 * @returns async iterator of collection names
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
@@ -586,6 +592,8 @@ export class AsyncMst {
 	 * iterates over all MST nodes in pre-order
 	 *
 	 * @returns async iterator of {@link MSTNode}
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
 	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
@@ -663,6 +671,9 @@ export class AsyncMst {
 	 * @param key MST key (`collection/rkey`)
 	 * @returns value CID (or null if absent) and proof blocks
 	 * @throws {InvalidMstKeyError} if `key` is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if a descended node is invalid
 	 */
 	async proof(key: string): Promise<MstProofResult> {
 		const blocks = new BlockMap();
@@ -676,6 +687,9 @@ export class AsyncMst {
 	 * @param key MST key (`collection/rkey`)
 	 * @returns covering MST node blocks
 	 * @throws {InvalidMstKeyError} if `key` is invalid
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {InvalidMstNodeError} if a descended node is invalid
 	 */
 	async coveringProof(key: string): Promise<BlockMap> {
 		const blocks = new BlockMap();
@@ -749,11 +763,14 @@ export class AsyncMst {
 	}
 
 	/**
-	 * computes the difference between this tree and `other`
+	 * computes the difference from this tree to `other`
 	 *
 	 * @param other target MST handle
 	 * @returns new node blocks, removed node CIDs, and record deltas
+	 * @throws {MissingBlockError} if a required node block is missing
+	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
 	async diff(other: AsyncMst): Promise<MstDiffResult> {
 		if (isSameCidLink(this.#root, other.#root)) {
@@ -824,12 +841,12 @@ export class AsyncMst {
 	}
 
 	/**
-	 * verifies the structure of the entire tree, ignoring the `trusted` option
+	 * verifies all MST structural invariants across the entire tree, ignoring `trusted`
 	 *
-	 * @throws {VisitedCidError} if a node CID is visited more than once
-	 * @throws {InvalidMstNodeError} if a node is invalid
 	 * @throws {MissingBlockError} if a referenced node block is missing
 	 * @throws {BlockMismatchError} if a block does not match its CID
+	 * @throws {VisitedCidError} if a node CID is visited more than once
+	 * @throws {InvalidMstNodeError} if a node is invalid
 	 */
 	async verify(): Promise<void> {
 		const root = await this.#load(this.#root);
