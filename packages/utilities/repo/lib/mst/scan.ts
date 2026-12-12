@@ -27,16 +27,14 @@ export class RangeScan {
 
 	#remaining: number;
 	#top: ScanFrame | null = null;
+	#pending: CidLink | null;
 	#pendingPosition: NodePosition | null = null;
-
-	/** node to load, or null if the scan is over */
-	pending: CidLink | null;
 
 	private constructor(root: CidLink, range: NormalizedRange, trusted: boolean) {
 		this.#range = range;
 		this.#trusted = trusted;
 		this.#remaining = range.limit;
-		this.pending = root;
+		this.#pending = root;
 	}
 
 	/**
@@ -57,6 +55,11 @@ export class RangeScan {
 	): RangeScan | null {
 		const normalized = normalizeRange(range);
 		return normalized !== null ? new RangeScan(root, normalized, options.trusted) : null;
+	}
+
+	/** node to load, or null if the scan is over */
+	get pending(): CidLink | null {
+		return this.#pending;
 	}
 
 	/** whether this is going through the entire tree */
@@ -94,7 +97,7 @@ export class RangeScan {
 			slot = keys[idx] === bound.value ? idx * 2 + 1 : idx * 2;
 		}
 
-		this.pending = null;
+		this.#pending = null;
 		this.#top = { node, position, slot, parent: this.#top };
 	}
 
@@ -149,7 +152,7 @@ export class RangeScan {
 			}
 
 			this.#pendingPosition = subtreePosition;
-			this.pending = subtree;
+			this.#pending = subtree;
 			return null;
 		}
 
