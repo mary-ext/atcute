@@ -352,6 +352,14 @@ describe('block verification', () => {
 		expect(Array.from(fromUint8Array(tamper(car, record), { verifyBlocks: false }))).toHaveLength(2);
 	});
 
+	it('RepoEntry.record caches the decoded value across accesses', async () => {
+		const { car } = await buildDuplicateCidCar();
+		const [entry] = Array.from(fromUint8Array(car));
+
+		expect(entry).toBeDefined();
+		expect(entry!.record).toBe(entry!.record);
+	});
+
 	it('fromStream can skip verification', async () => {
 		const { car, record } = await buildDuplicateCidCar();
 

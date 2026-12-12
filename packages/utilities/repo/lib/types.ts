@@ -5,6 +5,9 @@ import { type CidLink, isCidLink } from '@atcute/cid';
 
 /** record entry read from a repository CAR archive */
 export class RepoEntry {
+	#decoded = false;
+	#record: unknown;
+
 	/** record collection */
 	readonly collection: string;
 	/** record key */
@@ -29,7 +32,12 @@ export class RepoEntry {
 
 	/** decoded record data */
 	get record(): unknown {
-		return CBOR.decode(this.bytes);
+		if (!this.#decoded) {
+			this.#record = CBOR.decode(this.bytes);
+			this.#decoded = true;
+		}
+
+		return this.#record;
 	}
 }
 
