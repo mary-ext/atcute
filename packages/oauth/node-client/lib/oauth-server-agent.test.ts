@@ -458,6 +458,22 @@ describe('OAuthServerAgent', () => {
 	});
 
 	describe('error responses', () => {
+		it('should not follow redirects', async () => {
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				assert(input instanceof Request);
+				expect(input.redirect).toBe('manual');
+
+				return new Response(null, { status: 307, headers: { location: 'https://other.example.com/par' } });
+			});
+			const agent = await createServerAgent({ mockFetch });
+
+			await expect(agent.pushAuthorizationRequest({})).rejects.toMatchObject({
+				name: 'OAuthResponseError',
+				status: 307,
+			});
+			expect(mockFetch).toHaveBeenCalledTimes(1);
+		});
+
 		it('should keep the body readable from the thrown error', async () => {
 			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(400, { error: 'invalid_request' }));
 			const agent = await createServerAgent({ mockFetch });
