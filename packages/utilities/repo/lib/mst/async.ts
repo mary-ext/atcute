@@ -291,10 +291,8 @@ export class AsyncMst {
 	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {InvalidMstNodeError} if an accessed or resulting node is invalid
 	 */
-	async apply(ops: Iterable<MstWriteOp>): Promise<MstApplyResult<AsyncMst>> {
-		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
-		const len = list.length;
-		if (len === 0) {
+	async apply(ops: readonly MstWriteOp[]): Promise<MstApplyResult<AsyncMst>> {
+		if (ops.length === 0) {
 			return {
 				root: this.#root,
 				tree: this,
@@ -303,7 +301,7 @@ export class AsyncMst {
 			};
 		}
 
-		const { sorted, maxSetHeight } = prepareBatchOps(list);
+		const { sorted, maxSetHeight } = prepareBatchOps(ops);
 
 		// fast path: if the root is already cached, attempt the synchronous core directly with zero awaits
 		if (this.#cache.get(CID.toLinkBytes(this.#root)) !== undefined) {

@@ -41,8 +41,8 @@ interface TreeHandle {
 	get(key: string): Promise<CidLink | null>;
 	set(key: string, value: CidLink): Promise<TreeHandle>;
 	delete(key: string): Promise<TreeHandle>;
-	apply(ops: Iterable<MstWriteOp>): Promise<TreeHandle>;
-	applyResult(ops: Iterable<MstWriteOp>): Promise<MstApplyResult<TreeHandle>>;
+	apply(ops: readonly MstWriteOp[]): Promise<TreeHandle>;
+	applyResult(ops: readonly MstWriteOp[]): Promise<MstApplyResult<TreeHandle>>;
 	entries(options?: MstRangeOptions): Promise<[string, CidLink][]>;
 	nodes(): Promise<MSTNode[]>;
 	proof(key: string): Promise<MstProofResult>;

@@ -134,10 +134,8 @@ export class Mst {
 	 * @throws {BlockMismatchError} if a block does not match its CID
 	 * @throws {InvalidMstNodeError} if an accessed or resulting node is invalid
 	 */
-	apply(ops: Iterable<MstWriteOp>): MstApplyResult<Mst> {
-		const list = Array.isArray(ops) ? (ops as readonly MstWriteOp[]) : Array.from(ops);
-		const len = list.length;
-		if (len === 0) {
+	apply(ops: readonly MstWriteOp[]): MstApplyResult<Mst> {
+		if (ops.length === 0) {
 			return {
 				root: this.#root,
 				tree: this,
@@ -146,7 +144,7 @@ export class Mst {
 			};
 		}
 
-		const { sorted, maxSetHeight } = prepareBatchOps(list);
+		const { sorted, maxSetHeight } = prepareBatchOps(ops);
 
 		const outcome = applyPreparedOpsSync(this.#mutationLoader, this.#root, sorted, maxSetHeight);
 		if (!outcome.changed) {
