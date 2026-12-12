@@ -3,6 +3,18 @@ import * as CBOR from '@atcute/cbor';
 import { type Bytes, isBytes } from '@atcute/cbor';
 import { type CidLink, isCidLink } from '@atcute/cid';
 
+import type { CarBlockIndex } from './utils/car-index.ts';
+
+/**
+ * reference to a block in an indexed CAR
+ *
+ * @internal
+ */
+export interface CarBlockRef {
+	index: CarBlockIndex;
+	slot: number;
+}
+
 /** record entry read from a repository CAR */
 export class RepoEntry {
 	#decoded = false;
@@ -14,20 +26,27 @@ export class RepoEntry {
 	readonly rkey: string;
 	/** record CID */
 	readonly cid: CidLink;
-	/** underlying CAR entry */
-	readonly carEntry: CarEntry;
+
+	readonly #source: CarEntry | CarBlockRef;
 
 	/** @internal */
-	constructor(collection: string, rkey: string, cid: CidLink, carEntry: CarEntry) {
+	constructor(collection: string, rkey: string, cid: CidLink, source: CarEntry | CarBlockRef) {
 		this.collection = collection;
 		this.rkey = rkey;
 		this.cid = cid;
-		this.carEntry = carEntry;
+		this.#source = source;
+	}
+
+	/** underlying CAR entry */
+	get carEntry(): CarEntry {
+		const source = this.#source;
+		return 'index' in source ? source.index.entryAt(source.slot) : source;
 	}
 
 	/** raw DAG-CBOR record bytes */
 	get bytes(): Uint8Array {
-		return this.carEntry.bytes;
+		const source = this.#source;
+		return 'index' in source ? source.index.bytesAt(source.slot) : source.bytes;
 	}
 
 	/** decoded record, decoded lazily on first access */

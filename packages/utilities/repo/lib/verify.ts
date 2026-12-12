@@ -570,7 +570,7 @@ const createVerifiedRepoReader = (
 			for (const [key, cid] of getTree().entries()) {
 				const slash = key.indexOf('/');
 				const slot = index.findSlot(CID.toLinkBytes(cid));
-				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, index.entryAt(slot));
+				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, { index, slot });
 			}
 		},
 	};

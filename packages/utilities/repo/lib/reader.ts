@@ -222,7 +222,7 @@ const createRecordEntry = (index: CarBlockIndex, key: string, cid: CidLink): Rep
 		throw new MissingBlockError(cid.$link, 'record');
 	}
 
-	return new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, index.entryAt(slot));
+	return new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, { index, slot });
 };
 
 /**
