@@ -241,7 +241,7 @@ export class AsyncMst {
 	 */
 	async proof(key: string): Promise<MstProofResult> {
 		const blocks = new BlockMap();
-		const value = await this.#find(key, blocks);
+		const value = await this.#find(key, (node) => blocks.set(node.cid, node.bytes));
 
 		return { value, blocks };
 	}
@@ -370,14 +370,15 @@ export class AsyncMst {
 		return node;
 	}
 
-	async #find(key: string, proof: BlockMap | null): Promise<CidLink | null> {
+	// `visit` is called with every node on the way to `key`, or to the null leaf where it would've been
+	async #find(key: string, visit: ((node: MSTNode) => void) | null): Promise<CidLink | null> {
 		assertMstKey(key);
 
 		let node = await this.#load(this.#root, { cache: true });
 		let position = rootPosition(node);
 
 		while (true) {
-			proof?.set(node.cid, node.bytes);
+			visit?.(node);
 
 			const idx = node.lowerBound(key);
 			if (node.keys[idx] === key) {
@@ -396,7 +397,7 @@ export class AsyncMst {
 			} catch (err) {
 				// partial trees can leave out everything below the key's own layer, as it can't be there. verifiers of
 				// exclusion proofs go by key order alone though, so those still have to descend to a null leaf
-				if (err instanceof MissingBlockError && proof === null && getKeyHeight(key) > position.height) {
+				if (err instanceof MissingBlockError && visit === null && getKeyHeight(key) > position.height) {
 					return null;
 				}
 
@@ -520,18 +521,22 @@ export class AsyncMst {
 					continue;
 				}
 
-				// covering proofs have everything that's needed to apply an op, barring malformed trees
 				prefetched = true;
-				await Promise.all(ops.map(({ key }) => this.#prefetchCovering(key, pin)));
+				await Promise.all(ops.map((op) => this.#prefetch(op, pin)));
 			}
 		}
 	}
 
-	async #prefetchCovering(key: string, visit: (node: MSTNode) => void): Promise<void> {
+	// visits everything that's needed to apply an op, barring malformed trees
+	async #prefetch(op: PreparedMstOp, visit: (node: MSTNode) => void): Promise<void> {
 		try {
-			await this.#walkCovering(key, visit);
+			if (op.action === 'set') {
+				await this.#find(op.key, visit);
+			} else {
+				await this.#walkCovering(op.key, visit);
+			}
 		} catch (err) {
-			// not necessarily a problem, as covering proofs can include more than what's needed
+			// not necessarily a problem, as this can include more than what's needed
 			if (!(err instanceof MissingBlockError)) {
 				throw err;
 			}
