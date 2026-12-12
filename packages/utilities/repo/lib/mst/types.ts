@@ -66,7 +66,9 @@ export interface MstOptions {
 	 */
 	verifyBlocks?: boolean;
 	/**
-	 * skip structural validation during traversal
+	 * skip validating that keys are at the right height, which requires hashing every one of them
+	 *
+	 * their order is validated regardless. only enable this for trees that were validated before being stored.
 	 *
 	 * @default false
 	 */

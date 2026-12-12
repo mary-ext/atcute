@@ -227,7 +227,7 @@ const buildDiamondBlocks = (): { blocks: BlockMap; root: CidLink } => {
 
 const buildSharedChainBlocks = (width: number): { blocks: BlockMap; root: CidLink } => {
 	// valid-height wide node at height 2 whose entries all point to the same shared keyless height-1 -> height-0 chain
-	// place the shared leaf strictly inside (keys[0], keys[1]) so DFS verify() passes the first subtree and hits VisitedCidError on the second
+	// place the shared leaf strictly inside (keys[0], keys[1]) so that it's fine the first time, and only fails on the second
 	const blocks = new BlockMap();
 
 	const leaf = MSTNode.create([keyAtHeight('com.example.wide.b', 0)], [VALUE_CID], [null, null]);
@@ -1158,24 +1158,38 @@ describe.each(FACTORIES)('$name', (factory) => {
 	// #region adversarial & structural validation
 
 	describe('DAG rejection, cross-node bounds, and block verification', () => {
-		it('rejects diamond DAGs with VisitedCidError across all multi-child traversals', async () => {
-			const { blocks, root } = buildDiamondBlocks();
-			const tree = factory.open(blocks, root, { trusted: true });
+		it.each([
+			{ name: 'diamond', build: buildDiamondBlocks, trusted: false },
+			{ name: 'diamond', build: buildDiamondBlocks, trusted: true },
+			{ name: 'shared keyless chain', build: () => buildSharedChainBlocks(20), trusted: false },
+			{ name: 'shared keyless chain', build: () => buildSharedChainBlocks(20), trusted: true },
+		])('rejects nodes linked more than once in full traversals ($name, trusted=$trusted)', async (dag) => {
+			const { blocks, root } = dag.build();
+			const tree = factory.open(blocks, root, { trusted: dag.trusted });
+			const empty = factory.empty(blocks);
 
-			await expect(tree.entries()).rejects.toThrow(VisitedCidError);
-			await expect(tree.entries({ reverse: true })).rejects.toThrow(VisitedCidError);
-			await expect(tree.nodes()).rejects.toThrow(VisitedCidError);
-			await expect(tree.verify()).rejects.toThrow(VisitedCidError);
-			await expect(factory.empty(blocks).diff(tree)).rejects.toThrow(VisitedCidError);
+			await expect(tree.entries()).rejects.toThrow(InvalidMstNodeError);
+			await expect(tree.entries({ reverse: true })).rejects.toThrow(InvalidMstNodeError);
+			await expect(tree.entries({ gte: 'a', lt: 'z' })).rejects.toThrow(InvalidMstNodeError);
+			await expect(tree.nodes()).rejects.toThrow(InvalidMstNodeError);
+			await expect(tree.verify()).rejects.toThrow(InvalidMstNodeError);
+			await expect(empty.diff(tree)).rejects.toThrow(InvalidMstNodeError);
+			await expect(tree.diff(empty)).rejects.toThrow(InvalidMstNodeError);
 		});
 
-		it('rejects shared leafless chains with VisitedCidError', async () => {
-			const { blocks, root } = buildSharedChainBlocks(20);
-			const tree = factory.open(blocks, root, { trusted: true });
+		it('rejects diffs where a node shared by both trees is linked more than once', async () => {
+			const leaf = MSTNode.create([keyAtHeight('a.col', 0)], [VALUE_CID], [null, null]);
+			const root = MSTNode.create([keyAtHeight('b.col', 1)], [VALUE_CID], [leaf.cid, leaf.cid]);
+			const blocks = new BlockMap([
+				[leaf.cid, leaf.bytes],
+				[root.cid, root.bytes],
+			]);
 
-			await expect(tree.entries()).rejects.toThrow(VisitedCidError);
-			await expect(tree.verify()).rejects.toThrow(VisitedCidError);
-			await expect(factory.empty(blocks).diff(tree)).rejects.toThrow(VisitedCidError);
+			const valid = factory.open(blocks, leaf.cid);
+			const malformed = factory.open(blocks, root.cid);
+
+			await expect(valid.diff(malformed)).rejects.toThrow(VisitedCidError);
+			await expect(malformed.diff(valid)).rejects.toThrow(VisitedCidError);
 		});
 
 		it('rejects cross-node key bound violations and empty non-root children', async () => {

@@ -427,10 +427,9 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 		// verify cold AsyncMst.coveringProof batches merge-boundary loads via getMany and matches sync
 		persistCommit(db, multiStaged.newBlocks, multiStaged.removedNodes);
 		const syncTree = Mst.open(db, multiStaged.data);
-		const asyncTree = AsyncMst.open(instrumented, multiStaged.data);
 		for (const op of multiStaged.ops) {
 			const syncProof = syncTree.coveringProof(op.path);
-			const asyncProof = await asyncTree.coveringProof(op.path);
+			const asyncProof = await AsyncMst.open(instrumented, multiStaged.data).coveringProof(op.path);
 			expect(asyncProof.size).toBe(syncProof.size);
 		}
 		expect(getManyCalls).toBeGreaterThan(0);

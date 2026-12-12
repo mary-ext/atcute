@@ -10,12 +10,10 @@ import {
 	assertDagCborCid,
 	verifyBlockBytes,
 } from '../storage.ts';
-import type { CidMap } from '../utils/cid-map.ts';
 
 import { assertMstKey, getKeyHeight } from './key.ts';
 import { EMPTY_NODE_CID, MSTNode, deserializeMstNode } from './node.ts';
-import type { MstWriteOp, RecordDelta } from './types.ts';
-import type { RangeBound } from './walker.ts';
+import type { MstWriteOp } from './types.ts';
 
 /** @internal */
 export const DEFAULT_CACHE_SIZE = 1024;
@@ -104,124 +102,6 @@ export const validateNodeHeights = (node: MSTNode): void => {
 			throw new InvalidMstNodeError(`malformed mst node; inconsistent key heights`);
 		}
 	}
-};
-
-/** @internal */
-export interface RangeFrame {
-	node: MSTNode;
-	lpath: string;
-	rpath: string;
-	depth: number;
-	idx: number;
-	descended: boolean;
-	parent: RangeFrame | null;
-}
-
-/** @internal */
-export interface NodeFrame {
-	node: MSTNode;
-	lpath: string;
-	rpath: string;
-	depth: number;
-	idx: number;
-	parent: NodeFrame | null;
-}
-
-/**
- * computes the starting key index for a forward range scan within `node`
- *
- * @param node MST node to enter
- * @param lpath exclusive lower key bound of `node`
- * @param lower normalized range lower bound
- * @returns starting index in `[0, node.keys.length]`
- * @internal
- */
-export const initialForwardIdx = (node: MSTNode, lpath: string, lower: RangeBound | null): number => {
-	if (lower === null || lpath >= lower.value) {
-		return 0;
-	}
-	return node.lowerBound(lower.value);
-};
-
-/**
- * computes the starting key index for a reverse range scan within `node`
- *
- * @param node MST node to enter
- * @param rpath exclusive upper key bound of `node`
- * @param upper normalized range upper bound
- * @returns starting index in `[-1, node.keys.length - 1]`
- * @internal
- */
-export const initialReverseIdx = (node: MSTNode, rpath: string, upper: RangeBound | null): number => {
-	const len = node.keys.length;
-	if (upper === null || rpath <= upper.value) {
-		return len - 1;
-	}
-	const bound = node.lowerBound(upper.value);
-	return bound < len ? bound : len - 1;
-};
-
-/**
- * checks whether `node` has at least one non-null child subtree
- *
- * @param node MST node to inspect
- * @returns true if any child subtree is non-null
- * @internal
- */
-export const hasChildSubtree = (node: MSTNode): boolean => {
-	const subtrees = node.subtrees;
-	for (let i = 0, len = subtrees.length; i < len; i++) {
-		if (subtrees[i] !== null) {
-			return true;
-		}
-	}
-	return false;
-};
-
-/**
- * computes sorted record-level deltas from the sets of created and deleted MST nodes
- *
- * @param created nodes present in target but not base
- * @param deleted nodes present in base but not target
- * @returns sorted list of record deltas
- * @internal
- */
-export const computeRecordDeltas = (created: CidMap<MSTNode>, deleted: CidMap<MSTNode>): RecordDelta[] => {
-	const deletedKv = new Map<string, CidLink>();
-	for (const [, node] of deleted.rawEntries()) {
-		const keys = node.keys;
-		const values = node.values;
-		for (let i = 0, len = keys.length; i < len; i++) {
-			deletedKv.set(keys[i]!, values[i]!);
-		}
-	}
-
-	const ops: RecordDelta[] = [];
-
-	for (const [, node] of created.rawEntries()) {
-		const keys = node.keys;
-		const values = node.values;
-		for (let i = 0, len = keys.length; i < len; i++) {
-			const key = keys[i]!;
-			const value = values[i]!;
-			const prev = deletedKv.get(key);
-			if (prev === undefined) {
-				ops.push({ action: 'create', key, value });
-			} else {
-				deletedKv.delete(key);
-				if (!isSameCidLink(prev, value)) {
-					ops.push({ action: 'update', key, prev, value });
-				}
-			}
-		}
-	}
-
-	for (const [key, prev] of deletedKv) {
-		ops.push({ action: 'delete', key, prev });
-	}
-
-	ops.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-	return ops;
 };
 
 /** @internal */

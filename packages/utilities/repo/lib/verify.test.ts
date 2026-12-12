@@ -12,7 +12,6 @@ import {
 	InvalidMstNodeError,
 	InvalidProofError,
 	MissingBlockError,
-	VisitedCidError,
 } from './errors.ts';
 import { getKeyHeight } from './mst/key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
@@ -34,6 +33,15 @@ const permutations = <T>(items: readonly T[]): T[][] => {
 		}
 	}
 	return result;
+};
+
+const keyAtHeight = (collection: string, height: number): string => {
+	for (let i = 0; ; i++) {
+		const key = `${collection}/${String(i).padStart(5, '0')}`;
+		if (getKeyHeight(key) === height) {
+			return key;
+		}
+	}
 };
 
 describe('verifyRecordProof', () => {
@@ -397,21 +405,8 @@ describe('verifyInductiveCommit', () => {
 		const recordBytes = CBOR.encode({ ok: true });
 		const recordCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, recordBytes));
 
-		const keysAt = (collection: string, height: number, count: number): string[] => {
-			const keys: string[] = [];
-			for (let i = 0; keys.length < count; i++) {
-				const key = `${collection}/${String(i).padStart(5, '0')}`;
-				if (getKeyHeight(key) === height) {
-					keys.push(key);
-				}
-			}
-			return keys;
-		};
-
-		const [low] = keysAt('m.m', 0, 1);
-		const [mid] = keysAt('n.n', 1, 1);
-		const leaf = MSTNode._trusted([low!], [recordCid], [null, null], undefined);
-		const tall = MSTNode._trusted([mid!], [recordCid], [leaf.cid, null], undefined);
+		const leaf = MSTNode._trusted([keyAtHeight('m.m', 0)], [recordCid], [null, null], undefined);
+		const tall = MSTNode._trusted([keyAtHeight('n.n', 1)], [recordCid], [leaf.cid, null], undefined);
 
 		const verify = async (prev: MSTNode, root: MSTNode, path: string) => {
 			const { cid, bytes } = encodeCommit({
@@ -436,21 +431,21 @@ describe('verifyInductiveCommit', () => {
 			});
 		};
 
-		const [createdLow] = keysAt('z.z', 0, 1);
-		const [createdMid] = keysAt('z.z', 1, 1);
-		const [misplaced] = keysAt('a.a', 1, 1);
+		const createdLow = keyAtHeight('z.z', 0);
+		const createdMid = keyAtHeight('z.z', 1);
+		const misplaced = keyAtHeight('a.a', 1);
 
 		// sanity check: the same shape is fine when the key belongs there
-		const valid = MSTNode._trusted([createdMid!], [recordCid], [leaf.cid, null], undefined);
-		await expect(verify(leaf, valid, createdMid!)).resolves.toBeDefined();
+		const valid = MSTNode._trusted([createdMid], [recordCid], [leaf.cid, null], undefined);
+		await expect(verify(leaf, valid, createdMid)).resolves.toBeDefined();
 
 		// key attached in a new root, above nodes taller than it
-		const inverted = MSTNode._trusted([createdLow!], [recordCid], [tall.cid, null], undefined);
-		await expect(verify(tall, inverted, createdLow!)).rejects.toThrow(InvalidMstNodeError);
+		const inverted = MSTNode._trusted([createdLow], [recordCid], [tall.cid, null], undefined);
+		await expect(verify(tall, inverted, createdLow)).rejects.toThrow(InvalidMstNodeError);
 
 		// key attached on the wrong side of a subtree
-		const unsorted = MSTNode._trusted([misplaced!], [recordCid], [leaf.cid, null], undefined);
-		await expect(verify(leaf, unsorted, misplaced!)).rejects.toThrow(InvalidMstNodeError);
+		const unsorted = MSTNode._trusted([misplaced], [recordCid], [leaf.cid, null], undefined);
+		await expect(verify(leaf, unsorted, misplaced)).rejects.toThrow(InvalidMstNodeError);
 	});
 });
 
@@ -570,7 +565,7 @@ describe('verifyRepo', () => {
 		]).toCar([badCommitCid]);
 		await expect(verifyRepo({ carBytes: badCar, did, publicKey: null })).rejects.toThrow(InvalidMstNodeError);
 
-		// shared subtree CID throws VisitedCidError (B2/827649 has height 2, keyless intermediate has height 1)
+		// shared subtree CID ends up out of bounds (B2/827649 has height 2, keyless intermediate has height 1)
 		const leafChild = MSTNode._trusted(['A0/374913'], [recCid], [null, null], 0);
 		const sharedChild = MSTNode._trusted([], [], [leafChild.cid], null);
 		const dupRoot = MSTNode._trusted(['B2/827649'], [recCid], [sharedChild.cid, sharedChild.cid], 2);
@@ -590,6 +585,14 @@ describe('verifyRepo', () => {
 			[leafChild.cid, leafChild.bytes],
 			[recCid, recBytes],
 		]).toCar([dupCommitCid]);
-		await expect(verifyRepo({ carBytes: dupCar, did, publicKey: null })).rejects.toThrow(VisitedCidError);
+		await expect(verifyRepo({ carBytes: dupCar, did, publicKey: null })).rejects.toThrow(InvalidMstNodeError);
+
+		// exporting it would otherwise repeat the subtree for every link
+		const dupBlocks = BlockMap.fromCar(dupCar).blocks;
+		for (const trusted of [false, true]) {
+			expect(() => {
+				return Array.from(exportRepoCar({ blocks: dupBlocks, commitCid: dupCommitCid, trusted }));
+			}).toThrow(InvalidMstNodeError);
+		}
 	});
 });

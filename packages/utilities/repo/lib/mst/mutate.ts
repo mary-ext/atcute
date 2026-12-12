@@ -65,6 +65,12 @@ const createDraft = (
 	return keys.length > 0 || subtrees[0] !== null ? new Draft(keys, values, subtrees, height) : null;
 };
 
+const assertHeight = (node: MSTNode | Draft, height: number): void => {
+	if (node.keys.length > 0 && node.height !== height) {
+		throw new InvalidMstNodeError(`inconsistent mst subtree height; got=${node.height}; expected=${height}`);
+	}
+};
+
 /**
  * applies prepared MST write operations synchronously against `loader` without mutating any external state,
  * returning the new root CID, newly created blocks, and replaced node CIDs
@@ -92,14 +98,6 @@ export const applyPreparedOps = (
 	const retired = new CidMap<CidLink>();
 	const newNodes = new CidMap<MSTNode>();
 	const newBlocks = new BlockMap();
-
-	const assertHeight = (node: MSTNode | Draft, height: number): void => {
-		if (node.keys.length > 0 && node.height !== height) {
-			throw new InvalidMstNodeError(
-				`inconsistent mst subtree height; got=${node.height}; expected=${height}`,
-			);
-		}
-	};
 
 	const open = (subtree: CidLink | Draft, height: number): MSTNode | Draft => {
 		if (subtree instanceof Draft) {
@@ -204,18 +202,24 @@ export const applyPreparedOps = (
 			return updated;
 		};
 
-		const copyKey = (end: number): void => {
-			const key = oldKeys[oldIdx]!;
+		// copies existing keys up to `until`, applying any of the ops before `end` that fall in between
+		const copyKeys = (until: string | null, end: number): void => {
+			for (; oldIdx < oldLen; oldIdx++) {
+				const key = oldKeys[oldIdx]!;
+				if (until !== null && key >= until) {
+					break;
+				}
 
-			let mid = start;
-			while (mid < end && ops[mid]!.key < key) {
-				mid++;
+				let mid = start;
+				while (mid < end && ops[mid]!.key < key) {
+					mid++;
+				}
+
+				subtrees.push(applyToGap(mid));
+				keys.push(key);
+				values.push(node!.values[oldIdx]!);
+				gap = node!.subtrees[oldIdx + 1]!;
 			}
-
-			subtrees.push(applyToGap(mid));
-			keys.push(key);
-			values.push(node!.values[oldIdx]!);
-			gap = node!.subtrees[++oldIdx]!;
 		};
 
 		for (let i = lo; i < hi; i++) {
@@ -224,9 +228,7 @@ export const applyPreparedOps = (
 				continue;
 			}
 
-			while (oldIdx < oldLen && oldKeys[oldIdx]! < op.key) {
-				copyKey(i);
-			}
+			copyKeys(op.key, i);
 
 			const exists = oldIdx < oldLen && oldKeys[oldIdx] === op.key;
 
@@ -254,9 +256,7 @@ export const applyPreparedOps = (
 			}
 		}
 
-		while (oldIdx < oldLen) {
-			copyKey(hi);
-		}
+		copyKeys(null, hi);
 		subtrees.push(applyToGap(hi));
 
 		if (!changed) {
