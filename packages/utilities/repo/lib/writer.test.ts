@@ -15,7 +15,7 @@ import { Mst } from './mst/sync.ts';
 import { fromUint8Array } from './reader.ts';
 import { type AsyncBlockSource, BlockMap } from './storage.ts';
 import { fromStream } from './streamed-reader.ts';
-import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify.ts';
+import { verifyInductiveCommit, verifyRecord, verifyRecordProof, verifyRepo } from './verify.ts';
 import {
 	buildRecordProofCar,
 	buildRecordProofCarAsync,
@@ -631,5 +631,51 @@ describe('writer (stageWrites, stageWritesAsync, prepareCommit, buildRecordProof
 				rkey: 'k0000',
 			}),
 		).toThrow(BlockMismatchError);
+	});
+});
+
+describe('genesis fast path', () => {
+	it('builds unsorted genesis writes without a block source and verifies via verifyInductiveCommit and verifyRepo', async () => {
+		const keypair = await Secp256k1PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:genesisfastpath123456';
+
+		// intentionally unsorted keys
+		const writes = Array.from({ length: 40 }, (_, i) => ({
+			action: 'create' as const,
+			collection: i % 2 === 0 ? 'app.bsky.feed.post' : 'app.bsky.feed.like',
+			rkey: `k${String((i * 17) % 40).padStart(4, '0')}`,
+			record: { n: i },
+		}));
+
+		const staged = stageWrites({ prevData: null, writes });
+		const stagedAsync = await stageWritesAsync({ prevData: null, writes });
+		expect(staged.data.$link).toBe(stagedAsync.data.$link);
+		expect(staged.newBlocks).not.toBe(staged.relevantBlocks);
+
+		const prepared = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			writes,
+			signer: keypair,
+		});
+		expect(prepared.data.$link).toBe(staged.data.$link);
+
+		const firehoseCar = prepared.relevantBlocks.toCar([prepared.cid]);
+		const verifiedCommit = await verifyInductiveCommit({
+			blocks: firehoseCar,
+			ops: prepared.ops,
+			prevData: null,
+			did,
+			rev: prepared.commit.rev,
+			publicKey: keypair,
+		});
+		expect(verifiedCommit.ops).toHaveLength(40);
+
+		const exportedCar = concat(
+			Array.from(exportRepoCar({ blocks: prepared.newBlocks, commitCid: prepared.cid })),
+		);
+		const verifiedRepo = await verifyRepo({ carBytes: exportedCar, did, publicKey: keypair });
+		expect(Array.from(verifiedRepo)).toHaveLength(40);
 	});
 });

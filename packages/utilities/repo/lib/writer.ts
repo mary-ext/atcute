@@ -12,6 +12,7 @@ import {
 	VisitedCidError,
 } from './errors.ts';
 import { AsyncMst } from './mst/async.ts';
+import { buildMstFromEntries } from './mst/build.ts';
 import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey } from './mst/key.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
@@ -110,40 +111,67 @@ export interface StagedCommit {
 }
 
 /** options for {@link stageWrites} */
-export interface StageWritesOptions extends MstOptions {
-	/** block source holding existing MST blocks */
-	blocks: SyncBlockSource;
-	/** previous MST root CID, or null for a genesis commit */
-	prevData: CidLink | null;
+export type StageWritesOptions = MstOptions & {
 	/** write operations to apply */
 	writes: readonly RepoWriteOp[];
-}
+} & (
+		| {
+				/** previous MST root CID, or null for a genesis commit */
+				prevData: CidLink | null;
+				/** block source holding existing MST blocks */
+				blocks: SyncBlockSource;
+		  }
+		| {
+				/** null for a genesis commit */
+				prevData: null;
+				/** unused for genesis commits */
+				blocks?: undefined;
+		  }
+	);
 
 /** options for {@link stageWritesAsync} */
-export interface StageWritesAsyncOptions extends MstOptions {
-	/** async block source holding existing MST blocks */
-	blocks: AsyncBlockSource;
-	/** previous MST root CID, or null for a genesis commit */
-	prevData: CidLink | null;
+export type StageWritesAsyncOptions = MstOptions & {
 	/** write operations to apply */
 	writes: readonly RepoWriteOp[];
-}
+} & (
+		| {
+				/** previous MST root CID, or null for a genesis commit */
+				prevData: CidLink | null;
+				/** async block source holding existing MST blocks */
+				blocks: AsyncBlockSource;
+		  }
+		| {
+				/** null for a genesis commit */
+				prevData: null;
+				/** unused for genesis commits */
+				blocks?: undefined;
+		  }
+	);
 
 /** options for {@link prepareCommit} */
-export interface PrepareCommitOptions extends MstOptions {
+export type PrepareCommitOptions = MstOptions & {
 	/** repository owner DID */
 	did: string;
 	/** revision TID */
 	rev: string;
-	/** previous MST root CID, or null for a genesis commit */
-	prevData: CidLink | null;
-	/** block source holding existing MST blocks */
-	blocks: SyncBlockSource | AsyncBlockSource;
 	/** write operations to apply */
 	writes: readonly RepoWriteOp[];
 	/** commit signer */
 	signer: CommitSigner;
-}
+} & (
+		| {
+				/** previous MST root CID, or null for a genesis commit */
+				prevData: CidLink | null;
+				/** block source holding existing MST blocks */
+				blocks: SyncBlockSource | AsyncBlockSource;
+		  }
+		| {
+				/** null for a genesis commit */
+				prevData: null;
+				/** unused for genesis commits */
+				blocks?: undefined;
+		  }
+	);
 
 /** signed and encoded commit with staged blocks and ops */
 export interface PreparedCommit extends StagedCommit {
@@ -240,11 +268,14 @@ export const stageWrites = ({
 	trusted,
 	cacheSize,
 }: StageWritesOptions): StagedCommit => {
-	const mstOptions: MstOptions = { verifyBlocks, trusted, cacheSize };
-	const base = prevData !== null ? Mst.open(blocks, prevData, mstOptions) : Mst.empty(blocks, mstOptions);
+	if (prevData === null) {
+		return stageGenesisWrites(writes);
+	}
+
+	const base = Mst.open(blocks, prevData, { verifyBlocks, trusted, cacheSize });
 
 	const paths = validateWritePaths(writes);
-	const currentCids = prevData !== null ? paths.map((path) => base.get(path)) : null;
+	const currentCids = paths.map((path) => base.get(path));
 	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, currentCids);
 
 	const { root, tree: next, newBlocks, removedNodes } = base.apply(mstOps);
@@ -259,7 +290,7 @@ export const stageWrites = ({
 		prevData,
 		ops,
 		newBlocks,
-		prevData === null ? [] : removedNodes,
+		removedNodes,
 		relevantBlocks,
 		recordBlocks,
 		removedLeavesMap,
@@ -283,12 +314,14 @@ export const stageWritesAsync = async ({
 	trusted,
 	cacheSize,
 }: StageWritesAsyncOptions): Promise<StagedCommit> => {
-	const mstOptions: MstOptions = { verifyBlocks, trusted, cacheSize };
-	const base =
-		prevData !== null ? AsyncMst.open(blocks, prevData, mstOptions) : AsyncMst.empty(blocks, mstOptions);
+	if (prevData === null) {
+		return stageGenesisWrites(writes);
+	}
+
+	const base = AsyncMst.open(blocks, prevData, { verifyBlocks, trusted, cacheSize });
 
 	const paths = validateWritePaths(writes);
-	const currentCids = prevData !== null ? await base._getMany(paths) : null;
+	const currentCids = await base._getMany(paths);
 	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, currentCids);
 
 	const { root, tree: next, newBlocks, removedNodes } = await base.apply(mstOps);
@@ -303,7 +336,7 @@ export const stageWritesAsync = async ({
 		prevData,
 		ops,
 		newBlocks,
-		prevData === null ? [] : removedNodes,
+		removedNodes,
 		relevantBlocks,
 		recordBlocks,
 		removedLeavesMap,
@@ -332,7 +365,9 @@ export const prepareCommit = async ({
 	cacheSize,
 }: PrepareCommitOptions): Promise<PreparedCommit> => {
 	let staged: StagedCommit;
-	if (blocks instanceof BlockMap) {
+	if (prevData === null) {
+		staged = stageGenesisWrites(writes);
+	} else if (blocks instanceof BlockMap) {
 		staged = stageWrites({
 			blocks,
 			prevData,
@@ -954,6 +989,36 @@ const encodeCarEntry = (cid: Uint8Array, data: Uint8Array): Uint8Array<ArrayBuff
 	out.set(cid, prefixLen);
 	out.set(data, prefixLen + cid.length);
 	return out;
+};
+
+const stageGenesisWrites = (writes: readonly RepoWriteOp[]): StagedCommit => {
+	const paths = validateWritePaths(writes);
+	const { ops, mstOps, recordBlocks, removedLeavesMap } = resolveWriteOps(writes, paths, null);
+
+	const entries: [string, CidLink][] = [];
+	for (let i = 0, len = mstOps.length; i < len; i++) {
+		const op = mstOps[i]!;
+		if (op.action === 'set') {
+			entries.push([op.key, op.value]);
+		}
+	}
+
+	entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+	const { root, blocks: treeBlocks } = buildMstFromEntries(entries);
+	// for a genesis commit every created MST node is part of the covering proof back to the empty root
+	const relevantBlocks = new BlockMap(treeBlocks);
+
+	return finalizeStagedCommit(
+		root,
+		null,
+		ops,
+		treeBlocks,
+		[],
+		relevantBlocks,
+		recordBlocks,
+		removedLeavesMap,
+	);
 };
 
 const validateWritePaths = (writes: readonly RepoWriteOp[]): string[] => {

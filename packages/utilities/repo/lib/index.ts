@@ -19,6 +19,8 @@ export {
 	VisitedCidError,
 } from './errors.ts';
 export { AsyncMst } from './mst/async.ts';
+export { type BuiltMst, buildMstFromEntries } from './mst/build.ts';
+export { EMPTY_NODE_CID } from './mst/node.ts';
 export { Mst } from './mst/sync.ts';
 export type {
 	MstApplyResult,
