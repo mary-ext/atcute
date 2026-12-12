@@ -12,6 +12,7 @@ import * as v from 'valibot';
 
 import * as err from '../../errors.ts';
 import type { DidDocumentResolver, ResolveDidDocumentOptions } from '../../types.ts';
+import { assertDocumentId } from '../utils.ts';
 
 const fetchXrpcHandler = pipe(
 	isResponseOk,
@@ -49,6 +50,7 @@ export class XrpcDidDocumentResolver implements DidDocumentResolver {
 			const handled = await fetchXrpcHandler(response);
 
 			json = handled.json.didDoc;
+			assertDocumentId(json, did);
 		} catch (cause) {
 			if (cause instanceof FailedResponseError && cause.status === 404) {
 				throw new err.DocumentNotFoundError(did);

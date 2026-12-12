@@ -4,7 +4,7 @@ import { FailedResponseError } from '@atcute/util-fetch';
 
 import * as err from '../../errors.ts';
 import type { DidDocumentResolver, ResolveDidDocumentOptions } from '../../types.ts';
-import { fetchDocHandler } from '../utils.ts';
+import { assertDocumentId, fetchDocHandler } from '../utils.ts';
 
 export interface PlcDidDocumentResolverOptions {
 	apiUrl?: string;
@@ -48,6 +48,7 @@ export class PlcDidDocumentResolver implements DidDocumentResolver<'plc'> {
 			const handled = await fetchDocHandler(response);
 
 			json = handled.json;
+			assertDocumentId(json, did);
 		} catch (cause) {
 			if (cause instanceof FailedResponseError && cause.status === 404) {
 				throw new err.DocumentNotFoundError(did);
