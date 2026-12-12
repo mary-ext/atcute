@@ -119,8 +119,17 @@ for (const [key, cid] of next.entries({
 }
 ```
 
-for async block sources, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API and uses
-optional `AsyncBlockSource.getMany` to batch parallel reads per tree level.
+blocks are checked against their CIDs, and nodes are checked to be valid for an MST, including
+whether keys are at the right height. both involve a fair amount of hashing, which you can opt out
+of for storage that only has blocks you've already verified:
+
+```ts
+const tree = Mst.open(blockSource, commit.data, { verifyBlocks: false, trusted: true });
+```
+
+for async block sources, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API. it combines
+concurrent reads through `AsyncBlockSource.getMany` if available, so looking up multiple keys with
+`Promise.all` takes as many round trips as it does for a single one.
 
 for bulk imports or rebuilds from pre-sorted entries, `buildMstFromEntries` builds a tree in a
 single pass:
