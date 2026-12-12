@@ -16,6 +16,11 @@ interface Overlay {
 	readonly size: number;
 }
 
+interface LiveFrame {
+	raw: Uint8Array;
+	below: LiveFrame | null;
+}
+
 const SLACK = 256;
 
 const extendOverlay = (parent: Overlay | null, added: BlockMap, root: CidLink): Overlay => {
@@ -41,10 +46,12 @@ const extendOverlay = (parent: Overlay | null, added: BlockMap, root: CidLink): 
 	// doubles with the live size, so this is amortized O(1) per block), or because `parent` already has another
 	// handle derived from it, and siblings shouldn't pile up in the same map
 	const live = new CidMap<Uint8Array>();
-	const stack = [CID.toLinkBytes(root)];
+	let top: LiveFrame | null = { raw: CID.toLinkBytes(root), below: null };
 
-	while (stack.length > 0) {
-		const raw = stack.pop()!;
+	while (top !== null) {
+		const raw: Uint8Array = top.raw;
+		top = top.below;
+
 		const bytes = added._getRaw(raw) ?? parent.blocks.get(raw);
 		if (bytes === undefined) {
 			continue;
@@ -56,7 +63,7 @@ const extendOverlay = (parent: Overlay | null, added: BlockMap, root: CidLink): 
 		for (let i = 0, len = subtrees.length; i < len; i++) {
 			const sub = subtrees[i]!;
 			if (sub !== null) {
-				stack.push(CID.toLinkBytes(sub));
+				top = { raw: CID.toLinkBytes(sub), below: top };
 			}
 		}
 	}

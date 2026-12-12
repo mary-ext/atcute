@@ -45,6 +45,12 @@ interface LoadOptions {
 	immediate?: boolean;
 }
 
+interface WalkFrame {
+	node: MSTNode;
+	position: NodePosition;
+	below: WalkFrame | null;
+}
+
 /** asynchronous read-only MST handle backed by an {@link AsyncBlockSource} */
 export class AsyncMst {
 	readonly #source: AsyncBlockSource;
@@ -456,13 +462,12 @@ export class AsyncMst {
 	// goes through all nodes in pre-order, reading the children of each node together
 	async *#walk(): AsyncGenerator<[node: MSTNode, position: NodePosition]> {
 		const root = await this.#load(this.#root, { cache: true });
-		const stack: [node: MSTNode, position: NodePosition][] = [[root, rootPosition(root)]];
+		let top: WalkFrame | null = { node: root, position: rootPosition(root), below: null };
 
-		let next: [node: MSTNode, position: NodePosition] | undefined;
-		while ((next = stack.pop()) !== undefined) {
-			yield next;
+		while (top !== null) {
+			const { node, position }: WalkFrame = top;
+			yield [node, position];
 
-			const [node, position] = next;
 			const children = await Promise.all(
 				node.subtrees.map(async (cid, idx): Promise<[node: MSTNode, position: NodePosition] | null> => {
 					if (cid === null) {
@@ -474,10 +479,11 @@ export class AsyncMst {
 				}),
 			);
 
+			top = top.below;
 			for (let i = children.length - 1; i >= 0; i--) {
 				const child = children[i]!;
 				if (child !== null) {
-					stack.push(child);
+					top = { node: child[0], position: child[1], below: top };
 				}
 			}
 		}
