@@ -1,6 +1,7 @@
 import * as CBOR from '@atcute/cbor';
 import * as CID from '@atcute/cid';
 import { P256PrivateKeyExportable } from '@atcute/crypto';
+import { concat } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,11 +11,12 @@ import {
 	InvalidMstNodeError,
 	InvalidProofError,
 	MissingBlockError,
+	VisitedCidError,
 } from './errors.ts';
 import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { BlockMap } from './storage.ts';
-import { verifyInductiveCommit, verifyRecord, verifyRecordProof } from './verify.ts';
-import { buildRecordProofCar, prepareCommit } from './writer.ts';
+import { verifyInductiveCommit, verifyRecord, verifyRecordProof, verifyRepo } from './verify.ts';
+import { buildRecordProofCar, exportRepoCar, prepareCommit } from './writer.ts';
 
 const permutations = <T>(items: readonly T[]): T[][] => {
 	if (items.length <= 1) {
@@ -344,5 +346,145 @@ describe('verifyInductiveCommit', () => {
 				publicKey: null,
 			}),
 		).rejects.toThrow(InvalidProofError);
+	});
+});
+
+describe('verifyRepo', () => {
+	it('verifies a full repo CAR, strips unreachable blocks, and iterates all records', async () => {
+		const keypair = await P256PrivateKeyExportable.createKeypair();
+		const otherKey = await P256PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:verifyrepotest123456';
+		const db = new BlockMap();
+
+		const c1 = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			blocks: db,
+			signer: keypair,
+			writes: [
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'a', record: { text: 'alpha' } },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'b', record: { text: 'beta' } },
+				{ action: 'create', collection: 'app.bsky.feed.post', rkey: 'c', record: { text: 'alpha' } }, // shared record CID
+			],
+		});
+		for (const [cid, bytes] of c1.newBlocks) {
+			db.set(cid, bytes);
+		}
+
+		const fullCar = concat(Array.from(exportRepoCar({ blocks: db, commitCid: c1.cid })));
+
+		// verified with did + publicKey
+		const verified = await verifyRepo({ carBytes: fullCar, did, publicKey: keypair });
+		expect(verified.commitCid.$link).toBe(c1.cid.$link);
+		expect(verified.commit.did).toBe(did);
+		expect(verified.blocks.size).toBe(c1.newBlocks.size);
+
+		const entries = Array.from(verified).map((e) => [e.collection, e.rkey, e.record]);
+		expect(entries).toEqual([
+			['app.bsky.feed.post', 'a', { text: 'alpha' }],
+			['app.bsky.feed.post', 'b', { text: 'beta' }],
+			['app.bsky.feed.post', 'c', { text: 'alpha' }],
+		]);
+
+		// unverified signature mode (e.g. importRepo) still checks DID and structure
+		const unsignedOk = await verifyRepo({ carBytes: fullCar, did, publicKey: null });
+		expect(Array.from(unsignedOk)).toHaveLength(3);
+
+		// unreachable junk (even corrupted) is ignored and excluded from verified.blocks
+		const withJunk = new BlockMap(c1.newBlocks);
+		const junkCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ junk: true })));
+		withJunk.set(junkCid, CBOR.encode({ corrupted: true }));
+		const verifiedClean = await verifyRepo({
+			carBytes: withJunk.toCar([c1.cid]),
+			did,
+			publicKey: keypair,
+		});
+		expect(verifiedClean.blocks.has(junkCid)).toBe(false);
+		expect(verifiedClean.blocks.size).toBe(c1.newBlocks.size);
+
+		// wrong key / wrong DID
+		await expect(verifyRepo({ carBytes: fullCar, did, publicKey: otherKey })).rejects.toThrow(
+			CommitVerificationError,
+		);
+		await expect(verifyRepo({ carBytes: fullCar, did: 'did:plc:other', publicKey: null })).rejects.toThrow(
+			CommitVerificationError,
+		);
+
+		// missing record block throws MissingBlockError
+		const missingLeaf = new BlockMap(c1.newBlocks);
+		missingLeaf.delete(c1.ops[0]!.cid!);
+		await expect(
+			verifyRepo({ carBytes: missingLeaf.toCar([c1.cid]), did, publicKey: keypair }),
+		).rejects.toThrow(MissingBlockError);
+
+		// tampered record block throws BlockMismatchError
+		const tamperedLeaf = new BlockMap(c1.newBlocks);
+		tamperedLeaf.set(c1.ops[0]!.cid!, CBOR.encode({ text: 'tampered' }));
+		await expect(
+			verifyRepo({ carBytes: tamperedLeaf.toCar([c1.cid]), did, publicKey: keypair }),
+		).rejects.toThrow(BlockMismatchError);
+	});
+
+	it('verifies an empty repository and rejects invalid MST structure and cycles', async () => {
+		const keypair = await P256PrivateKeyExportable.createKeypair();
+		const did = 'did:plc:emptyrepotest123456';
+
+		const empty = await prepareCommit({
+			did,
+			rev: '3l5q5fjentc2a',
+			prevData: null,
+			blocks: new BlockMap(),
+			signer: keypair,
+			writes: [],
+		});
+		const emptyCar = empty.newBlocks.toCar([empty.cid]);
+		const verifiedEmpty = await verifyRepo({ carBytes: emptyCar, did, publicKey: keypair });
+		expect(Array.from(verifiedEmpty)).toEqual([]);
+		expect(verifiedEmpty.blocks.size).toBe(2);
+
+		// invalid MST bounds
+		const recBytes = CBOR.encode({ ok: true });
+		const recCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, recBytes));
+		const badChild = MSTNode._trusted(['app.bsky.feed.post/zzzz'], [recCid], [null, null], 0);
+		const badRoot = MSTNode._trusted(['app.bsky.feed.post/mmmm'], [recCid], [badChild.cid, null], 1);
+		const badCommitBytes = CBOR.encode({
+			version: 3,
+			did,
+			data: badRoot.cid,
+			rev: '3l5q5fjentc2b',
+			prev: null,
+			sig: CBOR.toBytes(new Uint8Array(64)),
+		});
+		const badCommitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, badCommitBytes));
+		const badCar = new BlockMap([
+			[badCommitCid, badCommitBytes],
+			[badRoot.cid, badRoot.bytes],
+			[badChild.cid, badChild.bytes],
+			[recCid, recBytes],
+		]).toCar([badCommitCid]);
+		await expect(verifyRepo({ carBytes: badCar, did, publicKey: null })).rejects.toThrow(InvalidMstNodeError);
+
+		// shared subtree CID throws VisitedCidError (B2/827649 has height 2, keyless intermediate has height 1)
+		const leafChild = MSTNode._trusted(['A0/374913'], [recCid], [null, null], 0);
+		const sharedChild = MSTNode._trusted([], [], [leafChild.cid], null);
+		const dupRoot = MSTNode._trusted(['B2/827649'], [recCid], [sharedChild.cid, sharedChild.cid], 2);
+		const dupCommitBytes = CBOR.encode({
+			version: 3,
+			did,
+			data: dupRoot.cid,
+			rev: '3l5q5fjentc2c',
+			prev: null,
+			sig: CBOR.toBytes(new Uint8Array(64)),
+		});
+		const dupCommitCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, dupCommitBytes));
+		const dupCar = new BlockMap([
+			[dupCommitCid, dupCommitBytes],
+			[dupRoot.cid, dupRoot.bytes],
+			[sharedChild.cid, sharedChild.bytes],
+			[leafChild.cid, leafChild.bytes],
+			[recCid, recBytes],
+		]).toCar([dupCommitCid]);
+		await expect(verifyRepo({ carBytes: dupCar, did, publicKey: null })).rejects.toThrow(VisitedCidError);
 	});
 });

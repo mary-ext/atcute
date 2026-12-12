@@ -8,15 +8,29 @@ import {
 	InvalidMstNodeError,
 	InvalidProofError,
 	MissingBlockError,
+	VisitedCidError,
 } from './errors.ts';
-import { isSameCidLink } from './mst/internal.ts';
+import { decodeNodeBlock, isSameCidLink } from './mst/internal.ts';
 import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN, assertMstKey, parseMstKey } from './mst/key.ts';
-import { EMPTY_NODE_CID, deserializeMstNode } from './mst/node.ts';
+import { EMPTY_NODE_CID, type MSTNode, deserializeMstNode } from './mst/node.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
+import { validateChildNode } from './mst/walker.ts';
+import type { SyncRepoReader } from './reader.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
-import type { Commit } from './types.ts';
+import { type Commit, RepoEntry } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
+import { CidSet } from './utils/cid-set.ts';
+
+/** options for {@link verifyRepo} */
+export interface VerifyRepoOptions {
+	/** CAR archive bytes */
+	carBytes: Uint8Array;
+	/** expected repository DID */
+	did?: string;
+	/** signing key to verify the commit signature, or null to skip signature verification */
+	publicKey: CommitVerifier | null;
+}
 
 /** result returned by {@link verifyRecord} */
 export interface VerifiedRecord {
@@ -160,6 +174,176 @@ export interface VerifiedInductiveCommit {
 	/** verified operations */
 	ops: VerifiedRecordOp[];
 }
+
+/**
+ * verifies a full repository CAR archive: commit structure, optional DID and signature, complete MST
+ * structure (heights, bounds, depth, uniqueness), and presence and integrity of every reachable record
+ * block.
+ *
+ * returns a {@link SyncRepoReader} whose `blocks` contains only the verified blocks reachable from the commit
+ * (excluding any unreferenced blocks in the CAR).
+ *
+ * @param options verification options
+ * @returns verified repository reader
+ * @throws {InvalidProofError} if the CAR has no roots
+ * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature verification fails
+ * @throws {MissingBlockError} if the commit, an MST node, or a referenced record block is missing
+ * @throws {BlockMismatchError} if any reachable block does not match its CID
+ * @throws {VisitedCidError} if an MST node CID is visited more than once
+ * @throws {InvalidMstNodeError} if any MST node is malformed or violates height, bound, or depth invariants
+ */
+export const verifyRepo = async ({
+	carBytes,
+	did,
+	publicKey,
+}: VerifyRepoOptions): Promise<SyncRepoReader> => {
+	// defer block hashing so only blocks reachable from the commit are hashed and returned
+	const { roots, lookup } = openCarLookup(carBytes, { verifyBlocks: false });
+	if (roots.length < 1) {
+		throw new InvalidProofError(`car must have at least one root`);
+	}
+
+	const commitCid = roots[0]!;
+	const commitEntry = loadVerified(lookup, commitCid);
+	if (commitEntry === undefined) {
+		throw new MissingBlockError(commitCid.$link, 'commit');
+	}
+
+	const commit = decodeCommit(commitEntry.bytes, commitCid);
+
+	if (did !== undefined && commit.did !== did) {
+		throw new CommitVerificationError(`did in commit does not match expected did`);
+	}
+
+	if (publicKey !== null) {
+		await verifyCommitSignature(commit, publicKey);
+	}
+
+	const reachableBlocks = new BlockMap();
+	reachableBlocks.set(commitCid, commitEntry.bytes);
+
+	const visitedNodes = new CidSet();
+	const verifiedRecords = new CidSet();
+
+	const loadVerifiedNode = (cid: CidLink, depth: number): MSTNode => {
+		if (depth > MAX_MST_DEPTH) {
+			throw new InvalidMstNodeError(`mst is too deep; depth=${depth}`);
+		}
+
+		const rawCid = assertDagCborCid(cid);
+		if (!visitedNodes.add(rawCid)) {
+			throw new VisitedCidError(cid.$link);
+		}
+
+		const bytes = lookup.getBytes(rawCid);
+		if (bytes === null) {
+			throw new MissingBlockError(cid.$link, 'mst-node');
+		}
+
+		const node = decodeNodeBlock(cid, bytes, { verifyBlocks: true, validateHeights: true });
+		reachableBlocks.set(cid, bytes);
+		return node;
+	};
+
+	const verifyNodeLeaves = (node: MSTNode): void => {
+		const values = node.values;
+		for (let i = 0, len = values.length; i < len; i++) {
+			const valCid = values[i]!;
+			const rawCid = assertDagCborCid(valCid);
+			if (!verifiedRecords.add(rawCid)) {
+				continue;
+			}
+
+			const bytes = lookup.getBytes(rawCid);
+			if (bytes === null) {
+				throw new MissingBlockError(valCid.$link, 'record');
+			}
+
+			verifyBlockBytes(valCid, bytes);
+			reachableBlocks.set(valCid, bytes);
+		}
+	};
+
+	const rootNode = loadVerifiedNode(commit.data, 0);
+	if (!rootNode.isEmpty) {
+		verifyNodeLeaves(rootNode);
+
+		interface VerifyFrame {
+			node: MSTNode;
+			lpath: string;
+			rpath: string;
+			depth: number;
+			idx: number;
+			parent: VerifyFrame | null;
+		}
+
+		const rootHeight = rootNode.requireHeight();
+		let top: VerifyFrame | null = {
+			node: rootNode,
+			lpath: PATH_MIN,
+			rpath: PATH_MAX,
+			depth: 0,
+			idx: 0,
+			parent: null,
+		};
+
+		while (top !== null) {
+			const frame: VerifyFrame = top;
+			const { keys, subtrees } = frame.node;
+			const len = keys.length;
+
+			let i = frame.idx;
+			while (i <= len && subtrees[i] === null) {
+				i++;
+			}
+
+			if (i > len) {
+				top = frame.parent;
+				continue;
+			}
+
+			frame.idx = i + 1;
+
+			const childLpath = i === 0 ? frame.lpath : keys[i - 1]!;
+			const childRpath = i === len ? frame.rpath : keys[i]!;
+			const child = loadVerifiedNode(subtrees[i]!, frame.depth + 1);
+			validateChildNode(child, rootHeight - frame.depth, childLpath, childRpath);
+			verifyNodeLeaves(child);
+
+			top = {
+				node: child,
+				lpath: childLpath,
+				rpath: childRpath,
+				depth: frame.depth + 1,
+				idx: 0,
+				parent: frame,
+			};
+		}
+	}
+
+	let tree: Mst | undefined;
+	const getTree = (): Mst => {
+		return (tree ??= Mst.open(reachableBlocks, commit.data, { verifyBlocks: false, trusted: true }));
+	};
+
+	return {
+		commit,
+		commitCid,
+		blocks: reachableBlocks,
+
+		get tree(): Mst {
+			return getTree();
+		},
+
+		*[Symbol.iterator](): IterableIterator<RepoEntry> {
+			for (const [key, cid] of getTree().entries()) {
+				const slash = key.indexOf('/');
+				const carEntry = lookup.getCarEntry(assertDagCborCid(cid))!;
+				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, carEntry);
+			}
+		},
+	};
+};
 
 /**
  * verifies a record inclusion or exclusion proof in a repository CAR.

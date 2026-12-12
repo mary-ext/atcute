@@ -47,9 +47,11 @@ export {
 	type VerifiedRecordProof,
 	type VerifyInductiveCommitOptions,
 	type VerifyRecordOptions,
+	type VerifyRepoOptions,
 	verifyInductiveCommit,
 	verifyRecord,
 	verifyRecordProof,
+	verifyRepo,
 } from './verify.ts';
 export {
 	type BuildRecordProofCarAsyncOptions,
