@@ -364,7 +364,6 @@ export const verifyInductiveCommit = async ({
 	const seenPaths = new Set<string>();
 	const verifiedOps: VerifiedRecordOp[] = [];
 	const inverseOps: MstWriteOp[] = [];
-	const covering = new BlockMap();
 
 	for (let i = 0, len = ops.length; i < len; i++) {
 		const op = ops[i]!;
@@ -383,7 +382,7 @@ export const verifyInductiveCommit = async ({
 		// attached, so a malformed tree could still invert to `prevData`. walk them first, which validates each
 		// node's height and key range. Sync v1.1 requires all of these in the CAR
 		if (op.action !== 'update') {
-			mst._collectCovering(path, covering);
+			mst.coveringProof(path);
 		}
 
 		switch (op.action) {
