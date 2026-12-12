@@ -24,8 +24,14 @@ interface LiveFrame {
 const SLACK = 256;
 
 const extendOverlay = (parent: Overlay | null, added: BlockMap, root: CidLink): Overlay => {
-	if (parent === null) {
+	// `root` reaches everything in `added`, so even with all of `parent` copied over, at most half is garbage
+	if (parent === null || parent.blocks.size <= added.size) {
 		const blocks = new CidMap<Uint8Array>();
+		if (parent !== null) {
+			for (const [raw, bytes] of parent.blocks.rawEntries()) {
+				blocks.set(raw, bytes);
+			}
+		}
 		for (const [raw, bytes] of added._rawEntries()) {
 			blocks.set(raw, bytes);
 		}
