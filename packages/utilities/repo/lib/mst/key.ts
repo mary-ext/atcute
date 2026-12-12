@@ -134,21 +134,16 @@ export const encodeKey = (key: string): Uint8Array<ArrayBuffer> => {
 	return bytes;
 };
 
-// FIPS 180-4 round constants and scratch buffers for single-block key height (< 56 bytes)
-const SHA256_K = /* @__PURE__ */ new Int32Array([
-	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
-	0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-	0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
-	0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-	0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
-	0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-	0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-	0xc67178f2,
-]);
-const SHA256_W = /* @__PURE__ */ new Int32Array(64);
-const SHORT_KEY_BUF = /* @__PURE__ */ new Uint8Array(56);
+/**
+ * computes the MST layer height for an encoded key
+ *
+ * @param key UTF-8 key bytes
+ * @returns layer height
+ * @internal
+ */
+export const getKeyHeightBytes = (key: Uint8Array): number => {
+	const hash = toSha256Sync(key);
 
-const heightFromDigest = (hash: Uint8Array): number => {
 	let lz = 0;
 	for (let idx = 0; idx < 32; idx++) {
 		const byte = hash[idx]!;
@@ -162,98 +157,6 @@ const heightFromDigest = (hash: Uint8Array): number => {
 	return lz >>> 1;
 };
 
-// single-block SHA-256 on `buf[0..len)` (len < 56); returns -1 on the 2^-32 chance `h0 === 0`
-const computeSingleBlockHeight = (buf: Uint8Array, len: number): number => {
-	const w = SHA256_W;
-	let i = 0;
-
-	for (; i + 3 < len; i += 4) {
-		w[i >>> 2] = (buf[i]! << 24) | (buf[i + 1]! << 16) | (buf[i + 2]! << 8) | buf[i + 3]!;
-	}
-
-	let tail: number;
-	switch (len & 3) {
-		case 0: {
-			tail = 0x80000000 | 0;
-			break;
-		}
-		case 1: {
-			tail = (buf[i]! << 24) | 0x00800000;
-			break;
-		}
-		case 2: {
-			tail = (buf[i]! << 24) | (buf[i + 1]! << 16) | 0x00008000;
-			break;
-		}
-		default: {
-			tail = (buf[i]! << 24) | (buf[i + 1]! << 16) | (buf[i + 2]! << 8) | 0x80;
-			break;
-		}
-	}
-
-	const tailWord = i >>> 2;
-	w[tailWord] = tail;
-	for (let j = tailWord + 1; j < 15; j++) {
-		w[j] = 0;
-	}
-	w[15] = len << 3;
-
-	for (let t = 16; t < 64; t++) {
-		const x = w[t - 15]!;
-		const y = w[t - 2]!;
-		const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
-		const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
-		w[t] = (w[t - 16]! + s0 + w[t - 7]! + s1) | 0;
-	}
-
-	let a = 0x6a09e667 | 0;
-	let b = 0xbb67ae85 | 0;
-	let c = 0x3c6ef372 | 0;
-	let d = 0xa54ff53a | 0;
-	let e = 0x510e527f | 0;
-	let f = 0x9b05688c | 0;
-	let g = 0x1f83d9ab | 0;
-	let h = 0x5be0cd19 | 0;
-
-	for (let t = 0; t < 64; t++) {
-		const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-		const t1 = (h + S1 + (g ^ (e & (f ^ g))) + SHA256_K[t]! + w[t]!) | 0;
-		const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-		const t2 = (S0 + ((a & b) | (c & (a | b)))) | 0;
-
-		h = g;
-		g = f;
-		f = e;
-		e = (d + t1) | 0;
-		d = c;
-		c = b;
-		b = a;
-		a = (t1 + t2) | 0;
-	}
-
-	const h0 = (0x6a09e667 + a) | 0;
-	return h0 !== 0 ? Math.clz32(h0) >>> 1 : -1;
-};
-
-/**
- * computes the MST layer height directly from UTF-8 key bytes `buf[0..len)`
- *
- * @param buf buffer containing key bytes at offset 0
- * @param len byte length of the key
- * @returns layer height
- * @internal
- */
-export const getKeyHeightBytes = (buf: Uint8Array, len: number): number => {
-	if (len < 56) {
-		const height = computeSingleBlockHeight(buf, len);
-		if (height >= 0) {
-			return height;
-		}
-	}
-
-	return heightFromDigest(toSha256Sync(buf.subarray(0, len)));
-};
-
 /**
  * computes the MST layer height for a key
  *
@@ -261,21 +164,7 @@ export const getKeyHeightBytes = (buf: Uint8Array, len: number): number => {
  * @returns layer height
  */
 export const getKeyHeight = (key: string): number => {
-	const len = key.length;
-	if (len < 56) {
-		let nonAscii = 0;
-		for (let i = 0; i < len; i++) {
-			const c = key.charCodeAt(i);
-			nonAscii |= c;
-			SHORT_KEY_BUF[i] = c;
-		}
-
-		if ((nonAscii & ~0x7f) === 0) {
-			return getKeyHeightBytes(SHORT_KEY_BUF, len);
-		}
-	}
-
-	return heightFromDigest(toSha256Sync(encodeKey(key)));
+	return getKeyHeightBytes(encodeKey(key));
 };
 
 /**

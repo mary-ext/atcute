@@ -456,7 +456,7 @@ const deserializeNodeFast = (buf: Uint8Array, validateHeights: boolean): MSTNode
 		}
 
 		if (validateHeights) {
-			const height = getKeyHeightBytes(KEY_BUF, keyLen);
+			const height = getKeyHeightBytes(KEY_BUF.subarray(0, keyLen));
 			expectedHeight ??= height;
 			if (height !== expectedHeight) {
 				return null;
