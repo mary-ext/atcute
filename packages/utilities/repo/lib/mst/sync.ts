@@ -12,7 +12,7 @@ import {
 	getEmptyBlockMap,
 	isSameCidLink,
 	prepareBatchOps,
-	validateNodeHeights,
+	validateUniformKeyHeights,
 } from './internal.ts';
 import { assertMstKey, getKeyHeight } from './key.ts';
 import { applyPreparedOps } from './mutate.ts';
@@ -344,7 +344,7 @@ export class Mst {
 		const visit = (node: MSTNode, position: NodePosition): void => {
 			validateNodeHeight(node, position);
 			if (this.#trusted) {
-				validateNodeHeights(node);
+				validateUniformKeyHeights(node);
 			}
 
 			const subtrees = node.subtrees;

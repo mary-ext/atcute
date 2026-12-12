@@ -16,7 +16,7 @@ import {
 	getEmptyBlockMap,
 	isSameCidLink,
 	prepareBatchOps,
-	validateNodeHeights,
+	validateUniformKeyHeights,
 } from './internal.ts';
 import { assertMstKey, getKeyHeight } from './key.ts';
 import { type MutationOutcome, NotLoaded, applyPreparedOps } from './mutate.ts';
@@ -316,7 +316,7 @@ export class AsyncMst {
 		for await (const [node, position] of this.#walk()) {
 			validateNodeHeight(node, position);
 			if (this.#trusted) {
-				validateNodeHeights(node);
+				validateUniformKeyHeights(node);
 			}
 		}
 	}

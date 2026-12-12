@@ -89,7 +89,7 @@ export const decodeNodeBlock = (
  * @throws {InvalidMstNodeError} if key heights are inconsistent
  * @internal
  */
-export const validateNodeHeights = (node: MSTNode): void => {
+export const validateUniformKeyHeights = (node: MSTNode): void => {
 	const keys = node.keys;
 	const len = keys.length;
 	if (len <= 1) {
