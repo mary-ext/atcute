@@ -210,7 +210,7 @@ export class CarBlockIndex {
 	/**
 	 * returns a subarray view of the block payload in a slot
 	 *
-	 * @param slot occupied slot, as returned by {@link findSlot}
+	 * @param slot occupied slot, as returned by {@link CarBlockIndex.findSlot}
 	 * @returns block bytes subarray
 	 */
 	bytesAt(slot: number): Uint8Array {
@@ -223,7 +223,7 @@ export class CarBlockIndex {
 	/**
 	 * reconstructs the full {@link CarEntry} for the block in a slot
 	 *
-	 * @param slot occupied slot, as returned by {@link findSlot}
+	 * @param slot occupied slot, as returned by {@link CarBlockIndex.findSlot}
 	 * @returns reconstructed CAR entry
 	 */
 	entryAt(slot: number): CarEntry {

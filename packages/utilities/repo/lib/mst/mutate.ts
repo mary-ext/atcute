@@ -11,8 +11,7 @@ import { MSTNode } from './node.ts';
 import { type NodePosition, childPosition, validateChildNode, validateNodeHeight } from './position.ts';
 
 /**
- * internal control-flow signal thrown when a synchronous mutation hits an uncached block under
- * {@link AsyncMst}
+ * internal control-flow signal thrown when a synchronous mutation hits an uncached block under `AsyncMst`
  *
  * @internal
  */

@@ -16,8 +16,8 @@ interface ScanFrame {
 /**
  * range scan over a tree that leaves the I/O to its callers
  *
- * entries are read from {@link next} until it returns null, after which the node in {@link pending} has to be
- * loaded and passed to {@link enter} to continue.
+ * entries are read from {@link RangeScan.next} until it returns null, after which the node in
+ * {@link RangeScan.pending} has to be loaded and passed to {@link RangeScan.enter} to continue.
  *
  * @internal
  */
@@ -71,7 +71,7 @@ export class RangeScan {
 	/**
 	 * continues the scan into the pending node
 	 *
-	 * @param node loaded node for {@link pending}
+	 * @param node loaded node for {@link RangeScan.pending}
 	 * @throws {InvalidMstNodeError} if the node is invalid for its position
 	 */
 	enter(node: MSTNode): void {
@@ -104,7 +104,8 @@ export class RangeScan {
 	/**
 	 * returns the next entry available without loading another node
 	 *
-	 * @returns `[key, value]` pair, or null if {@link pending} has to be loaded first or the scan is over
+	 * @returns `[key, value]` pair, or null if {@link RangeScan.pending} has to be loaded first or the scan is
+	 *   over
 	 */
 	next(): [key: string, value: CidLink] | null {
 		const { lower, upper, reverse } = this.#range;

@@ -227,7 +227,7 @@ const createRecordEntry = (index: CarBlockIndex, key: string, cid: CidLink): Rep
 };
 
 /**
- * creates a reader over an indexed CAR whose blocks have already been verified, or intentionally weren't
+ * creates a reader over an indexed CAR whose blocks have already been verified (or skipped)
  *
  * @param index CAR block index
  * @param commit root commit
@@ -241,7 +241,7 @@ export const createRepoReader = (
 	commit: Commit,
 	commitCid: CidLink,
 	options: {
-		/** skip validating that MST keys are at the right height when reading from the MST handle */
+		/** skip validating MST key heights when reading from the MST handle */
 		trusted: boolean;
 	},
 ): SyncRepoReader => {
@@ -287,8 +287,7 @@ export const createRepoReader = (
 /**
  * reads a repository CAR from a buffer
  *
- * does not verify the commit signature or that MST keys are at the right height; use `verifyRepo` for full
- * verification.
+ * does not verify the commit signature or MST key heights; use `verifyRepo` for full verification.
  *
  * @param buf CAR bytes
  * @param options reader options

@@ -33,8 +33,8 @@ interface DiffSide {
  * reached at the same time. dropping the nodes that show up on both sides of a layer is therefore enough to
  * be left with exactly the ones that differ.
  *
- * the nodes in {@link base} and {@link target} have to be loaded and passed to {@link advance} until
- * {@link done}.
+ * the nodes in {@link TreeDiff.base} and {@link TreeDiff.target} have to be loaded and passed to
+ * {@link TreeDiff.advance} until {@link TreeDiff.done}.
  *
  * @internal
  */
@@ -72,10 +72,10 @@ export class TreeDiff {
 	/**
 	 * continues the comparison into the next layer
 	 *
-	 * @param baseNodes loaded nodes for {@link base}
-	 * @param targetNodes loaded nodes for {@link target}
+	 * @param baseNodes loaded nodes for {@link TreeDiff.base}
+	 * @param targetNodes loaded nodes for {@link TreeDiff.target}
 	 * @throws {InvalidMstNodeError} if a node is invalid for its position
-	 * @throws {VisitedCidError} if a shared node is linked more than once
+	 * @throws {VisitedCidError} if a node is linked more than once at the same layer
 	 */
 	advance(baseNodes: readonly MSTNode[], targetNodes: readonly MSTNode[]): void {
 		const base = this.#base;

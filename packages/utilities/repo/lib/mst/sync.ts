@@ -293,7 +293,7 @@ export class Mst {
 	 * @returns new node blocks, removed node CIDs, and record deltas
 	 * @throws {MissingBlockError} if a required node block is missing
 	 * @throws {BlockMismatchError} if a block does not match its CID
-	 * @throws {VisitedCidError} if a node shared by both trees is linked more than once
+	 * @throws {VisitedCidError} if a node is linked more than once at the same layer
 	 * @throws {InvalidMstNodeError} if a node is invalid or linked more than once
 	 */
 	diff(other: Mst): MstDiffResult {

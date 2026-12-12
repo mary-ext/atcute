@@ -217,7 +217,7 @@ export interface ExportRepoCarOptions {
 	 */
 	verifyBlocks?: boolean;
 	/**
-	 * skip validating that MST keys are at the right height
+	 * skip validating MST key heights (key order is still checked)
 	 *
 	 * @default false
 	 */
@@ -237,7 +237,7 @@ export interface ExportRepoCarAsyncOptions {
 	 */
 	verifyBlocks?: boolean;
 	/**
-	 * skip validating that MST keys are at the right height
+	 * skip validating MST key heights (key order is still checked)
 	 *
 	 * @default false
 	 */

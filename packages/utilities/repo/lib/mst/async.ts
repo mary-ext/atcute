@@ -51,7 +51,11 @@ interface WalkFrame {
 	below: WalkFrame | null;
 }
 
-/** asynchronous read-only MST handle backed by an {@link AsyncBlockSource} */
+/**
+ * asynchronous read-only MST handle backed by an {@link AsyncBlockSource}
+ *
+ * concurrent reads are batched through `AsyncBlockSource.getMany` when available.
+ */
 export class AsyncMst {
 	readonly #source: AsyncBlockSource;
 	readonly #batchedSource: BatchedSource;
@@ -114,8 +118,6 @@ export class AsyncMst {
 
 	/**
 	 * looks up the value CID for a key
-	 *
-	 * lookups made at the same time are read together through `getMany`.
 	 *
 	 * @param key MST key (`collection/rkey`)
 	 * @returns value CID, or null if absent
@@ -280,7 +282,7 @@ export class AsyncMst {
 	 * @returns new node blocks, removed node CIDs, and record deltas
 	 * @throws {MissingBlockError} if a required node block is missing
 	 * @throws {BlockMismatchError} if a block does not match its CID
-	 * @throws {VisitedCidError} if a node shared by both trees is linked more than once
+	 * @throws {VisitedCidError} if a node is linked more than once at the same layer
 	 * @throws {InvalidMstNodeError} if a node is invalid or linked more than once
 	 */
 	async diff(other: AsyncMst): Promise<MstDiffResult> {

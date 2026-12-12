@@ -119,17 +119,25 @@ for (const [key, cid] of next.entries({
 }
 ```
 
-blocks are checked against their CIDs, and nodes are checked to be valid for an MST, including
-whether keys are at the right height. both involve a fair amount of hashing, which you can opt out
-of for storage that only has blocks you've already verified:
+by default, reads hash every block against its CID and every key to verify its MST height. for
+already-verified storage, you can opt out of both:
 
 ```ts
 const tree = Mst.open(blockSource, commit.data, { verifyBlocks: false, trusted: true });
 ```
 
-for async block sources, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API. it combines
-concurrent reads through `AsyncBlockSource.getMany` if available, so looking up multiple keys with
-`Promise.all` takes as many round trips as it does for a single one.
+for async block sources, `AsyncMst` from `@atcute/repo/mst/async` mirrors the same API and batches
+concurrent reads through `AsyncBlockSource.getMany` when available:
+
+```ts
+import { AsyncMst } from '@atcute/repo/mst/async';
+
+const tree = AsyncMst.open(asyncBlockSource, commit.data);
+const [profile, post] = await Promise.all([
+	tree.get('app.bsky.actor.profile/self'),
+	tree.get('app.bsky.feed.post/3k...'),
+]);
+```
 
 for bulk imports or rebuilds from pre-sorted entries, `buildMstFromEntries` builds a tree in a
 single pass:

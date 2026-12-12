@@ -96,7 +96,7 @@ export const validateNodeBounds = (node: MSTNode, position: NodePosition): void 
  *
  * @param node node to validate
  * @param position expected position
- * @throws {InvalidMstNodeError} if the heights don't match
+ * @throws {InvalidMstNodeError} if the heights do not match
  * @internal
  */
 export const validateNodeHeight = (node: MSTNode, position: NodePosition): void => {
