@@ -190,13 +190,32 @@ describe('AtprotoWebDidDocumentResolver', () => {
 		expect(doc).toEqual(EXAMPLE_DOCUMENT);
 	});
 
-	it('rejects DIDs with paths', async () => {
+	it('resolves localhost over http', async () => {
+		const resolver = new AtprotoWebDidDocumentResolver({
+			async fetch(input, init) {
+				expect(new Request(input, init).url).toBe('http://localhost:3000/.well-known/did.json');
+
+				return Response.json({ ...EXAMPLE_DOCUMENT, id: 'did:web:localhost%3A3000' });
+			},
+		});
+
+		const doc = await resolver.resolve('did:web:localhost%3A3000');
+		expect(doc.id).toBe('did:web:localhost%3A3000');
+	});
+
+	it.each([
+		'did:web:zio.sh:foo',
+		'did:web:zio.sh%2Ffoo%3F',
+		'did:web:user%40zio.sh',
+		'did:web:zio.sh%3A8443',
+		'did:web:127.0.0.1',
+	] as const)('rejects %s as unsupported by atproto', async (did) => {
 		const resolver = new AtprotoWebDidDocumentResolver({
 			async fetch() {
 				expect.fail('should not have been fetched');
 			},
 		});
 
-		await expect(resolver.resolve('did:web:zio.sh:foo')).rejects.toThrow(ImproperDidError);
+		await expect(resolver.resolve(did)).rejects.toThrow(ImproperDidError);
 	});
 });

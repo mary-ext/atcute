@@ -1,4 +1,4 @@
-import { type DidDocument, webDidToDocumentUrl } from '@atcute/identity';
+import { type DidDocument, isAtprotoWebDid, webDidToDocumentUrl } from '@atcute/identity';
 import type { Did } from '@atcute/lexicons/syntax';
 import { FailedResponseError } from '@atcute/util-fetch';
 
@@ -67,16 +67,15 @@ export class AtprotoWebDidDocumentResolver implements DidDocumentResolver<'web'>
 			throw new err.UnsupportedDidMethodError(did);
 		}
 
-		const [host, ...paths] = did.slice(8).split(':').map(decodeURIComponent);
-		const url = new URL(`https://${host}/.well-known/did.json`);
-
-		if (paths.length > 0) {
+		if (!isAtprotoWebDid(did)) {
 			throw new err.ImproperDidError(did);
 		}
 
 		let json: DidDocument;
 
 		try {
+			const url = webDidToDocumentUrl(did);
+
 			const response = await (0, this.#fetch)(url, {
 				signal: options?.signal,
 				cache: options?.noCache ? 'no-cache' : undefined,
