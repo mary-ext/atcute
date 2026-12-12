@@ -1,5 +1,4 @@
 import type { CarEntry } from '@atcute/car';
-import * as CAR from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 
@@ -64,8 +63,8 @@ export interface VerifyRecordOptions {
 	collection: string;
 	/** target record key */
 	rkey: string;
-	/** signing key to verify the commit signature */
-	publicKey?: CommitVerifier;
+	/** signing key to verify the commit signature, or null to skip signature verification */
+	publicKey: CommitVerifier | null;
 	/** CAR archive bytes */
 	carBytes: Uint8Array;
 }
@@ -94,8 +93,8 @@ export interface VerifyInductiveCommitOptions {
 	did?: string;
 	/** expected commit revision */
 	rev?: string;
-	/** signing key to verify the commit signature */
-	publicKey?: CommitVerifier;
+	/** signing key to verify the commit signature, or null to skip signature verification */
+	publicKey: CommitVerifier | null;
 }
 
 /** verified operation returned by {@link verifyInductiveCommit} */
@@ -180,7 +179,7 @@ export interface VerifiedInductiveCommit {
  * @throws {InvalidProofError} if the CAR has no roots or blocks
  * @throws {MissingBlockError} if the commit block, a path MST node, or the record block is missing
  * @throws {InvalidMstNodeError} if a descended MST node is malformed or violates key bounds
- * @throws {CAR.CarBlockMismatchError} if a descended block does not match its CID
+ * @throws {BlockMismatchError} if a descended block does not match its CID
  */
 export const verifyRecordProof = async ({
 	did,
@@ -215,11 +214,8 @@ export const verifyRecordProof = async ({
 		throw new CommitVerificationError(`did in commit does not match expected did`);
 	}
 
-	if (publicKey) {
-		const valid = await verifyCommitSignature(commit, publicKey);
-		if (!valid) {
-			throw new CommitVerificationError(`signature verification failed`);
-		}
+	if (publicKey !== null) {
+		await verifyCommitSignature(commit, publicKey);
 	}
 
 	const found = descend(lookup, commit.data, targetKey);
@@ -254,7 +250,7 @@ export const verifyRecordProof = async ({
  * @throws {InvalidProofError} if the proof is empty or the record is proven absent
  * @throws {MissingBlockError} if the commit block, a path MST node, or the record block is missing
  * @throws {InvalidMstNodeError} if a descended MST node is malformed or violates key bounds
- * @throws {CAR.CarBlockMismatchError} if a descended block does not match its CID
+ * @throws {BlockMismatchError} if a descended block does not match its CID
  */
 export const verifyRecord = async (options: VerifyRecordOptions): Promise<VerifiedRecord> => {
 	const result = await verifyRecordProof(options);
@@ -315,11 +311,8 @@ export const verifyInductiveCommit = async ({
 		throw new CommitVerificationError(`rev in commit does not match expected rev`);
 	}
 
-	if (publicKey !== undefined) {
-		const valid = await verifyCommitSignature(commit, publicKey);
-		if (!valid) {
-			throw new CommitVerificationError(`signature verification failed`);
-		}
+	if (publicKey !== null) {
+		await verifyCommitSignature(commit, publicKey);
 	}
 
 	const expectedPrevData = prevData ?? EMPTY_NODE_CID;
@@ -482,7 +475,7 @@ const loadVerified = (lookup: CarBlockLookup, link: CidLink): CarEntry | undefin
 	const cidBytes = assertDagCborCid(link);
 	const entry = lookup.getCarEntry(cidBytes);
 	if (entry !== undefined) {
-		CAR.verifyBlock(entry.cid, entry.bytes);
+		verifyBlockBytes(link, entry.bytes);
 	}
 
 	return entry;

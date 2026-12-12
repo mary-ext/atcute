@@ -121,15 +121,18 @@ export const signCommit = async (unsigned: UnsignedCommit, signer: CommitSigner)
  * @param commit signed commit
  * @param publicKey public key verifier
  * @param options verification options
- * @returns true if the signature is valid
+ * @throws {CommitVerificationError} if the signature is invalid
  */
 export const verifyCommitSignature = async (
 	commit: Commit,
 	publicKey: CommitVerifier,
 	options?: VerifyOptions,
-): Promise<boolean> => {
+): Promise<void> => {
 	const { sig, ...unsigned } = commit;
 	const data = CBOR.encode(unsigned);
 
-	return await publicKey.verify(CBOR.fromBytes(sig), data, options);
+	const valid = await publicKey.verify(CBOR.fromBytes(sig), data, options);
+	if (!valid) {
+		throw new CommitVerificationError(`signature verification failed`);
+	}
 };

@@ -38,14 +38,16 @@ describe('commit codec & signing', () => {
 		expect(decoded.data.$link).toBe(EMPTY_NODE_CID.$link);
 		expect(decoded.prev).toBeNull();
 
-		expect(await verifyCommitSignature(decoded, keypair)).toBe(true);
+		await expect(verifyCommitSignature(decoded, keypair)).resolves.toBeUndefined();
 
 		// tampered commit fails signature verification
-		expect(await verifyCommitSignature({ ...decoded, rev: '3l5q5fjentc2e' }, keypair)).toBe(false);
+		await expect(verifyCommitSignature({ ...decoded, rev: '3l5q5fjentc2e' }, keypair)).rejects.toThrow(
+			CommitVerificationError,
+		);
 
 		// wrong key fails signature verification
 		const otherKey = await createKey();
-		expect(await verifyCommitSignature(decoded, otherKey)).toBe(false);
+		await expect(verifyCommitSignature(decoded, otherKey)).rejects.toThrow(CommitVerificationError);
 	});
 
 	it('throws CommitVerificationError when decoding invalid commit bytes', () => {

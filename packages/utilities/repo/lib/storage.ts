@@ -144,8 +144,15 @@ export class BlockMap implements SyncBlockSource, Iterable<CarBlock> {
 		}
 
 		const car = CAR.fromUint8Array(plain, options);
-		for (const entry of car) {
-			blocks.#setRaw(entry.cid.bytes, entry.bytes);
+		try {
+			for (const entry of car) {
+				blocks.#setRaw(entry.cid.bytes, entry.bytes);
+			}
+		} catch (err) {
+			if (err instanceof CAR.CarBlockMismatchError) {
+				throw new BlockMismatchError(err.cid, err.actual);
+			}
+			throw err;
 		}
 
 		return {

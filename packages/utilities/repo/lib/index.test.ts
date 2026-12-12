@@ -1,4 +1,4 @@
-import { CarBlockMismatchError, writeCarStream } from '@atcute/car';
+import { writeCarStream } from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import { toBytes } from '@atcute/cbor';
 import * as CID from '@atcute/cid';
@@ -9,6 +9,7 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
+	BlockMismatchError,
 	CommitVerificationError,
 	InvalidMstKeyError,
 	InvalidMstNodeError,
@@ -335,14 +336,14 @@ describe('block verification', () => {
 	it('fromUint8Array rejects a record that does not match its cid', async () => {
 		const { car, record } = await buildDuplicateCidCar();
 
-		expect(() => Array.from(fromUint8Array(tamper(car, record)))).toThrow(CarBlockMismatchError);
+		expect(() => Array.from(fromUint8Array(tamper(car, record)))).toThrow(BlockMismatchError);
 	});
 
 	it('fromStream rejects a record that does not match its cid', async () => {
 		const { car, record } = await buildDuplicateCidCar();
 
 		await using repo = fromStream(new Blob([tamper(car, record)]).stream());
-		await expect(Array.fromAsync(repo)).rejects.toThrow(CarBlockMismatchError);
+		await expect(Array.fromAsync(repo)).rejects.toThrow(BlockMismatchError);
 	});
 
 	it('fromUint8Array can skip verification', async () => {
@@ -369,7 +370,7 @@ describe('block verification', () => {
 		expect(() => Array.from(fromUint8Array(car))).toThrow(RepoError);
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(RepoError);
 		await expect(
-			verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' }),
+			verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa', publicKey: null }),
 		).rejects.toThrow(RepoError);
 	});
 });
@@ -704,7 +705,12 @@ describe('verifyRecord', () => {
 			[{ cid: recordCid.bytes, data: recordData }],
 		);
 
-		const result = await verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' });
+		const result = await verifyRecord({
+			carBytes: car,
+			collection: 'app.bsky.feed.post',
+			rkey: 'aaaa',
+			publicKey: null,
+		});
 
 		expect(result.cid.$link).toBe(toString(recordCid));
 		expect(result.bytes).toEqual(recordData);
@@ -717,7 +723,12 @@ describe('verifyRecord', () => {
 	it('descends sub-trees to find a nested record', async () => {
 		const car = await buildDeepCar(3);
 
-		const result = await verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' });
+		const result = await verifyRecord({
+			carBytes: car,
+			collection: 'app.bsky.feed.post',
+			rkey: 'aaaa',
+			publicKey: null,
+		});
 
 		expect(result.record).toEqual({ $type: 'app.bsky.feed.post' });
 	});
@@ -729,7 +740,7 @@ describe('verifyRecord', () => {
 		);
 
 		await expect(
-			verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'zzzz' }),
+			verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'zzzz', publicKey: null }),
 		).rejects.toThrow(InvalidProofError);
 	});
 
@@ -740,8 +751,8 @@ describe('verifyRecord', () => {
 		);
 
 		await expect(
-			verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' }),
-		).rejects.toThrow(CarBlockMismatchError);
+			verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa', publicKey: null }),
+		).rejects.toThrow(BlockMismatchError);
 	});
 
 	it('ignores mismatched blocks off the descended path', async () => {
@@ -754,7 +765,12 @@ describe('verifyRecord', () => {
 			],
 		);
 
-		const result = await verifyRecord({ carBytes: car, collection: 'app.bsky.feed.post', rkey: 'aaaa' });
+		const result = await verifyRecord({
+			carBytes: car,
+			collection: 'app.bsky.feed.post',
+			rkey: 'aaaa',
+			publicKey: null,
+		});
 		expect(result.cid.$link).toBe(CID.toString(recordCid));
 	});
 
@@ -770,6 +786,7 @@ describe('verifyRecord', () => {
 				collection: 'app.bsky.feed.post',
 				rkey: 'aaaa',
 				did: 'did:plc:someoneelse',
+				publicKey: null,
 			}),
 		).rejects.toThrow(CommitVerificationError);
 	});

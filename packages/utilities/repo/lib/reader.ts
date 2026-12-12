@@ -51,7 +51,7 @@ const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): R
  * @param options reader options
  * @returns repository reader
  * @throws {RepoError} if the repository structure is invalid
- * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
+ * @throws {BlockMismatchError} if a block does not match its CID
  */
 export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): SyncRepoReader => {
 	const { roots, lookup, blockCount } = openCarLookup(buf, options);

@@ -6,7 +6,13 @@ import * as CID from '@atcute/cid';
 import { Queue } from '@mary-ext/ds-queue';
 
 import { decodeCommit } from './commit.ts';
-import { InvalidMstNodeError, MissingBlockError, RepoError, VisitedCidError } from './errors.ts';
+import {
+	BlockMismatchError,
+	InvalidMstNodeError,
+	MissingBlockError,
+	RepoError,
+	VisitedCidError,
+} from './errors.ts';
 import { MAX_MST_DEPTH, parseMstKey } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
 import { assertDagCborCid } from './storage.ts';
@@ -117,7 +123,7 @@ export const repoEntryTransform = (
  * @param options reader options
  * @returns streaming repository reader
  * @throws {RepoError} if the repository structure is invalid
- * @throws {CAR.CarBlockMismatchError} if a block does not match its CID
+ * @throws {BlockMismatchError} if a block does not match its CID
  */
 export const fromStream = (
 	stream: ReadableStream<Uint8Array>,
@@ -229,7 +235,15 @@ export const fromStream = (
 			return false;
 		}
 
-		const next = await carIter.next();
+		let next: IteratorResult<CarEntry>;
+		try {
+			next = await carIter.next();
+		} catch (err) {
+			if (err instanceof CAR.CarBlockMismatchError) {
+				throw new BlockMismatchError(err.cid, err.actual);
+			}
+			throw err;
+		}
 		if (next.done) {
 			eof = true;
 			return false;

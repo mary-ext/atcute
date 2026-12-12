@@ -109,7 +109,12 @@ describe('verifyRecordProof', () => {
 		// 3. missing MST path node throws MissingBlockError (NOT status: 'absent')
 		const missingNodeCar = CAR.writeCar([c1.cid], new BlockMap([[c1.cid, c1.commitBytes]]));
 		await expect(
-			verifyRecordProof({ carBytes: missingNodeCar, collection: 'app.bsky.feed.post', rkey: 'bbbb' }),
+			verifyRecordProof({
+				carBytes: missingNodeCar,
+				collection: 'app.bsky.feed.post',
+				rkey: 'bbbb',
+				publicKey: null,
+			}),
 		).rejects.toThrow(MissingBlockError);
 
 		// 4. missing record block throws MissingBlockError (NOT status: 'absent')
@@ -117,7 +122,12 @@ describe('verifyRecordProof', () => {
 		incBlocks.delete(c1.ops[0]!.cid!);
 		const missingRecCar = CAR.writeCar([c1.cid], incBlocks);
 		await expect(
-			verifyRecordProof({ carBytes: missingRecCar, collection: 'app.bsky.feed.post', rkey: 'aaaa' }),
+			verifyRecordProof({
+				carBytes: missingRecCar,
+				collection: 'app.bsky.feed.post',
+				rkey: 'aaaa',
+				publicKey: null,
+			}),
 		).rejects.toThrow(MissingBlockError);
 
 		// 5. child key violating parent (lpath, rpath) bounds throws InvalidMstNodeError
@@ -142,7 +152,12 @@ describe('verifyRecordProof', () => {
 			]),
 		);
 		await expect(
-			verifyRecordProof({ carBytes: badCar, collection: 'app.bsky.feed.post', rkey: 'aaaa' }),
+			verifyRecordProof({
+				carBytes: badCar,
+				collection: 'app.bsky.feed.post',
+				rkey: 'aaaa',
+				publicKey: null,
+			}),
 		).rejects.toThrow(InvalidMstNodeError);
 	});
 });
@@ -244,20 +259,42 @@ describe('verifyInductiveCommit', () => {
 
 		// wrong DID / rev
 		await expect(
-			verifyInductiveCommit({ blocks: c2Car, ops: c2.ops, prevData: c1.data, did: 'did:plc:other' }),
+			verifyInductiveCommit({
+				blocks: c2Car,
+				ops: c2.ops,
+				prevData: c1.data,
+				did: 'did:plc:other',
+				publicKey: null,
+			}),
 		).rejects.toThrow(CommitVerificationError);
 		await expect(
-			verifyInductiveCommit({ blocks: c2Car, ops: c2.ops, prevData: c1.data, rev: 'wrongrev' }),
+			verifyInductiveCommit({
+				blocks: c2Car,
+				ops: c2.ops,
+				prevData: c1.data,
+				rev: 'wrongrev',
+				publicKey: null,
+			}),
 		).rejects.toThrow(CommitVerificationError);
 
 		// wrong prevData
 		await expect(
-			verifyInductiveCommit({ blocks: c2Car, ops: c2.ops, prevData: EMPTY_NODE_CID }),
+			verifyInductiveCommit({
+				blocks: c2Car,
+				ops: c2.ops,
+				prevData: EMPTY_NODE_CID,
+				publicKey: null,
+			}),
 		).rejects.toThrow(InvalidProofError);
 
 		// duplicate op path
 		await expect(
-			verifyInductiveCommit({ blocks: c1Car, ops: [c1.ops[0]!, c1.ops[0]!], prevData: null }),
+			verifyInductiveCommit({
+				blocks: c1Car,
+				ops: [c1.ops[0]!, c1.ops[0]!],
+				prevData: null,
+				publicKey: null,
+			}),
 		).rejects.toThrow(InvalidProofError);
 
 		// genesis commit cannot contain update/delete
@@ -266,13 +303,14 @@ describe('verifyInductiveCommit', () => {
 				blocks: c2Car,
 				ops: c2.ops,
 				prevData: null,
+				publicKey: null,
 			}),
 		).rejects.toThrow(InvalidProofError);
 
 		// 0-op commit with mismatched data
-		await expect(verifyInductiveCommit({ blocks: c2Car, ops: [], prevData: c1.data })).rejects.toThrow(
-			InvalidProofError,
-		);
+		await expect(
+			verifyInductiveCommit({ blocks: c2Car, ops: [], prevData: c1.data, publicKey: null }),
+		).rejects.toThrow(InvalidProofError);
 
 		// missing record block in CAR
 		const missingRecordBlocks = new BlockMap(c1.relevantBlocks.entries());
@@ -282,6 +320,7 @@ describe('verifyInductiveCommit', () => {
 				blocks: CAR.writeCar([c1.cid], missingRecordBlocks),
 				ops: c1.ops,
 				prevData: null,
+				publicKey: null,
 			}),
 		).rejects.toThrow(MissingBlockError);
 
@@ -293,6 +332,7 @@ describe('verifyInductiveCommit', () => {
 				blocks: CAR.writeCar([c1.cid], tamperedBlocks),
 				ops: c1.ops,
 				prevData: null,
+				publicKey: null,
 			}),
 		).rejects.toThrow(BlockMismatchError);
 
@@ -305,6 +345,7 @@ describe('verifyInductiveCommit', () => {
 					c2.ops[1]!,
 				],
 				prevData: c1.data,
+				publicKey: null,
 			}),
 		).rejects.toThrow(InvalidProofError);
 	});

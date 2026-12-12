@@ -4,6 +4,8 @@ import * as CID from '@atcute/cid';
 
 import { describe, expect, it } from 'vitest';
 
+import { BlockMismatchError } from '../errors.ts';
+
 import { CarBlockIndex } from './car-index.ts';
 
 describe('CarBlockIndex', () => {
@@ -108,10 +110,10 @@ describe('CarBlockIndex', () => {
 		expect(index.getBytes(largeCid)).toEqual(largeData);
 		expect(index.getBytes(rawCid)).toEqual(rawData);
 
-		// tampering with a block payload throws CarBlockMismatchError when verifyBlocks is true
+		// tampering with a block payload throws BlockMismatchError when verifyBlocks is true
 		const tampered = carBytes.slice();
 		tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0xff;
-		expect(() => CarBlockIndex.fromCar(tampered, { verifyBlocks: true })).toThrow(CAR.CarBlockMismatchError);
+		expect(() => CarBlockIndex.fromCar(tampered, { verifyBlocks: true })).toThrow(BlockMismatchError);
 		expect(CarBlockIndex.fromCar(tampered, { verifyBlocks: false }).index.size).toBe(3);
 	});
 

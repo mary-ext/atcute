@@ -4,6 +4,8 @@ import type { CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
 import { toSha256Sync } from '@atcute/uint8array';
 
+import { BlockMismatchError } from '../errors.ts';
+
 import { CidMap } from './cid-map.ts';
 import { hashCidWords, readCidU32 } from './cid-set.ts';
 
@@ -55,9 +57,16 @@ export const openCarLookup = (
 	const map = new CidMap<CarEntry>();
 	let blockCount = 0;
 
-	for (const entry of car) {
-		map.set(entry.cid.bytes, entry);
-		blockCount++;
+	try {
+		for (const entry of car) {
+			map.set(entry.cid.bytes, entry);
+			blockCount++;
+		}
+	} catch (err) {
+		if (err instanceof CAR.CarBlockMismatchError) {
+			throw new BlockMismatchError(err.cid, err.actual);
+		}
+		throw err;
 	}
 
 	return {
@@ -119,7 +128,7 @@ export class CarBlockIndex {
 	 * @param options verification options
 	 * @returns CAR roots, populated index, and total block count (including duplicates)
 	 * @throws {RangeError} if the buffer exceeds `CAR_INDEX_MAX_BYTES` or has malformed CAR/CID framing
-	 * @throws {CAR.CarBlockMismatchError} if `verifyBlocks` is true and a block fails hash verification
+	 * @throws {BlockMismatchError} if `verifyBlocks` is true and a block fails hash verification
 	 */
 	static fromCar(
 		buf: Uint8Array,
@@ -486,7 +495,7 @@ const verifyCarBlock = (
 		if (actual[i] !== buf[cidStart + 4 + i]) {
 			const expectedStr = CID.toString(CID.decode(buf.subarray(cidStart, bytesStart)));
 			const actualStr = CID.toString(CID.fromDigest(codec, actual));
-			throw new CAR.CarBlockMismatchError(expectedStr, actualStr);
+			throw new BlockMismatchError(expectedStr, actualStr);
 		}
 	}
 };
