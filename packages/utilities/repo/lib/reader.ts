@@ -9,7 +9,7 @@ import { RangeScan } from './mst/scan.ts';
 import { Mst } from './mst/sync.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, type CommitOp, RepoEntry, type RepoReaderOptions } from './types.ts';
-import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
+import { CarBlockIndex } from './utils/car-index.ts';
 
 export type { CommitOp };
 
@@ -108,13 +108,13 @@ export const readCommitOps = ({
 	ops,
 	verifyBlocks = true,
 }: ReadCommitOpsOptions): ReadCommitOpsResult => {
-	const { roots, lookup } = openCarLookup(blocks, { verifyBlocks: false });
+	const { roots, index } = CarBlockIndex.fromCar(blocks, { verifyBlocks: false });
 	if (roots.length < 1) {
 		throw new RepoError(`expected at least 1 root in the car archive; got=${roots.length}`);
 	}
 
 	const readBlock = (cid: CidLink, role: string): Uint8Array => {
-		const bytes = lookup.getBytes(assertDagCborCid(cid));
+		const bytes = index.getBytes(assertDagCborCid(cid));
 		if (bytes === null) {
 			throw new MissingBlockError(cid.$link, role);
 		}
@@ -215,10 +215,10 @@ export interface SyncRepoReader {
 	[Symbol.iterator](): IterableIterator<RepoEntry>;
 }
 
-const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): RepoEntry => {
+const createRecordEntry = (index: CarBlockIndex, key: string, cid: CidLink): RepoEntry => {
 	const slash = key.indexOf('/');
 	const cidBytes = assertDagCborCid(cid);
-	const carEntry = lookup.getCarEntry(cidBytes);
+	const carEntry = index.getCarEntry(cidBytes);
 	if (carEntry === undefined) {
 		throw new MissingBlockError(cid.$link, 'record');
 	}
@@ -235,6 +235,7 @@ const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): R
  * @param buf CAR bytes
  * @param options reader options
  * @returns repository reader
+ * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
  * @throws {RepoError} if the CAR has no roots or fewer than 2 blocks
  * @throws {CommitVerificationError} if the root block is not a valid v3 commit
  * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
@@ -243,7 +244,7 @@ const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): R
  *   during iteration
  */
 export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): SyncRepoReader => {
-	const { roots, lookup, blockCount } = openCarLookup(buf, options);
+	const { roots, index, blockCount } = CarBlockIndex.fromCar(buf, options);
 
 	if (roots.length < 1) {
 		throw new RepoError(`expected at least 1 root in the car archive; got=${roots.length}`);
@@ -255,7 +256,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 	}
 
 	const commitCid = roots[0]!;
-	const commitBytes = lookup.getBytes(assertDagCborCid(commitCid));
+	const commitBytes = index.getBytes(assertDagCborCid(commitCid));
 	if (commitBytes === null) {
 		throw new MissingBlockError(commitCid.$link, 'commit');
 	}
@@ -270,11 +271,11 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 		commitCid,
 
 		get blocks(): BlockMap {
-			return (blocks ??= BlockMap._fromCarLookup(lookup));
+			return (blocks ??= BlockMap._fromCarIndex(index));
 		},
 
 		get tree(): Mst {
-			// blocks were already verified (or intentionally skipped) during `openCarLookup`
+			// blocks were already verified (or intentionally skipped) while indexing the CAR
 			return (tree ??= Mst.open(this.blocks, commit.data, { verifyBlocks: false }));
 		},
 
@@ -283,7 +284,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 
 			while (scan.pending !== null) {
 				const cid = scan.pending;
-				const bytes = lookup.getBytes(assertDagCborCid(cid));
+				const bytes = index.getBytes(assertDagCborCid(cid));
 				if (bytes === null) {
 					throw new MissingBlockError(cid.$link, 'mst-node');
 				}
@@ -292,7 +293,7 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 
 				let entry: [key: string, value: CidLink] | null;
 				while ((entry = scan.next()) !== null) {
-					yield createRecordEntry(lookup, entry[0], entry[1]);
+					yield createRecordEntry(index, entry[0], entry[1]);
 				}
 			}
 		},

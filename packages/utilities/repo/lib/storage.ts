@@ -5,12 +5,7 @@ import * as CID from '@atcute/cid';
 import { toSha256Sync } from '@atcute/uint8array';
 
 import { BlockMismatchError, RepoError } from './errors.ts';
-import {
-	CAR_INDEX_MAX_BYTES,
-	CarBlockIndex,
-	type CarBlockLookup,
-	toPlainUint8Array,
-} from './utils/car-index.ts';
+import { CarBlockIndex } from './utils/car-index.ts';
 import { CidMap } from './utils/cid-map.ts';
 import type { CidSet } from './utils/cid-set.ts';
 
@@ -140,6 +135,7 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 	 * @param carBytes CAR v1 bytes
 	 * @param options reader options
 	 * @returns root CIDs and block map
+	 * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
 	 * @throws {BlockMismatchError} if a block does not match its CID
 	 */
 	static fromCar(
@@ -153,66 +149,35 @@ export class BlockMap implements SyncBlockSource, Iterable<[cid: CidLink, bytes:
 			verifyBlocks?: boolean;
 		},
 	): { roots: CidLink[]; blocks: BlockMap } {
-		const plain = toPlainUint8Array(carBytes);
-		const blocks = new BlockMap();
-
-		if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
-			const { roots, index } = CarBlockIndex.fromCar(plain, options);
-			blocks.#base = index;
-			blocks.#size = index.size;
-			return { roots, blocks };
-		}
-
-		const car = CAR.fromUint8Array(plain, options);
-		try {
-			for (const entry of car) {
-				blocks.#setRaw(entry.cid.bytes, entry.bytes);
-			}
-		} catch (err) {
-			if (err instanceof CAR.CarBlockMismatchError) {
-				throw new BlockMismatchError(err.cid, err.actual);
-			}
-			throw err;
-		}
-
-		return {
-			roots: car.roots,
-			blocks,
-		};
+		const { roots, index } = CarBlockIndex.fromCar(carBytes, options);
+		return { roots, blocks: BlockMap._fromCarIndex(index) };
 	}
 
 	/**
-	 * wraps an already-indexed {@link CarBlockLookup} into a {@link BlockMap} without copying
+	 * wraps an already-indexed CAR archive into a {@link BlockMap} without copying
 	 *
-	 * @param lookup indexed CAR block lookup
-	 * @returns block map backed by `lookup`
+	 * @param index CAR block index
+	 * @returns block map backed by `index`
 	 * @internal
 	 */
-	static _fromCarLookup(lookup: CarBlockLookup): BlockMap {
+	static _fromCarIndex(index: CarBlockIndex): BlockMap {
 		const blocks = new BlockMap();
-		if (lookup instanceof CarBlockIndex) {
-			blocks.#base = lookup;
-			blocks.#size = lookup.size;
-			return blocks;
-		}
-
-		for (const [rawCid, bytes] of lookup.rawEntries()) {
-			blocks.#setRaw(rawCid, bytes);
-		}
+		blocks.#base = index;
+		blocks.#size = index.size;
 		return blocks;
 	}
 
 	/**
-	 * builds a {@link BlockMap} containing only the blocks in `lookup` whose raw CIDs appear in `keep`
+	 * builds a {@link BlockMap} containing only the blocks in `index` whose raw CIDs appear in `keep`
 	 *
-	 * @param lookup indexed CAR block lookup
+	 * @param index CAR block index
 	 * @param keep set of raw 36-byte CIDs to retain
 	 * @returns filtered block map
 	 * @internal
 	 */
-	static _fromFilteredCarLookup(lookup: CarBlockLookup, keep: CidSet): BlockMap {
+	static _fromFilteredCarIndex(index: CarBlockIndex, keep: CidSet): BlockMap {
 		const blocks = new BlockMap();
-		for (const [rawCid, bytes] of lookup.rawEntries()) {
+		for (const [rawCid, bytes] of index.rawEntries()) {
 			if (keep.has(rawCid)) {
 				blocks.#setRaw(rawCid, bytes);
 			}

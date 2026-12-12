@@ -6,90 +6,21 @@ import { toSha256Sync } from '@atcute/uint8array';
 
 import { BlockMismatchError } from '../errors.ts';
 
-import { CidMap } from './cid-map.ts';
 import { hashCidWords, readCidU32 } from './cid-set.ts';
 
 const INITIAL_CAPACITY = 32;
 const thresholdFor = (capacity: number): number => ((capacity * 7) / 10) | 0;
 
-/** maximum CAR buffer length indexable with 32-bit offsets (`4 GiB - 1`) @internal */
-export const CAR_INDEX_MAX_BYTES = 0xffff_ffff;
+// offsets are stored as 32-bit integers
+const MAX_CAR_BYTES = 0xffff_ffff;
 
-/** read-only block lookup over an indexed CAR archive @internal */
-export interface CarBlockLookup {
-	readonly size: number;
-	getBytes(cidBytes: Uint8Array): Uint8Array | null;
-	getCarEntry(cidBytes: Uint8Array): CarEntry | undefined;
-	rawEntries(): IterableIterator<[cid: Uint8Array, bytes: Uint8Array]>;
-}
-
-/**
- * unwraps a Node `Buffer` (or other `Uint8Array` subclass) to a plain `Uint8Array` view so `.subarray()`
- * avoids subclass wrapper allocations
- *
- * @param buf input byte buffer
- * @returns plain `Uint8Array` view over the same bytes
- * @internal
- */
-export const toPlainUint8Array = (buf: Uint8Array): Uint8Array => {
+// unwraps subclasses like Node.js Buffer, as theirs would otherwise carry over to every subarray
+const toPlainUint8Array = (buf: Uint8Array): Uint8Array => {
 	return buf.constructor === Uint8Array ? buf : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 };
 
 /**
- * indexes a CAR v1 archive into a read-only {@link CarBlockLookup}, using {@link CarBlockIndex} for archives up
- * to 4 GiB and falling back to {@link CidMap} above that limit
- *
- * @param buf CAR archive bytes
- * @param options reader options
- * @returns CAR root CIDs, block lookup, and total block count (including duplicates)
- * @internal
- */
-export const openCarLookup = (
-	buf: Uint8Array,
-	options?: { verifyBlocks?: boolean },
-): { roots: CidLink[]; lookup: CarBlockLookup; blockCount: number } => {
-	const plain = toPlainUint8Array(buf);
-	if (plain.byteLength <= CAR_INDEX_MAX_BYTES) {
-		const { roots, index, blockCount } = CarBlockIndex.fromCar(plain, options);
-		return { roots, lookup: index, blockCount };
-	}
-
-	const car = CAR.fromUint8Array(plain, options);
-	const map = new CidMap<CarEntry>();
-	let blockCount = 0;
-
-	try {
-		for (const entry of car) {
-			map.set(entry.cid.bytes, entry);
-			blockCount++;
-		}
-	} catch (err) {
-		if (err instanceof CAR.CarBlockMismatchError) {
-			throw new BlockMismatchError(err.cid, err.actual);
-		}
-		throw err;
-	}
-
-	return {
-		roots: car.roots,
-		lookup: {
-			get size() {
-				return map.size;
-			},
-			getBytes: (cidBytes) => map.get(cidBytes)?.bytes ?? null,
-			getCarEntry: (cidBytes) => map.get(cidBytes),
-			*rawEntries() {
-				for (const [cid, entry] of map.rawEntries()) {
-					yield [cid, entry.bytes];
-				}
-			},
-		},
-		blockCount,
-	};
-};
-
-/**
- * flat open-addressed offset index over an in-memory CAR archive (`byteLength <= CAR_INDEX_MAX_BYTES`).
+ * flat open-addressed offset index over an in-memory CAR archive, up to 4 GiB in size
  *
  * stores 3 `uint32` words per slot (`cidStart`, `bytesEnd`, `(hash & ~7) | (varintLen - 1)`) so indexing
  * millions of CAR blocks retains zero per-block JS heap objects.
@@ -107,7 +38,7 @@ export class CarBlockIndex {
 	/**
 	 * creates a new CAR block index over `buf`
 	 *
-	 * @param buf plain `Uint8Array` holding the CAR archive (`byteLength <= CAR_INDEX_MAX_BYTES`)
+	 * @param buf plain `Uint8Array` holding the CAR archive, no larger than 4 GiB
 	 * @param expectedEntries optional block count hint; defaults to a conservative estimate from
 	 *   `buf.byteLength`
 	 */
@@ -125,13 +56,13 @@ export class CarBlockIndex {
 	}
 
 	/**
-	 * parses and indexes a CAR v1 archive (`buf.byteLength <= CAR_INDEX_MAX_BYTES`) without allocating
-	 * per-block `CarEntry` or `Cid` objects during the scan
+	 * parses and indexes a CAR v1 archive without allocating per-block `CarEntry` or `Cid` objects during the
+	 * scan
 	 *
 	 * @param buf CAR archive bytes
 	 * @param options verification options
 	 * @returns CAR roots, populated index, and total block count (including duplicates)
-	 * @throws {RangeError} if the buffer exceeds `CAR_INDEX_MAX_BYTES` or has malformed CAR/CID framing
+	 * @throws {RangeError} if the buffer is larger than 4 GiB or has malformed CAR/CID framing
 	 * @throws {BlockMismatchError} if `verifyBlocks` is true and a block fails hash verification
 	 */
 	static fromCar(
@@ -139,8 +70,8 @@ export class CarBlockIndex {
 		options?: { verifyBlocks?: boolean },
 	): { roots: CidLink[]; index: CarBlockIndex; blockCount: number } {
 		const plain = toPlainUint8Array(buf);
-		if (plain.byteLength > CAR_INDEX_MAX_BYTES) {
-			throw new RangeError(`car archive exceeds 32-bit index limit; bytes=${plain.byteLength}`);
+		if (plain.byteLength > MAX_CAR_BYTES) {
+			throw new RangeError(`car archive is too large to read from memory; bytes=${plain.byteLength}`);
 		}
 
 		const verifyBlocks = options?.verifyBlocks ?? true;
