@@ -84,10 +84,10 @@ export class TreeDiff {
 		const height = Math.max(base.height, target.height);
 
 		if (base.height === height) {
-			expandFrontier(base, baseNodes);
+			advanceSide(base, baseNodes);
 		}
 		if (target.height === height) {
-			expandFrontier(target, targetNodes);
+			advanceSide(target, targetNodes);
 		}
 
 		this.#dropShared();
@@ -165,7 +165,8 @@ const createSide = ({ root, trusted }: { root: MSTNode; trusted: boolean }): Dif
 	return { trusted, nodes, frontier: [{ cid: root.cid, position }], height: position.height };
 };
 
-const expandFrontier = (side: DiffSide, nodes: readonly MSTNode[]): void => {
+// moves `side` on to its next layer in place, given the loaded nodes for its frontier
+const advanceSide = (side: DiffSide, nodes: readonly MSTNode[]): void => {
 	const frontier = side.frontier;
 	const next: DiffCursor[] = [];
 
