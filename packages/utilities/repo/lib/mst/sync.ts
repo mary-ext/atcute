@@ -128,12 +128,10 @@ export class Mst {
 			return { root: this.#root, tree: this, newBlocks: new BlockMap(), removedNodes: [] };
 		}
 
-		const { sorted, maxSetHeight } = prepareBatchOps(ops);
 		const { root, changed, newNodes, newBlocks, removedNodes } = applyPreparedOps(
-			{ load: (cid) => this.#load(cid, { cache: true }) },
+			(cid) => this.#load(cid, { cache: true }),
 			this.#root,
-			sorted,
-			maxSetHeight,
+			prepareBatchOps(ops),
 			{ trusted: this.#trusted },
 		);
 

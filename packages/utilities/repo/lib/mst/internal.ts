@@ -113,28 +113,10 @@ export type PreparedMstOp =
  * validates, deduplicates (last write wins), computes heights, and sorts a batch of MST write ops
  *
  * @param ops input write operations
- * @returns deduplicated ascending ops and highest `set` key height (-1 if no `set` ops)
+ * @returns deduplicated ascending ops
  * @internal
  */
-export const prepareBatchOps = (
-	ops: readonly MstWriteOp[],
-): { sorted: PreparedMstOp[]; maxSetHeight: number } => {
-	if (ops.length === 1) {
-		const op = ops[0]!;
-		assertMstKey(op.key);
-		const height = getKeyHeight(op.key);
-		if (op.action === 'set') {
-			return {
-				sorted: [{ action: 'set', key: op.key, value: op.value, height }],
-				maxSetHeight: height,
-			};
-		}
-		return {
-			sorted: [{ action: 'delete', key: op.key, height }],
-			maxSetHeight: -1,
-		};
-	}
-
+export const prepareBatchOps = (ops: readonly MstWriteOp[]): PreparedMstOp[] => {
 	const dedup = new Map<string, MstWriteOp>();
 	for (let i = 0, len = ops.length; i < len; i++) {
 		const op = ops[i]!;
@@ -143,14 +125,9 @@ export const prepareBatchOps = (
 	}
 
 	const sorted: PreparedMstOp[] = [];
-	let maxSetHeight = -1;
-
 	for (const op of dedup.values()) {
 		const height = getKeyHeight(op.key);
 		if (op.action === 'set') {
-			if (height > maxSetHeight) {
-				maxSetHeight = height;
-			}
 			sorted.push({ action: 'set', key: op.key, value: op.value, height });
 		} else {
 			sorted.push({ action: 'delete', key: op.key, height });
@@ -158,5 +135,5 @@ export const prepareBatchOps = (
 	}
 
 	sorted.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-	return { sorted, maxSetHeight };
+	return sorted;
 };

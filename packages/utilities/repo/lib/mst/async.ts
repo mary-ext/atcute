@@ -143,8 +143,7 @@ export class AsyncMst {
 			return { root: this.#root, tree: this, newBlocks: new BlockMap(), removedNodes: [] };
 		}
 
-		const { sorted, maxSetHeight } = prepareBatchOps(ops);
-		const { root, changed, newNodes, newBlocks, removedNodes } = await this.#mutate(sorted, maxSetHeight);
+		const { root, changed, newNodes, newBlocks, removedNodes } = await this.#mutate(prepareBatchOps(ops));
 
 		if (!changed) {
 			return { root, tree: this, newBlocks, removedNodes };
@@ -492,7 +491,7 @@ export class AsyncMst {
 
 	// mutations are synchronous, so run them against what has been loaded and start over whenever a node turns
 	// out to be missing
-	async #mutate(ops: readonly PreparedMstOp[], maxSetHeight: number): Promise<MutationOutcome> {
+	async #mutate(ops: readonly PreparedMstOp[]): Promise<MutationOutcome> {
 		// hold on to everything that has been loaded, regardless of the cache size
 		const loaded = new CidMap<MSTNode>();
 		const pin = (node: MSTNode): void => loaded.set(CID.toLinkBytes(node.cid), node);
@@ -510,7 +509,7 @@ export class AsyncMst {
 		let prefetched = false;
 		while (true) {
 			try {
-				return applyPreparedOps({ load }, this.#root, ops, maxSetHeight, { trusted: this.#trusted });
+				return applyPreparedOps(load, this.#root, ops, { trusted: this.#trusted });
 			} catch (err) {
 				if (!(err instanceof NotLoaded)) {
 					throw err;

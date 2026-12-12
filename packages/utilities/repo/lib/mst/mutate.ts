@@ -24,11 +24,6 @@ export class NotLoaded {
 }
 
 /** @internal */
-export interface MutationLoader {
-	load(cid: CidLink): MSTNode;
-}
-
-/** @internal */
 export interface MutationOutcome {
 	root: CidLink;
 	changed: boolean;
@@ -72,22 +67,20 @@ const assertHeight = (node: MSTNode | Draft, height: number): void => {
 };
 
 /**
- * applies prepared MST write operations synchronously against `loader` without mutating any external state,
- * returning the new root CID, newly created blocks, and replaced node CIDs
+ * applies prepared MST write operations synchronously without mutating any external state, returning the new
+ * root CID, newly created blocks, and replaced node CIDs
  *
- * @param loader synchronous node loader (may throw {@link NotLoaded} under async drivers)
+ * @param load loads a node (may throw {@link NotLoaded} under async drivers)
  * @param rootCid current MST root CID
  * @param ops deduplicated, ascending-sorted prepared ops
- * @param maxSetHeight highest `set` op height, or `-1` if there are no `set` ops
  * @param options mutation options
  * @returns mutation outcome with new root, new blocks, and replaced node CIDs
  * @internal
  */
 export const applyPreparedOps = (
-	loader: MutationLoader,
+	load: (cid: CidLink) => MSTNode,
 	rootCid: CidLink,
 	ops: readonly PreparedMstOp[],
-	maxSetHeight: number,
 	options: {
 		/** skip checking loaded nodes against the height they're linked from */
 		trusted: boolean;
@@ -104,7 +97,7 @@ export const applyPreparedOps = (
 			return subtree;
 		}
 
-		const node = loader.load(subtree);
+		const node = load(subtree);
 		if (node.isEmpty) {
 			throw new InvalidMstNodeError(`non-root mst node cannot be empty`);
 		}
@@ -287,7 +280,15 @@ export const applyPreparedOps = (
 		return node.cid;
 	};
 
-	const root = loader.load(rootCid);
+	const root = load(rootCid);
+
+	// the resulting tree is at least this tall, or -1 if nothing is being added
+	let maxSetHeight = -1;
+	for (const op of ops) {
+		if (op.action === 'set' && op.height > maxSetHeight) {
+			maxSetHeight = op.height;
+		}
+	}
 
 	let top: Subtree;
 	let height: number;
