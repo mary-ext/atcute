@@ -1,9 +1,4 @@
-import {
-	P256PublicKey,
-	type PublicKey,
-	Secp256k1PublicKey,
-	getPublicKeyFromDidController,
-} from '@atcute/crypto';
+import { getPublicKeyFromDidController, importPublicKey } from '@atcute/crypto';
 import { getAtprotoVerificationMaterial, getPdsEndpoint } from '@atcute/identity';
 import type { DidDocumentResolver } from '@atcute/identity-resolver';
 import { type LexiconDoc, lexiconDoc } from '@atcute/lexicon-doc';
@@ -85,19 +80,7 @@ export class LexiconSchemaResolver {
 				throw new Error(`did document does not contain verification material`);
 			}
 
-			const found = getPublicKeyFromDidController(controller);
-
-			let publicKey: PublicKey;
-			switch (found.type) {
-				case 'p256': {
-					publicKey = await P256PublicKey.importRaw(found.publicKeyBytes);
-					break;
-				}
-				case 'secp256k1': {
-					publicKey = await Secp256k1PublicKey.importRaw(found.publicKeyBytes);
-					break;
-				}
-			}
+			const publicKey = await importPublicKey(getPublicKeyFromDidController(controller));
 
 			verifiedRecord = await verifyRecord({
 				did: authority,
