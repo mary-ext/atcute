@@ -9,9 +9,14 @@ import {
 	atprotoOAuthTokenResponseSchema,
 	oauthParResponseSchema,
 } from '@atcute/oauth-types';
-import { parseResponseAsJson, pipe, validateJsonWith } from '@atcute/util-fetch';
+import { parseResponseAsJson, pipe, readResponseAsText, validateJsonWith } from '@atcute/util-fetch';
 
-import { JSON_MIME, PAR_RESPONSE_MAX_SIZE, TOKEN_RESPONSE_MAX_SIZE } from './constants.ts';
+import {
+	ERROR_RESPONSE_MAX_SIZE,
+	JSON_MIME,
+	PAR_RESPONSE_MAX_SIZE,
+	TOKEN_RESPONSE_MAX_SIZE,
+} from './constants.ts';
 import { OAuthResponseError, TokenRefreshError } from './errors.ts';
 import {
 	type ClientAuthMethod,
@@ -30,6 +35,8 @@ const processParResponse = pipe(
 	parseResponseAsJson(JSON_MIME, PAR_RESPONSE_MAX_SIZE),
 	validateJsonWith(oauthParResponseSchema),
 );
+
+const readErrorResponse = readResponseAsText(ERROR_RESPONSE_MAX_SIZE);
 
 export interface OAuthServerAgentOptions {
 	/** negotiated client authentication method */
@@ -269,7 +276,9 @@ export class OAuthServerAgent {
 			let errorDescription: string | undefined;
 
 			try {
-				const json = await response.clone().json();
+				// cloned so that the body stays readable from `OAuthResponseError.response`
+				const { text } = await readErrorResponse(response.clone());
+				const json = JSON.parse(text);
 				if (typeof json === 'object' && json !== null) {
 					error = json.error ?? error;
 					errorDescription = json.error_description;

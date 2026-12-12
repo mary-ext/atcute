@@ -2,7 +2,7 @@ import { generateClientAssertionKey, generateDpopKey } from '@atcute/oauth-crypt
 import { Keyset } from '@atcute/oauth-keyset';
 import type { AtprotoAuthorizationServerMetadata } from '@atcute/oauth-types';
 
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import { OAuthResponseError, TokenRefreshError } from './errors.ts';
 import { OAuthServerAgent, type OAuthServerAgentOptions } from './oauth-server-agent.ts';
@@ -454,6 +454,41 @@ describe('OAuthServerAgent', () => {
 			});
 
 			expect(result.request_uri).toBe('urn:ietf:params:oauth:request_uri:abc123');
+		});
+	});
+
+	describe('error responses', () => {
+		it('should keep the body readable from the thrown error', async () => {
+			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(400, { error: 'invalid_request' }));
+			const agent = await createServerAgent({ mockFetch });
+
+			const error = await agent.pushAuthorizationRequest({}).catch((err: unknown) => err);
+
+			assert(error instanceof OAuthResponseError);
+			expect(error.error).toBe('invalid_request');
+			expect(await error.response.json()).toEqual({ error: 'invalid_request' });
+		});
+
+		it('should stop reading oversized bodies', async () => {
+			let pulls = 0;
+			const body = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (++pulls > 100) {
+						controller.close();
+						return;
+					}
+					controller.enqueue(new Uint8Array(1024).fill(0x20));
+				},
+			});
+
+			const mockFetch = vi.fn().mockResolvedValue(new Response(body, { status: 400 }));
+			const agent = await createServerAgent({ mockFetch });
+
+			const error = await agent.pushAuthorizationRequest({}).catch((err: unknown) => err);
+
+			assert(error instanceof OAuthResponseError);
+			expect(error.error).toBe('unknown_error');
+			expect(pulls).toBeLessThan(20);
 		});
 	});
 });

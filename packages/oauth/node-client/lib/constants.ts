@@ -12,3 +12,6 @@ export const TOKEN_RESPONSE_MAX_SIZE = 8 * 1024; // 8KB
 
 /** max size for PAR responses */
 export const PAR_RESPONSE_MAX_SIZE = 1024; // 1KB
+
+/** max size for authorization server error responses */
+export const ERROR_RESPONSE_MAX_SIZE = 8 * 1024; // 8KB
