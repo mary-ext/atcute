@@ -1,6 +1,4 @@
-import { P256PublicKey } from '#keypairs/p256';
-import { Secp256k1PublicKey } from '#keypairs/secp256k1';
-
+import { importPublicKey } from './keys.ts';
 import { type FoundPublicKey, parseDidKey } from './multibase.ts';
 import type { VerifyOptions } from './types.ts';
 
@@ -9,17 +7,9 @@ export const verifySig = async (
 	sig: Uint8Array<ArrayBuffer>,
 	data: Uint8Array<ArrayBuffer>,
 	opts?: VerifyOptions,
-) => {
-	switch (key.type) {
-		case 'p256': {
-			const keypair = await P256PublicKey.importRaw(key.publicKeyBytes);
-			return await keypair.verify(sig, data, opts);
-		}
-		case 'secp256k1': {
-			const keypair = await Secp256k1PublicKey.importRaw(key.publicKeyBytes);
-			return await keypair.verify(sig, data, opts);
-		}
-	}
+): Promise<boolean> => {
+	const keypair = await importPublicKey(key);
+	return await keypair.verify(sig, data, opts);
 };
 
 export interface VerifyWithDidKeyOptions extends VerifyOptions {
