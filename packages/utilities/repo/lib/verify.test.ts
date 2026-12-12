@@ -5,6 +5,7 @@ import { concat } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { encodeCommit } from './commit.ts';
 import {
 	BlockMismatchError,
 	CommitVerificationError,
@@ -390,6 +391,66 @@ describe('verifyInductiveCommit', () => {
 				publicKey: null,
 			}),
 		).rejects.toThrow(InvalidProofError);
+	});
+
+	it('rejects malformed trees that still invert to prevData', async () => {
+		const recordBytes = CBOR.encode({ ok: true });
+		const recordCid = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, recordBytes));
+
+		const keysAt = (collection: string, height: number, count: number): string[] => {
+			const keys: string[] = [];
+			for (let i = 0; keys.length < count; i++) {
+				const key = `${collection}/${String(i).padStart(5, '0')}`;
+				if (getKeyHeight(key) === height) {
+					keys.push(key);
+				}
+			}
+			return keys;
+		};
+
+		const [low] = keysAt('m.m', 0, 1);
+		const [mid] = keysAt('n.n', 1, 1);
+		const leaf = MSTNode._trusted([low!], [recordCid], [null, null], undefined);
+		const tall = MSTNode._trusted([mid!], [recordCid], [leaf.cid, null], undefined);
+
+		const verify = async (prev: MSTNode, root: MSTNode, path: string) => {
+			const { cid, bytes } = encodeCommit({
+				version: 3,
+				did: 'did:plc:malformedinductive1234',
+				data: root.cid,
+				rev: '3l5q5fjentc2b',
+				prev: null,
+				sig: CBOR.toBytes(new Uint8Array(64)),
+			});
+			const carBytes = new BlockMap([
+				[cid, bytes],
+				[recordCid, recordBytes],
+				...[leaf, tall, root].map((node): [CID.CidLink, Uint8Array] => [node.cid, node.bytes]),
+			]).toCar([cid]);
+
+			return await verifyInductiveCommit({
+				blocks: carBytes,
+				ops: [{ action: 'create', path, cid: recordCid }],
+				prevData: prev.cid,
+				publicKey: null,
+			});
+		};
+
+		const [createdLow] = keysAt('z.z', 0, 1);
+		const [createdMid] = keysAt('z.z', 1, 1);
+		const [misplaced] = keysAt('a.a', 1, 1);
+
+		// sanity check: the same shape is fine when the key belongs there
+		const valid = MSTNode._trusted([createdMid!], [recordCid], [leaf.cid, null], undefined);
+		await expect(verify(leaf, valid, createdMid!)).resolves.toBeDefined();
+
+		// key attached in a new root, above nodes taller than it
+		const inverted = MSTNode._trusted([createdLow!], [recordCid], [tall.cid, null], undefined);
+		await expect(verify(tall, inverted, createdLow!)).rejects.toThrow(InvalidMstNodeError);
+
+		// key attached on the wrong side of a subtree
+		const unsorted = MSTNode._trusted([misplaced!], [recordCid], [leaf.cid, null], undefined);
+		await expect(verify(leaf, unsorted, misplaced!)).rejects.toThrow(InvalidMstNodeError);
 	});
 });
 

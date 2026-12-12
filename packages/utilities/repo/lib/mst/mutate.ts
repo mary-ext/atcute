@@ -190,9 +190,9 @@ export const applyPreparedOpsSync = (
 		return merged.isEmpty ? null : stage(merged).cid;
 	};
 
-	const squashTop = (node: MSTNode, depth: number): MSTNode => {
+	const squashTop = (node: MSTNode, height: number): MSTNode => {
 		let cur = node;
-		let d = depth;
+		let expected = height;
 
 		while (cur.keys.length === 0) {
 			const subtree = cur.subtrees[0]!;
@@ -200,13 +200,20 @@ export const applyPreparedOpsSync = (
 				return cur;
 			}
 
-			d++;
-			if (d > MAX_MST_DEPTH) {
-				throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
-			}
-
 			retire(cur);
 			cur = load(subtree);
+			expected--;
+
+			if (expected < 0 || cur.isEmpty) {
+				throw new InvalidMstNodeError(`mst subtree below height 0`);
+			}
+		}
+
+		// subtrees handed back as-is by a merge haven't been compared against their parent's height yet
+		if (cur.height !== expected) {
+			throw new InvalidMstNodeError(
+				`inconsistent mst subtree height; got=${cur.height}; expected=${expected}`,
+			);
 		}
 
 		return cur;
@@ -381,7 +388,7 @@ export const applyPreparedOpsSync = (
 		}
 
 		const updatedCid = applyAt(curNode, curHeight, 0, len, 0);
-		const finalNode = updatedCid === null ? stage(MSTNode.empty()) : squashTop(load(updatedCid), 0);
+		const finalNode = updatedCid === null ? stage(MSTNode.empty()) : squashTop(load(updatedCid), curHeight);
 		newRootCid = finalNode.cid;
 	}
 
