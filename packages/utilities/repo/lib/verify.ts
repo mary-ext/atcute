@@ -10,9 +10,9 @@ import { EMPTY_NODE_CID } from './mst/node.ts';
 import { type NodePosition, childPosition, validateNodeBounds } from './mst/position.ts';
 import { Mst } from './mst/sync.ts';
 import type { MstWriteOp } from './mst/types.ts';
-import type { SyncRepoReader } from './reader.ts';
+import { type SyncRepoReader, createRepoReader } from './reader.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
-import { type Commit, type CommitOp, RepoEntry } from './types.ts';
+import type { Commit, CommitOp } from './types.ts';
 import { CarBlockIndex, CarBlockSet } from './utils/car-index.ts';
 
 export type { CommitOp };
@@ -220,7 +220,7 @@ export const verifyRepo = async ({
 		index.retain(reachable);
 	}
 
-	return createVerifiedRepoReader(commit, commitCid, BlockMap._fromCarIndex(index), index);
+	return createRepoReader(index, commit, commitCid, { trusted: true });
 };
 
 /**
@@ -540,36 +540,6 @@ const verifyRootCommit = async (
 	}
 
 	return { commit, commitCid, commitRaw };
-};
-
-const createVerifiedRepoReader = (
-	commit: Commit,
-	commitCid: CidLink,
-	blocks: BlockMap,
-	index: CarBlockIndex,
-): SyncRepoReader => {
-	let tree: Mst | undefined;
-	const getTree = (): Mst => {
-		return (tree ??= Mst.open(blocks, commit.data, { verifyBlocks: false, trusted: true }));
-	};
-
-	return {
-		commit,
-		commitCid,
-		blocks,
-
-		get tree(): Mst {
-			return getTree();
-		},
-
-		*[Symbol.iterator](): IterableIterator<RepoEntry> {
-			for (const [key, cid] of getTree().entries()) {
-				const slash = key.indexOf('/');
-				const slot = index.findSlot(CID.toLinkBytes(cid));
-				yield new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, { index, slot });
-			}
-		},
-	};
 };
 
 const loadVerified = (index: CarBlockIndex, link: CidLink, role: string): Uint8Array => {

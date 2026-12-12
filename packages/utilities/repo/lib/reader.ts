@@ -216,13 +216,71 @@ export interface SyncRepoReader {
 }
 
 const createRecordEntry = (index: CarBlockIndex, key: string, cid: CidLink): RepoEntry => {
-	const slash = key.indexOf('/');
+	const { collection, rkey } = parseMstKey(key);
 	const slot = index.findSlot(assertDagCborCid(cid));
 	if (slot < 0) {
 		throw new MissingBlockError(cid.$link, 'record');
 	}
 
-	return new RepoEntry(key.slice(0, slash), key.slice(slash + 1), cid, { index, slot });
+	return new RepoEntry(collection, rkey, cid, { index, slot });
+};
+
+/**
+ * creates a reader over an indexed CAR whose blocks have already been verified, or intentionally weren't
+ *
+ * @param index CAR block index
+ * @param commit root commit
+ * @param commitCid root commit CID
+ * @param options reader options
+ * @returns repository reader
+ * @internal
+ */
+export const createRepoReader = (
+	index: CarBlockIndex,
+	commit: Commit,
+	commitCid: CidLink,
+	options: {
+		/** skip validating that MST keys are at the right height when reading from the MST handle */
+		trusted: boolean;
+	},
+): SyncRepoReader => {
+	let blocks: BlockMap | undefined;
+	let tree: Mst | undefined;
+
+	return {
+		commit,
+		commitCid,
+
+		get blocks(): BlockMap {
+			return (blocks ??= BlockMap._fromCarIndex(index));
+		},
+
+		get tree(): Mst {
+			return (tree ??= Mst.open(this.blocks, commit.data, {
+				verifyBlocks: false,
+				trusted: options.trusted,
+			}));
+		},
+
+		*[Symbol.iterator](): IterableIterator<RepoEntry> {
+			const scan = RangeScan.create(commit.data, undefined, { trusted: true })!;
+
+			while (scan.pending !== null) {
+				const cid = scan.pending;
+				const bytes = index.getBytes(assertDagCborCid(cid));
+				if (bytes === null) {
+					throw new MissingBlockError(cid.$link, 'mst-node');
+				}
+
+				scan.enter(decodeNodeBlock(cid, bytes, { verifyBlocks: false, validateHeights: false }));
+
+				let entry: [key: string, value: CidLink] | null;
+				while ((entry = scan.next()) !== null) {
+					yield createRecordEntry(index, entry[0], entry[1]);
+				}
+			}
+		},
+	};
 };
 
 /**
@@ -262,39 +320,5 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 
 	const commit = decodeCommit(commitBytes, commitCid);
 
-	let blocks: BlockMap | undefined;
-	let tree: Mst | undefined;
-
-	return {
-		commit,
-		commitCid,
-
-		get blocks(): BlockMap {
-			return (blocks ??= BlockMap._fromCarIndex(index));
-		},
-
-		get tree(): Mst {
-			// blocks were already verified (or intentionally skipped) while indexing the CAR
-			return (tree ??= Mst.open(this.blocks, commit.data, { verifyBlocks: false }));
-		},
-
-		*[Symbol.iterator](): IterableIterator<RepoEntry> {
-			const scan = RangeScan.create(commit.data, undefined, { trusted: true })!;
-
-			while (scan.pending !== null) {
-				const cid = scan.pending;
-				const bytes = index.getBytes(assertDagCborCid(cid));
-				if (bytes === null) {
-					throw new MissingBlockError(cid.$link, 'mst-node');
-				}
-
-				scan.enter(decodeNodeBlock(cid, bytes, { verifyBlocks: false, validateHeights: false }));
-
-				let entry: [key: string, value: CidLink] | null;
-				while ((entry = scan.next()) !== null) {
-					yield createRecordEntry(index, entry[0], entry[1]);
-				}
-			}
-		},
-	};
+	return createRepoReader(index, commit, commitCid, { trusted: false });
 };
