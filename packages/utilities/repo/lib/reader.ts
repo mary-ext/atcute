@@ -2,25 +2,16 @@ import * as CBOR from '@atcute/cbor';
 import type { CidLink } from '@atcute/cid';
 
 import { decodeCommit } from './commit.ts';
-import { InvalidMstNodeError, MissingBlockError, RepoError, VisitedCidError } from './errors.ts';
-import { MAX_MST_DEPTH, assertMstKey, parseMstKey } from './mst/key.ts';
+import { MissingBlockError, RepoError } from './errors.ts';
+import { assertMstKey, parseMstKey } from './mst/key.ts';
 import { deserializeMstNode } from './mst/node.ts';
+import { RangeScan } from './mst/scan.ts';
 import { Mst } from './mst/sync.ts';
 import { BlockMap, assertDagCborCid, verifyBlockBytes } from './storage.ts';
 import { type Commit, type CommitOp, RepoEntry, type RepoReaderOptions } from './types.ts';
 import { type CarBlockLookup, openCarLookup } from './utils/car-index.ts';
-import { CidSet } from './utils/cid-set.ts';
 
 export type { CommitOp };
-
-interface WalkFrame {
-	keys: readonly string[];
-	values: readonly CidLink[];
-	subtrees: readonly (CidLink | null)[];
-	idx: number;
-	depth: number;
-	parent: WalkFrame | null;
-}
 
 /** options for {@link readCommitOps} */
 export interface ReadCommitOpsOptions {
@@ -238,7 +229,8 @@ const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): R
 /**
  * reads a repository CAR from a buffer
  *
- * does not verify the commit signature or full MST invariants; use `verifyRepo` for full verification.
+ * does not verify the commit signature or that MST keys are at the right height; use `verifyRepo` for full
+ * verification.
  *
  * @param buf CAR bytes
  * @param options reader options
@@ -247,8 +239,8 @@ const createRecordEntry = (lookup: CarBlockLookup, key: string, cid: CidLink): R
  * @throws {CommitVerificationError} if the root block is not a valid v3 commit
  * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
  * @throws {BlockMismatchError} if a block does not match its CID
- * @throws {VisitedCidError} if an MST node CID is visited more than once during iteration
- * @throws {InvalidMstNodeError} if an MST node is malformed or exceeds depth limits during iteration
+ * @throws {InvalidMstNodeError} if an MST node is malformed, linked more than once, or exceeds depth limits
+ *   during iteration
  */
 export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): SyncRepoReader => {
 	const { roots, lookup, blockCount } = openCarLookup(buf, options);
@@ -287,62 +279,20 @@ export const fromUint8Array = (buf: Uint8Array, options?: RepoReaderOptions): Sy
 		},
 
 		*[Symbol.iterator](): IterableIterator<RepoEntry> {
-			const visited = new CidSet();
-			let top: WalkFrame | null = null;
+			const scan = RangeScan.create(commit.data, undefined, { trusted: true })!;
 
-			const loadNode = (link: CidLink, d: number) => {
-				if (d > MAX_MST_DEPTH) {
-					throw new InvalidMstNodeError(`mst is too deep; depth=${d}`);
-				}
-
-				const cidBytes = assertDagCborCid(link);
-				if (!visited.add(cidBytes)) {
-					throw new VisitedCidError(link.$link);
-				}
-
-				const bytes = lookup.getBytes(cidBytes);
+			while (scan.pending !== null) {
+				const cid = scan.pending;
+				const bytes = lookup.getBytes(assertDagCborCid(cid));
 				if (bytes === null) {
-					throw new MissingBlockError(link.$link, 'mst-node');
+					throw new MissingBlockError(cid.$link, 'mst-node');
 				}
 
-				return deserializeMstNode(bytes, false, link);
-			};
+				scan.enter(deserializeMstNode(bytes, false, cid));
 
-			const descend = (link: CidLink, curDepth: number): void => {
-				let cur: CidLink | null = link;
-				let d = curDepth;
-
-				while (cur !== null) {
-					const node = loadNode(cur, d);
-					top = {
-						keys: node.keys,
-						values: node.values,
-						subtrees: node.subtrees,
-						idx: 0,
-						depth: d,
-						parent: top,
-					};
-					cur = node.subtrees[0]!;
-					d++;
-				}
-			};
-
-			descend(commit.data, 0);
-
-			while (top !== null) {
-				const frame: WalkFrame = top;
-				const i = frame.idx;
-				if (i >= frame.keys.length) {
-					top = frame.parent;
-					continue;
-				}
-
-				frame.idx = i + 1;
-				yield createRecordEntry(lookup, frame.keys[i]!, frame.values[i]!);
-
-				const right = frame.subtrees[i + 1]!;
-				if (right !== null) {
-					descend(right, frame.depth + 1);
+				let entry: [key: string, value: CidLink] | null;
+				while ((entry = scan.next()) !== null) {
+					yield createRecordEntry(lookup, entry[0], entry[1]);
 				}
 			}
 		},

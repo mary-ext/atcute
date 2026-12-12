@@ -1,5 +1,6 @@
 import type { CidLink } from '@atcute/cid';
 
+import { MAX_MST_DEPTH, PATH_MAX, PATH_MIN } from './key.ts';
 import type { MSTNode } from './node.ts';
 import {
 	type NodePosition,
@@ -81,7 +82,10 @@ export class RangeScan {
 
 		let position = this.#pendingPosition;
 		if (position === null) {
-			position = rootPosition(node);
+			// heights only serve to limit the depth of trusted trees, so don't bother with finding the actual one
+			position = this.#trusted
+				? { height: MAX_MST_DEPTH, lpath: PATH_MIN, rpath: PATH_MAX }
+				: rootPosition(node);
 		} else {
 			validateNodeBounds(node, position);
 			if (!this.#trusted) {

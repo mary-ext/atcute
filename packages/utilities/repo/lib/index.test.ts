@@ -684,17 +684,17 @@ describe('resource limits & DAG rejection', () => {
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(InvalidMstNodeError);
 	});
 
-	it('rejects a diamond DAG with VisitedCidError in both readers', async () => {
+	it('rejects a diamond DAG in both readers', async () => {
 		const car = await buildDiamondCar(40);
 
-		expect(() => Array.from(fromUint8Array(car))).toThrow(VisitedCidError);
+		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(VisitedCidError);
 	});
 
-	it('rejects leafless subtrees shared between entries with VisitedCidError in both readers', async () => {
+	it('rejects leafless subtrees shared between entries in both readers', async () => {
 		const car = await buildSharedChainCar(50, 50);
 
-		expect(() => Array.from(fromUint8Array(car))).toThrow(VisitedCidError);
+		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(VisitedCidError);
 	});
 });
