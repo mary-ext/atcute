@@ -217,20 +217,9 @@ export class MSTNode {
 	 */
 	lowerBound(key: string): number {
 		const keys = this.keys;
-		const len = keys.length;
-
-		// fanout=4 nodes average ~3.7 keys (~90% have <= 8), where linear scan avoids branch misprediction
-		if (len <= 8) {
-			for (let i = 0; i < len; i++) {
-				if (keys[i]! >= key) {
-					return i;
-				}
-			}
-			return len;
-		}
 
 		let lo = 0;
-		let hi = len;
+		let hi = keys.length;
 
 		while (lo < hi) {
 			const mid = (lo + hi) >>> 1;
