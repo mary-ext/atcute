@@ -32,6 +32,8 @@ export interface AsyncBlockSource {
 	/**
 	 * retrieves block bytes for multiple CIDs in positional order
 	 *
+	 * there's no limit to how many are requested at once, so split them up if the underlying storage has one.
+	 *
 	 * @param cids block CIDs
 	 * @returns positional array of block bytes or null
 	 */
