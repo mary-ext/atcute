@@ -80,7 +80,10 @@ export class BlockMismatchError extends RepoError {
 	}
 }
 
-/** thrown when an MST traversal visits a node CID more than once */
+/**
+ * thrown when a streamed repository or MST diff has a node that's linked more than once, other traversals
+ * throw {@link InvalidMstNodeError} instead
+ */
 export class VisitedCidError extends RepoError {
 	override name = 'VisitedCidError';
 	/** repeated node CID */

@@ -97,6 +97,7 @@ export interface ReadCommitOpsResult {
  *
  * @param options decode options
  * @returns decoded commit, commit CID, and operations
+ * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
  * @throws {RepoError} if the CAR has no roots or an op is malformed
  * @throws {CommitVerificationError} if the root block is not a valid v3 commit
  * @throws {InvalidMstKeyError} if an op path is invalid

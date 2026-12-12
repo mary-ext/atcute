@@ -166,6 +166,7 @@ export interface VerifiedInductiveCommit {
  *
  * @param options verification options
  * @returns verified repository reader
+ * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
  * @throws {InvalidProofError} if the CAR has no roots
  * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
  * @throws {MissingBlockError} if the commit, an MST node, or a record block is missing
@@ -231,6 +232,7 @@ export const verifyRepo = async ({
  *
  * @param options verification options
  * @returns `present` with record data, or `absent`, along with the verified commit
+ * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
  * @throws {InvalidMstKeyError} if `collection/rkey` is invalid
  * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
  * @throws {InvalidProofError} if the CAR has no roots or blocks
@@ -291,6 +293,7 @@ export const verifyRecordProof = async ({
  *
  * @param options verification options
  * @returns record CID, raw bytes, decoded record, and verified commit
+ * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
  * @throws {InvalidMstKeyError} if `collection/rkey` is invalid
  * @throws {CommitVerificationError} if the commit is invalid, DID mismatches, or signature fails
  * @throws {InvalidProofError} if the CAR is empty or the record is proven absent
@@ -318,6 +321,7 @@ export const verifyRecord = async (options: VerifyRecordOptions): Promise<Verifi
  *
  * @param options verification options
  * @returns verified commit, commit CID, and operations
+ * @throws {RangeError} if the CAR is malformed or larger than 4 GiB
  * @throws {InvalidMstKeyError} if an op path is invalid
  * @throws {CommitVerificationError} if the commit is invalid, DID/rev mismatches, or signature fails
  * @throws {InvalidProofError} if the ops or inverted MST root are invalid
