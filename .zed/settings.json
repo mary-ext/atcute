@@ -1,4 +1,5 @@
 {
+	"file_scan_exclusions": ["**/node_modules", "..."],
 	"lsp": {
 		"oxfmt": {
 			"initialization_options": {
@@ -32,6 +33,7 @@
 			"formatter": [{ "language_server": { "name": "oxfmt" } }]
 		},
 		"JavaScript": {
+			"language_servers": ["typescript-ls", "!vtsls", "!typescript-language-server", "..."],
 			"format_on_save": "on",
 			"prettier": { "allowed": false },
 			"formatter": [{ "language_server": { "name": "oxfmt" } }, { "code_action": "source.fixAll.oxc" }]
@@ -47,11 +49,13 @@
 			"formatter": [{ "language_server": { "name": "oxfmt" } }]
 		},
 		"TSX": {
+			"language_servers": ["typescript-ls", "!vtsls", "!typescript-language-server", "..."],
 			"format_on_save": "on",
 			"prettier": { "allowed": false },
 			"formatter": [{ "language_server": { "name": "oxfmt" } }, { "code_action": "source.fixAll.oxc" }]
 		},
 		"TypeScript": {
+			"language_servers": ["typescript-ls", "!vtsls", "!typescript-language-server", "..."],
 			"format_on_save": "on",
 			"prettier": { "allowed": false },
 			"formatter": [{ "language_server": { "name": "oxfmt" } }, { "code_action": "source.fixAll.oxc" }]
