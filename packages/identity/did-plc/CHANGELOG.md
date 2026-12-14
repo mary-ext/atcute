@@ -1,5 +1,15 @@
 # @atcute/did-plc
 
+## 2.0.1
+
+### Patch Changes
+
+- bad3632: limit error response size in `PlcClientError.fromResponse()`
+- Updated dependencies [864b44e]
+- Updated dependencies [fb66d6e]
+  - @atcute/crypto@3.1.0
+  - @atcute/identity@3.0.1
+
 ## 2.0.0
 
 ### Major Changes

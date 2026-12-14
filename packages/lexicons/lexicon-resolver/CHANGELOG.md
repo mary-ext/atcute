@@ -1,5 +1,23 @@
 # @atcute/lexicon-resolver
 
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [864b44e]
+- Updated dependencies [449751b]
+- Updated dependencies [e70f831]
+- Updated dependencies [e70f831]
+- Updated dependencies [449751b]
+- Updated dependencies [79ac107]
+- Updated dependencies [e70f831]
+- Updated dependencies [e70f831]
+- Updated dependencies [e70f831]
+- Updated dependencies [449751b]
+- Updated dependencies [e70f831]
+  - @atcute/crypto@3.1.0
+  - @atcute/repo@3.0.0
+
 ## 2.0.0
 
 ### Major Changes

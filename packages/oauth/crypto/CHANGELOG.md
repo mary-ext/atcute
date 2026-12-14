@@ -1,5 +1,11 @@
 # @atcute/oauth-crypto
 
+## 1.0.2
+
+### Patch Changes
+
+- 8eb5f09: limit authorization server error response size in `createDpopFetch()`
+
 ## 1.0.1
 
 ### Patch Changes

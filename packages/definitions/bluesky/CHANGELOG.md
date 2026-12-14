@@ -1,5 +1,11 @@
 # @atcute/bluesky
 
+## 5.0.2
+
+### Patch Changes
+
+- fe709bb: pull latest Bluesky lexicons
+
 ## 5.0.1
 
 ### Patch Changes

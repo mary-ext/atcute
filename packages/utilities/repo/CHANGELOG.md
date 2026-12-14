@@ -1,5 +1,96 @@
 # @atcute/repo
 
+## 3.0.0
+
+### Major Changes
+
+- e70f831: update `fromUint8Array()` and `verifyRecord()` signatures and return values
+
+  - `fromUint8Array()` now returns a `SyncRepoReader` with commit metadata, indexed blocks, and lazy
+    MST access instead of a bare generator
+  - `verifyRecord()` now requires `publicKey` (pass `null` explicitly to skip signature
+    verification), returns `cid` as a `CidLink`, and includes `bytes`, `commit`, and `commitCid`
+  - drop internal `readEntry()` and `walkMstEntries()` exports
+
+  ```ts
+  // before
+  const { cid, record } = await verifyRecord({ did, collection, rkey, carBytes });
+
+  // after
+  const { cid, record, commit } = await verifyRecord({
+  	did,
+  	collection,
+  	rkey,
+  	publicKey: null,
+  	carBytes,
+  });
+  cid.$link;
+  ```
+
+- e70f831: replace ad-hoc `Error` and `CarBlockMismatchError` throws with typed `RepoError`
+  subclasses
+
+### Minor Changes
+
+- e70f831: add commit codec/signing helpers, write staging, proof CAR builders, and preorder CAR
+  exporters
+
+  ```ts
+  import { prepareCommit } from '@atcute/repo/writer';
+
+  const prepared = await prepareCommit({
+  	did,
+  	rev,
+  	prevData: currentCommit?.data ?? null,
+  	blocks: blockSource,
+  	writes: [{ action: 'create', collection: 'app.bsky.feed.post', rkey: '3k...', record }],
+  	signer: privateKey,
+  });
+  ```
+
+- 79ac107: limit in-memory CARs to 4 GiB; use `fromStream()` for larger archives
+- e70f831: add `verifyRepo()`, `verifyRecordProof()`, `verifyInductiveCommit()`, and
+  `readCommitOps()`
+
+  ```ts
+  import { verifyRecordProof } from '@atcute/repo/verify';
+
+  const result = await verifyRecordProof({ did, collection, rkey, carBytes, publicKey });
+  if (result.status === 'present') {
+  	result.record;
+  }
+  ```
+
+- e70f831: consolidate MST utilities into `@atcute/repo` (replacing `@atcute/mst`), adding sync and
+  async MST implementations, block storage primitives, and subpath exports
+
+  ```ts
+  import { Mst } from '@atcute/repo/mst/sync';
+
+  const tree = Mst.open(blockSource, commit.data);
+  const {
+  	root,
+  	tree: next,
+  	newBlocks,
+  } = tree.apply([{ action: 'set', key: 'app.bsky.feed.post/3k...', value: newCid }]);
+  ```
+
+- 449751b: add `commit()` to `fromStream()` and dispose the underlying CAR stream and buffers on
+  `dispose()`
+
+### Patch Changes
+
+- 449751b: lazily cache `RepoEntry.record` instead of re-decoding CBOR on each access
+- e70f831: harden readers and decoders against MST cycles, shared subtrees, excessive depth,
+  non-DAG-CBOR CIDs, and non-tag-42 link or non-byte CBOR fields; preserve stray record blocks in
+  `fromStream()` when multiple keys share a record CID
+- 449751b: drop unused `@atcute/lexicons` dependency
+- Updated dependencies [77d2f1e]
+- Updated dependencies [e70f831]
+- Updated dependencies [864b44e]
+  - @atcute/car@6.2.0
+  - @atcute/crypto@3.1.0
+
 ## 2.0.0
 
 ### Major Changes

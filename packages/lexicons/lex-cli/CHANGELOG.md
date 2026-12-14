@@ -1,5 +1,85 @@
 # @atcute/lex-cli
 
+## 4.0.0
+
+### Major Changes
+
+- 3885a90: stop generating `README.md` in `dependencies.outdir` on `pull`
+- d3f55b8: add `lex.lock.json` lockfile and `--update` / `--frozen` modes to `pull`
+
+  `lex-cli pull` now records integrity CIDs and provenance in `lex.lock.json` and leaves locked
+  entries untouched unless `--update` is passed; `--frozen` verifies lockfile integrity offline for
+  CI
+
+- 3885a90: replace `generate.files`, `export.files`, and `pull` with top-level `lexicons` and
+  `dependencies`
+
+  authored lexicons now live under `lexicons` and vendored third-party lexicons under
+  `dependencies`.
+
+  ```ts
+  // before
+  defineLexiconConfig({
+  	generate: {
+  		files: ['lexicons/**/*.json'],
+  		outdir: 'src/lexicons/',
+  	},
+  	pull: {
+  		outdir: 'lexicons/',
+  		sources: [/* ... */],
+  	},
+  });
+
+  // after
+  defineLexiconConfig({
+  	dependencies: {
+  		outdir: 'lexicons/',
+  		sources: [/* ... */],
+  	},
+  	generate: {
+  		outdir: 'src/lexicons/',
+  	},
+  });
+  ```
+
+### Minor Changes
+
+- 3885a90: add `check` command for offline validation of config and lexicon schemas
+- 3885a90: discover `lex.config.ts` and `lex.config.js` by walking up parent directories from cwd
+- 3885a90: add `--json` output across commands, report-all-errors diagnostics, and `findConfigFile`
+  / `loadConfig` / `loadProject` exports
+- d3f55b8: add opt-in `dependencies.followRefs` to transitively pull referenced external lexicons
+  over AT Protocol
+
+  ```ts
+  export default defineLexiconConfig({
+  	lexicons: ['lexicons-src/**/*.ts'],
+  	dependencies: {
+  		outdir: 'lexicons-vendor/',
+  		followRefs: true,
+  	},
+  	generate: {
+  		outdir: 'src/lexicons/',
+  		imports: ['@atcute/atproto'],
+  	},
+  });
+  ```
+
+- 3885a90: add `resolve <nsid>` command to inspect lexicon resolution
+
+### Patch Changes
+
+- 3885a90: canonicalize exported lexicon JSON to match `pull` output
+- d3f55b8: strip `$type` record discriminators when writing pulled and exported lexicon JSON
+  documents
+- Updated dependencies [6674681]
+- Updated dependencies [d7c284a]
+- Updated dependencies [2a85771]
+- Updated dependencies [fb66d6e]
+  - @atcute/identity-resolver@3.0.1
+  - @atcute/identity@3.0.1
+  - @atcute/lexicon-resolver@2.0.1
+
 ## 3.4.0
 
 ### Minor Changes

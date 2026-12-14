@@ -1,5 +1,12 @@
 # @atcute/crypto
 
+## 3.1.0
+
+### Minor Changes
+
+- 864b44e: add `importPublicKey()` and `importPrivateKey()` helpers for importing parsed multikey
+  and DID controller key material
+
 ## 3.0.0
 
 ### Major Changes

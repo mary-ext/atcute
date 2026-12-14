@@ -1,5 +1,13 @@
 # @atcute/car
 
+## 6.2.0
+
+### Minor Changes
+
+- 77d2f1e: add `maxBytes` and `maxBlocks` options to `fromUint8Array()`, `fromStream()`, and
+  `carEntryTransform()`
+- e70f831: add synchronous `writeCar()` for serializing CAR v1 archives into a single buffer
+
 ## 6.1.1
 
 ### Patch Changes

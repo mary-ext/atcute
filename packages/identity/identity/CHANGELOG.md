@@ -1,5 +1,12 @@
 # @atcute/identity
 
+## 3.0.1
+
+### Patch Changes
+
+- fb66d6e: reject invalid hosts and paths in `webDidToDocumentUrl()` and keep path segments
+  percent-encoded
+
 ## 3.0.0
 
 ### Major Changes

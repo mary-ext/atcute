@@ -1,5 +1,17 @@
 # @atcute/oauth-browser-client
 
+## 6.0.1
+
+### Patch Changes
+
+- 874a8a5: refuse redirects on authorization server requests
+- Updated dependencies [6674681]
+- Updated dependencies [d7c284a]
+- Updated dependencies [2a85771]
+- Updated dependencies [8eb5f09]
+  - @atcute/identity-resolver@3.0.1
+  - @atcute/oauth-crypto@1.0.2
+
 ## 6.0.0
 
 ### Major Changes

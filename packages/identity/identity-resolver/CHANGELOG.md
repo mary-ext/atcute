@@ -1,5 +1,14 @@
 # @atcute/identity-resolver
 
+## 3.0.1
+
+### Patch Changes
+
+- 6674681: enforce atproto did:web rules in `AtprotoWebDidDocumentResolver` and resolve `localhost`
+  over HTTP
+- d7c284a: respect already aborted signals and forward abort reasons in `CompositeHandleResolver`
+- 2a85771: reject DID documents whose `id` does not match the requested DID
+
 ## 3.0.0
 
 ### Major Changes

@@ -1,5 +1,26 @@
 # @atcute/xrpc-server
 
+## 3.0.1
+
+### Patch Changes
+
+- 9744225: exit the subscription loop immediately after `drain()` when the connection aborts while
+  backpressured
+- 3866d73: match request `Content-Type` media types case-insensitively per RFC 9110
+- 43aa8ef: coerce boolean and integer `v.literal()` and `v.literalEnum()` query parameters and
+  normalize `-0` to `0`
+- 23d989f: use a `Map` for route lookup
+- 1d9652a: accept multi-token `Connection` headers containing `upgrade` (e.g. `keep-alive, Upgrade`)
+  for WebSocket subscriptions
+- Updated dependencies [864b44e]
+- Updated dependencies [6674681]
+- Updated dependencies [d7c284a]
+- Updated dependencies [2a85771]
+- Updated dependencies [fb66d6e]
+  - @atcute/crypto@3.1.0
+  - @atcute/identity-resolver@3.0.1
+  - @atcute/identity@3.0.1
+
 ## 3.0.0
 
 ### Major Changes

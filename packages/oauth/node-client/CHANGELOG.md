@@ -1,5 +1,32 @@
 # @atcute/oauth-node-client
 
+## 3.1.0
+
+### Minor Changes
+
+- 1e873b7: add `allowHttp` option to `OAuthClient` for developing against `http://` loopback servers
+
+  ```ts
+  const oauth = new OAuthClient({
+  	// ...
+  	allowHttp: process.env.NODE_ENV === 'development',
+  });
+  ```
+
+### Patch Changes
+
+- c294633: limit authorization server error response size
+- 827120a: reject `http://` endpoints in authorization server metadata unless `allowHttp` is set
+- 25a6066: refuse redirects on authorization server requests
+- Updated dependencies [6674681]
+- Updated dependencies [d7c284a]
+- Updated dependencies [2a85771]
+- Updated dependencies [fb66d6e]
+- Updated dependencies [8eb5f09]
+  - @atcute/identity-resolver@3.0.1
+  - @atcute/identity@3.0.1
+  - @atcute/oauth-crypto@1.0.2
+
 ## 3.0.0
 
 ### Major Changes
