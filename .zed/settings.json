@@ -19,6 +19,12 @@
 					"unusedDisableDirectives": "deny"
 				}
 			}
+		},
+		"typescript-ls": {
+			"binary": {
+				"path": "node_modules/.bin/tsrs",
+				"arguments": ["--lsp", "--stdio"]
+			}
 		}
 	},
 	"languages": {
