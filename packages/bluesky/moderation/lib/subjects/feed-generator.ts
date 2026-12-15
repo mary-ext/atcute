@@ -1,22 +1,40 @@
-import { LabelTarget } from '../behaviors.ts';
-import {
-	type ModerationDecision,
-	considerLabels,
-	createModerationDecision,
-	mergeModerationDecisions,
-} from '../decision.ts';
-import type { FeedGeneratorSubject, ModerationOptions } from '../types.ts';
+import { moderateSubject } from '../context.ts';
+import type {
+	CauseSink,
+	FeedGeneratorSubject,
+	ModerationContext,
+	ModerationDecision,
+	ModerationFeature,
+	ModerationScope,
+} from '../types.ts';
 
-import { moderateProfile } from './profile.ts';
+const invokeHook = (
+	feature: ModerationFeature,
+	feed: FeedGeneratorSubject,
+	scope: ModerationScope,
+	sink: CauseSink,
+): void => {
+	feature.feedGenerator?.(feed, scope, sink);
+};
 
+/**
+ * moderates a feed generator and its creator
+ *
+ * @param feed feed generator view to moderate
+ * @param context moderation context
+ * @returns moderation decision
+ */
 export const moderateFeedGenerator = (
-	subject: FeedGeneratorSubject,
-	opts: ModerationOptions,
+	feed: FeedGeneratorSubject,
+	context: ModerationContext,
 ): ModerationDecision => {
-	const creator = subject.creator;
-
-	const decision = createModerationDecision(creator.did, opts);
-	considerLabels(decision, LabelTarget.Content, subject.labels, opts);
-
-	return mergeModerationDecisions(decision, moderateProfile(creator, opts));
+	return moderateSubject(
+		context,
+		'feed-generator',
+		feed.creator.did,
+		feed.labels,
+		feed.creator,
+		feed,
+		invokeHook,
+	);
 };

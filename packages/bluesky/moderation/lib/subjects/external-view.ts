@@ -1,28 +1,36 @@
-import { isCanonicalResourceUri, parseCanonicalResourceUri } from '@atcute/lexicons';
+import { extractDidFromUri, moderateSubject } from '../context.ts';
+import type {
+	CauseSink,
+	ExternalViewSubject,
+	ModerationContext,
+	ModerationDecision,
+	ModerationFeature,
+	ModerationScope,
+} from '../types.ts';
 
-import { LabelTarget } from '../behaviors.ts';
-import { type ModerationDecision, considerLabels, createModerationDecision } from '../decision.ts';
-import type { ExternalViewSubject, ModerationOptions } from '../types.ts';
+const invokeHook = (
+	feature: ModerationFeature,
+	view: ExternalViewSubject,
+	scope: ModerationScope,
+	sink: CauseSink,
+): void => {
+	feature.externalView?.(view, scope, sink);
+};
 
 /**
- * moderates labels on an external view.
+ * moderates an external embed view and its backing owner profile, when present in `associatedProfiles`
  *
- * uses the first associated record's owner as `authorDid`, or `undefined` if its URI is absent or
- * non-canonical.
- *
- * @param subject external view to moderate
- * @param opts moderation options
- * @returns moderation decision for the external view
+ * @param view external embed view to moderate
+ * @param context moderation context
+ * @returns moderation decision
  */
 export const moderateExternalView = (
-	subject: ExternalViewSubject,
-	opts: ModerationOptions,
+	view: ExternalViewSubject,
+	context: ModerationContext,
 ): ModerationDecision => {
-	const uri = subject.associatedRefs?.[0]?.uri;
-	const ownerDid = isCanonicalResourceUri(uri) ? parseCanonicalResourceUri(uri).repo : undefined;
+	const ownerDid = extractDidFromUri(view.associatedRefs?.[0]?.uri);
+	const owner =
+		ownerDid !== undefined ? view.associatedProfiles?.find((profile) => profile.did === ownerDid) : undefined;
 
-	const decision = createModerationDecision(ownerDid, opts);
-	considerLabels(decision, LabelTarget.Content, subject.labels, opts);
-
-	return decision;
+	return moderateSubject(context, 'external-view', ownerDid, view.labels, owner, view, invokeHook);
 };

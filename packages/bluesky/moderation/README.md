@@ -1,196 +1,231 @@
 # @atcute/bluesky-moderation
 
-interpret Bluesky content moderation labels and user preferences.
+Bluesky content moderation and label interpretation.
 
 ```sh
 npm install @atcute/bluesky-moderation
 ```
 
-evaluates posts, profiles, lists, and other content against moderation labels, mutes, blocks, and
-keyword filters to determine how they should be displayed.
+this package evaluates Bluesky subjects and AT Protocol records against composable moderation
+features and resolves them into per-surface UI state.
 
 ## usage
 
-### basic flow
+### creating a context
 
-1. fetch user preferences and labeler definitions
-2. run moderation functions on content
-3. get display restrictions for your UI context
+compose the features your app needs into a `ModerationContext`:
 
 ```ts
 import {
-	DisplayContext,
-	getDisplayRestrictions,
+	createModerationContext,
+	interpretHiddenPosts,
+	interpretKeywordFilters,
 	interpretLabelerDefinitions,
-	moderatePost,
-	type ModerationPreferences,
+	interpretLabelPreferences,
+	withHiddenPosts,
+	withKeywordFilters,
+	withLabels,
+	withRelationships,
+	withTemporaryMutes,
 } from '@atcute/bluesky-moderation';
 
-// 1. set up preferences (see "loading preferences" below)
-const prefs: ModerationPreferences = { ... };
-const labelDefs = interpretLabelerDefinitions(labelers);
+const { data: prefs } = await rpc.get('app.bsky.actor.getPreferences', {});
+const labelPrefs = interpretLabelPreferences(prefs.preferences, {
+	appLabelers: ['did:plc:ar7c4by46qjdydhdevvrndac'],
+});
 
-// 2. moderate content
-const decision = moderatePost(post, {
+const { data: labelers } = await rpc.get('app.bsky.labeler.getServices', {
+	params: { dids: Object.keys(labelPrefs.labelers), detailed: true },
+});
+
+const ctx = createModerationContext({
 	viewerDid: 'did:plc:...',
-	prefs,
-	labelDefs,
+	features: [
+		withLabels({
+			preferences: labelPrefs,
+			definitions: interpretLabelerDefinitions(labelers.views),
+		}),
+		withRelationships(),
+		withTemporaryMutes(temporaryMutedDids),
+		withHiddenPosts(interpretHiddenPosts(prefs.preferences)),
+		withKeywordFilters(interpretKeywordFilters(prefs.preferences)),
+	],
 });
-
-// 3. get display restrictions for your context
-const ui = getDisplayRestrictions(decision, DisplayContext.ContentList);
-
-if (ui.filters.length > 0) {
-	// don't show this post in feeds
-}
-
-if (ui.blurs.length > 0) {
-	// hide behind a content warning
-
-	if (ui.noOverride) {
-		// don't allow user to reveal
-	}
-}
-
-if (ui.alerts.length > 0 || ui.informs.length > 0) {
-	// show warning badges
-}
 ```
 
-### display contexts
-
-use different contexts depending on where content appears:
+for signed-out views, omit `viewerDid` and include only `withLabels`:
 
 ```ts
-// content in feeds/lists
-getDisplayRestrictions(decision, DisplayContext.ContentList);
-
-// content in expanded view
-getDisplayRestrictions(decision, DisplayContext.ContentView);
-
-// images/videos in content
-getDisplayRestrictions(decision, DisplayContext.ContentMedia);
-
-// profile in lists
-getDisplayRestrictions(decision, DisplayContext.ProfileList);
-
-// profile in expanded view
-getDisplayRestrictions(decision, DisplayContext.ProfileView);
-
-// profile avatar/banner
-getDisplayRestrictions(decision, DisplayContext.ProfileMedia);
-
-// profile display name/description
-getDisplayRestrictions(decision, DisplayContext.ProfileBio);
+const signedOut = createModerationContext({
+	features: [
+		withLabels({
+			preferences: {
+				adultContentEnabled: false,
+				labelers: { 'did:plc:ar7c4by46qjdydhdevvrndac': {} },
+			},
+		}),
+	],
+});
 ```
 
-### loading preferences
+### moderating subjects
+
+subject helpers return a `ModerationDecision`:
 
 ```ts
 import {
-	interpretLabelerDefinitions,
-	interpretMutedWordPreferences,
-	LabelPreference,
-	type ModerationPreferences,
-} from '@atcute/bluesky-moderation';
-
-// fetch user preferences
-const { data } = await rpc.get('app.bsky.actor.getPreferences', {});
-
-const prefs: ModerationPreferences = {
-	adultContentEnabled: false,
-	globalLabelPrefs: {},
-	prefsByLabelers: {},
-	keywordFilters: [],
-	hiddenPosts: [],
-	temporaryMutes: [],
-};
-
-for (const pref of data.preferences) {
-	switch (pref.$type) {
-		case 'app.bsky.actor.defs#adultContentPref':
-			prefs.adultContentEnabled = pref.enabled;
-			break;
-
-		case 'app.bsky.actor.defs#contentLabelPref':
-			// map visibility to LabelPreference
-			const labelPref =
-				pref.visibility === 'hide'
-					? LabelPreference.Hide
-					: pref.visibility === 'warn'
-						? LabelPreference.Warn
-						: LabelPreference.Ignore;
-
-			if (pref.labelerDid) {
-				prefs.prefsByLabelers[pref.labelerDid] ??= { labelPrefs: {} };
-				prefs.prefsByLabelers[pref.labelerDid].labelPrefs[pref.label] = labelPref;
-			} else {
-				prefs.globalLabelPrefs[pref.label] = labelPref;
-			}
-			break;
-
-		case 'app.bsky.actor.defs#mutedWordsPref':
-			prefs.keywordFilters = interpretMutedWordPreferences(pref);
-			break;
-
-		case 'app.bsky.actor.defs#hiddenPostsPref':
-			prefs.hiddenPosts = pref.items;
-			break;
-	}
-}
-
-// fetch labeler definitions
-const { data: labelerData } = await rpc.get('app.bsky.labeler.getServices', {
-	params: { dids: [...labelerDids], detailed: true },
-});
-
-const labelDefs = interpretLabelerDefinitions(
-	labelerData.views.filter((v) => v.$type === 'app.bsky.labeler.defs#labelerViewDetailed'),
-);
-```
-
-### moderating different content types
-
-```ts
-import {
+	moderateExternalView,
 	moderateFeedGenerator,
 	moderateList,
 	moderateNotification,
 	moderatePost,
 	moderateProfile,
+	moderateRecord,
+	moderateStarterPack,
+	moderateStatus,
 } from '@atcute/bluesky-moderation';
 
-const postDecision = moderatePost(post, opts);
-const profileDecision = moderateProfile(profile, opts);
-const listDecision = moderateList(list, opts);
-const feedDecision = moderateFeedGenerator(feed, opts);
-const notifDecision = moderateNotification(notification, opts);
+moderatePost(post, ctx);
+moderateProfile(profile, ctx);
+moderateList(list, ctx);
+moderateFeedGenerator(feed, ctx);
+moderateStarterPack(pack, ctx);
+moderateNotification(notification, ctx);
+moderateExternalView(externalView, ctx);
+moderateStatus(accountWithStatus, ctx);
+moderateRecord({ uri, labels, author }, ctx); // ProfileLinkView or any AT Protocol record
 ```
 
-### external embeds
+`moderatePost()` includes quoted post causes as downgraded (they filter lists, but do not cover or
+badge the quoting post).
 
-use `moderateExternalView` for labels on external embeds; `moderatePost` does not evaluate them.
+### resolving UI surfaces
 
-for link cards, merge the external view's content and media restrictions with the post's media
-restrictions:
+resolve a decision for the surface being rendered with `resolveContent()` or `resolveProfile()`:
 
 ```ts
 import {
-	DisplayContext,
-	getDisplayRestrictions,
-	mergeDisplayRestrictions,
-	moderateExternalView,
+	moderatePost,
+	resolveContent,
+	resolveProfile,
+	shouldFilter,
 } from '@atcute/bluesky-moderation';
 
-const externalDecision = moderateExternalView(embed.external, opts);
+const decision = moderatePost(post, ctx);
 
-const ui = mergeDisplayRestrictions(
-	getDisplayRestrictions(postDecision, DisplayContext.ContentMedia),
-	getDisplayRestrictions(externalDecision, DisplayContext.ContentView),
-	getDisplayRestrictions(externalDecision, DisplayContext.ContentMedia),
-);
+// fast feed check without allocating
+if (shouldFilter(decision, 'content')) {
+	// omit from feed
+}
 
-if (ui.blurs.length > 0) {
-	// cover the card
+const content = resolveContent(decision, 'list');
+const author = resolveProfile(decision, 'list');
+
+// content -> { filters, cover, media, alerts, informs }
+// author  -> { filters, cover, media, text, alerts, informs }
+```
+
+on profile surfaces, `media` covers the avatar and banner, and `text` covers the display name and
+bio. use `isHidden` to check whether a resolved state is filtered or covered with `noOverride`.
+
+### handling covers and labels
+
+each `Cover` carries its priority-sorted `causes` and a `noOverride` reason.
+
+use `getCoverKey()` to reset reveal state when the cover changes, and `getLabelStrings()` to pick
+localized copy for custom labeler definitions:
+
+```ts
+import { getCoverKey, getLabelStrings } from '@atcute/bluesky-moderation';
+
+if (content.cover) {
+	const revealKey = getCoverKey(content.cover);
+
+	switch (content.cover.noOverride) {
+		case false: {
+			// allow viewer to reveal
+			break;
+		}
+		case 'adult': {
+			// direct viewer to enable adult content in settings
+			break;
+		}
+		case 'blocked': {
+			// direct viewer to unblock
+			break;
+		}
+		case 'forced': {
+			// cannot be revealed
+			break;
+		}
+	}
+
+	const primary = content.cover.causes[0];
+	if (primary.type === 'label') {
+		const strings = getLabelStrings(primary.labelDef, navigator.languages);
+	}
 }
 ```
+
+### external embeds and merging covers
+
+`moderatePost` does not evaluate labels on external embed views; moderate them with
+`moderateExternalView` and combine covers with `mergeCovers`:
+
+```ts
+import { mergeCovers, moderateExternalView, resolveContent } from '@atcute/bluesky-moderation';
+
+const postMedia = resolveContent(postDecision, 'view').media;
+const ext = resolveContent(moderateExternalView(embed.external, ctx), 'view');
+
+const cardCover = mergeCovers(postMedia, ext.cover, ext.media);
+```
+
+### custom features
+
+implement `ModerationFeature` and augment `ModerationCauseRegistry` so custom causes can appear:
+
+```ts
+import {
+	type ModerationCauseBase,
+	type ModerationFeature,
+	ModerationPriority,
+} from '@atcute/bluesky-moderation';
+import type { Did, ResourceUri } from '@atcute/lexicons';
+
+interface ReplyHiddenCause extends ModerationCauseBase {
+	type: 'reply-hidden';
+	subject: ResourceUri;
+	source: Did;
+}
+
+declare module '@atcute/bluesky-moderation' {
+	interface ModerationCauseRegistry {
+		'reply-hidden': ReplyHiddenCause;
+	}
+}
+
+export const withHiddenReplies = (
+	rootAuthor: Did,
+	uris: ReadonlySet<ResourceUri>,
+): ModerationFeature => {
+	return {
+		post(post, _scope, sink) {
+			if (uris.has(post.uri)) {
+				sink({
+					type: 'reply-hidden',
+					subject: post.uri,
+					priority: ModerationPriority.Mute,
+					source: rootAuthor,
+					effects: { content: { filter: true, cover: 'always' } },
+					noOverride: false,
+					downgraded: false,
+				});
+			}
+		},
+	};
+};
+```
+
+features are responsible for honoring `scope.isOwnSubject` (and `scope.isMe` in `account` hooks)
+when a rule should not restrict the viewer's own content.

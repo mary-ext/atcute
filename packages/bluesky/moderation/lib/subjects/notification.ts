@@ -1,22 +1,40 @@
-import { LabelTarget } from '../behaviors.ts';
-import {
-	type ModerationDecision,
-	considerLabels,
-	createModerationDecision,
-	mergeModerationDecisions,
-} from '../decision.ts';
-import type { ModerationOptions, NotificationSubject } from '../types.ts';
+import { moderateSubject } from '../context.ts';
+import type {
+	CauseSink,
+	ModerationContext,
+	ModerationDecision,
+	ModerationFeature,
+	ModerationScope,
+	NotificationSubject,
+} from '../types.ts';
 
-import { moderateProfile } from './profile.ts';
+const invokeHook = (
+	feature: ModerationFeature,
+	notification: NotificationSubject,
+	scope: ModerationScope,
+	sink: CauseSink,
+): void => {
+	feature.notification?.(notification, scope, sink);
+};
 
+/**
+ * moderates a notification and its author
+ *
+ * @param notification notification to moderate
+ * @param context moderation context
+ * @returns moderation decision
+ */
 export const moderateNotification = (
-	subject: NotificationSubject,
-	opts: ModerationOptions,
+	notification: NotificationSubject,
+	context: ModerationContext,
 ): ModerationDecision => {
-	const author = subject.author;
-
-	const decision = createModerationDecision(author.did, opts);
-	considerLabels(decision, LabelTarget.Content, subject.labels, opts);
-
-	return mergeModerationDecisions(decision, moderateProfile(author, opts));
+	return moderateSubject(
+		context,
+		'notification',
+		notification.author.did,
+		notification.labels,
+		notification.author,
+		notification,
+		invokeHook,
+	);
 };

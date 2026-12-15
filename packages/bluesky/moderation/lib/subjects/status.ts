@@ -1,19 +1,37 @@
-import { LabelTarget } from '../behaviors.ts';
-import {
-	type ModerationDecision,
-	considerLabels,
-	createModerationDecision,
-	mergeModerationDecisions,
-} from '../decision.ts';
-import type { ModerationOptions, ProfileSubject } from '../types.ts';
+import { moderateSubject } from '../context.ts';
+import type {
+	CauseSink,
+	ModerationContext,
+	ModerationDecision,
+	ModerationFeature,
+	ModerationScope,
+	StatusSubject,
+} from '../types.ts';
 
-import { moderateProfile } from './profile.ts';
+const invokeHook = (
+	feature: ModerationFeature,
+	account: StatusSubject,
+	scope: ModerationScope,
+	sink: CauseSink,
+): void => {
+	feature.status?.(account, scope, sink);
+};
 
-export const moderateStatus = (subject: ProfileSubject, opts: ModerationOptions): ModerationDecision => {
-	const status = 'status' in subject ? subject.status : undefined;
-
-	const decision = createModerationDecision(subject.did, opts);
-	considerLabels(decision, LabelTarget.Content, status?.labels, opts);
-
-	return mergeModerationDecisions(decision, moderateProfile(subject, opts));
+/**
+ * moderates an account's live status along with the account
+ *
+ * @param account account whose status to moderate
+ * @param context moderation context
+ * @returns moderation decision
+ */
+export const moderateStatus = (account: StatusSubject, context: ModerationContext): ModerationDecision => {
+	return moderateSubject(
+		context,
+		'status',
+		account.did,
+		account.status?.labels,
+		account,
+		account,
+		invokeHook,
+	);
 };

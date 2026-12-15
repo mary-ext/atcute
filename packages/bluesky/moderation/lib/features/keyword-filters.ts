@@ -1,0 +1,486 @@
+import {
+	type AppBskyActorDefs,
+	type AppBskyFeedDefs,
+	type AppBskyFeedPost,
+	type AppBskyGraphStarterpack,
+	type MediaEmbed,
+	type RawMediaEmbed,
+	unwrapEmbed,
+	unwrapMediaEmbed,
+	unwrapRawMediaEmbed,
+} from '@atcute/bluesky';
+
+import {
+	type AccountSubject,
+	type KeywordFilter,
+	type ModerationFeature,
+	ModerationPriority,
+	type PostSubject,
+	type SurfaceEffects,
+} from '../types.ts';
+
+// #region constants
+
+/** bitmask flags controlling where and to whom a keyword filter applies */
+export const KeywordFilterFlags = {
+	/** match post text, alt text, embeds, and tags */
+	ApplyContent: 1,
+	/** match hashtags and outline tags */
+	ApplyTopic: 2,
+	/** skip accounts the viewer follows */
+	NoFollowing: 4,
+} as const;
+export type KeywordFilterFlags = (typeof KeywordFilterFlags)[keyof typeof KeywordFilterFlags];
+
+const KEYWORD_MUTE_EFFECTS: SurfaceEffects = {
+	content: { filter: true, cover: 'always' },
+};
+
+const WORD_CHAR_RE = /^\w$/;
+const WHITESPACE_RE = /\s+/g;
+const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
+const EMPTY_ARRAY: readonly string[] = [];
+
+// #endregion
+
+// #region pattern & interpretation
+
+/** keyword entry for {@link createKeywordPattern} */
+export interface KeywordMatch {
+	/** keyword text */
+	value: string;
+	/** require word boundaries around ASCII word edges */
+	whole: boolean;
+}
+
+const escapeRegExp = (str: string): string => {
+	return str.replace(ESCAPE_RE, '\\$&');
+};
+
+/**
+ * compiles one or more keyword matchers into a case-insensitive regular expression
+ *
+ * @param matchers keyword matchers to compile
+ * @returns compiled regular expression
+ */
+export const createKeywordPattern = (matchers: KeywordMatch | readonly KeywordMatch[]): RegExp => {
+	const list = Array.isArray(matchers) ? matchers : [matchers];
+	let re = '';
+
+	for (let idx = 0, len = list.length; idx < len; idx++) {
+		const match = list[idx]!;
+		const whole = match.whole;
+		const value = match.value.trim();
+
+		if (value.length === 0) {
+			continue;
+		}
+
+		if (re) {
+			re += '|';
+		}
+
+		if (whole && WORD_CHAR_RE.test(value.at(0))) {
+			re += '\\b';
+		}
+
+		re += escapeRegExp(value).replace(WHITESPACE_RE, '\\s+');
+
+		if (whole && WORD_CHAR_RE.test(value.at(-1))) {
+			re += '\\b';
+		}
+	}
+
+	// an empty source compiles to a pattern that matches every string; never match instead
+	return new RegExp(re || '(?!)', 'i');
+};
+
+/**
+ * compiles a single Bluesky muted word preference into a {@link KeywordFilter}
+ *
+ * @param pref muted word preference
+ * @returns compiled keyword filter
+ */
+export const interpretMutedWordPreference = (pref: AppBskyActorDefs.MutedWord): KeywordFilter => {
+	const { actorTarget, expiresAt, targets } = pref;
+	let flags = 0;
+
+	if (targets.includes('content')) {
+		flags |= KeywordFilterFlags.ApplyContent;
+	}
+	if (targets.includes('tag')) {
+		flags |= KeywordFilterFlags.ApplyTopic;
+	}
+	if (actorTarget === 'exclude-following') {
+		flags |= KeywordFilterFlags.NoFollowing;
+	}
+
+	let expiry: number | undefined;
+	if (expiresAt !== undefined) {
+		const ts = Date.parse(expiresAt);
+		if (!Number.isNaN(ts)) {
+			expiry = ts;
+		}
+	}
+
+	return {
+		id: pref.id,
+		name: pref.value,
+		expiresAt: expiry,
+		pattern: createKeywordPattern({ value: pref.value, whole: true }),
+		flags,
+	};
+};
+
+/**
+ * compiles a `mutedWordsPref` preference item into keyword filters
+ *
+ * @param pref muted words preference
+ * @returns compiled keyword filters
+ */
+export const interpretMutedWordPreferences = (pref: AppBskyActorDefs.MutedWordsPref): KeywordFilter[] => {
+	return pref.items.map((item) => interpretMutedWordPreference(item));
+};
+
+/**
+ * reads and compiles muted words from `app.bsky.actor.getPreferences`
+ *
+ * @param preferences raw preferences array
+ * @returns compiled keyword filters
+ */
+export const interpretKeywordFilters = (preferences: AppBskyActorDefs.Preferences): KeywordFilter[] => {
+	for (const pref of preferences) {
+		if (pref.$type === 'app.bsky.actor.defs#mutedWordsPref') {
+			return interpretMutedWordPreferences(pref);
+		}
+	}
+
+	return [];
+};
+
+// #endregion
+
+// #region matching
+
+/** input for {@link matchKeywordFilters} */
+export interface KeywordInput {
+	/** text to test against content filters */
+	text: string;
+	/** hashtags and outline tags */
+	tags?: readonly string[];
+	/** author, used to honor `NoFollowing` */
+	actor?: AccountSubject;
+}
+
+const matchKeywordFiltersAt = (
+	filters: readonly KeywordFilter[],
+	text: string,
+	tags: readonly string[],
+	isFollowing: boolean,
+	now: number,
+): KeywordFilter | null => {
+	for (let i = 0, il = filters.length; i < il; i++) {
+		const filter = filters[i]!;
+
+		if (filter.expiresAt !== undefined && filter.expiresAt <= now) {
+			continue;
+		}
+
+		if (isFollowing && filter.flags & KeywordFilterFlags.NoFollowing) {
+			continue;
+		}
+
+		// a `content` filter applies to tags as well, not just `tag` filters
+		if (tags.length > 0 && filter.flags & (KeywordFilterFlags.ApplyContent | KeywordFilterFlags.ApplyTopic)) {
+			for (let j = 0, jl = tags.length; j < jl; j++) {
+				if (filter.pattern.test(tags[j]!)) {
+					return filter;
+				}
+			}
+		}
+
+		if (text.length > 0 && filter.flags & KeywordFilterFlags.ApplyContent) {
+			if (filter.pattern.test(text)) {
+				return filter;
+			}
+		}
+	}
+
+	return null;
+};
+
+/**
+ * tests arbitrary text and tags against keyword filters outside of a post
+ *
+ * @param filters compiled keyword filters
+ * @param input text, tags, and optional author
+ * @returns first matching filter, or null
+ */
+export const matchKeywordFilters = (
+	filters: readonly KeywordFilter[],
+	{ text, tags = EMPTY_ARRAY, actor }: KeywordInput,
+): KeywordFilter | null => {
+	return matchKeywordFiltersAt(filters, text, tags, Boolean(actor?.viewer?.following), Date.now());
+};
+
+// #endregion
+
+// #region feature
+
+const isPostRecord = (value: unknown): value is AppBskyFeedPost.Main => {
+	return (
+		value !== null &&
+		typeof value === 'object' &&
+		'$type' in value &&
+		value.$type === 'app.bsky.feed.post' &&
+		'text' in value &&
+		typeof value.text === 'string'
+	);
+};
+
+const isStarterPackRecord = (value: unknown): value is AppBskyGraphStarterpack.Main => {
+	return (
+		value !== null &&
+		typeof value === 'object' &&
+		'$type' in value &&
+		value.$type === 'app.bsky.graph.starterpack' &&
+		'name' in value &&
+		typeof value.name === 'string'
+	);
+};
+
+/**
+ * filters posts whose text, tags, alt text, link cards, or embedded records match a keyword filter
+ *
+ * @param filters compiled keyword filters
+ * @returns keyword filter moderation feature
+ */
+export const withKeywordFilters = (filters: readonly KeywordFilter[]): ModerationFeature => {
+	if (filters.length === 0) {
+		return {};
+	}
+
+	const hasContentFilters = filters.some((filter) => Boolean(filter.flags & KeywordFilterFlags.ApplyContent));
+
+	return {
+		post(post, scope, sink) {
+			if (scope.isOwnSubject) {
+				return;
+			}
+
+			const match = checkPostKeywordFilters(post, filters, hasContentFilters);
+			if (match !== null) {
+				sink({
+					type: 'muted-keyword',
+					subject: post.uri,
+					priority: ModerationPriority.Mute,
+					source: match,
+					effects: KEYWORD_MUTE_EFFECTS,
+					noOverride: false,
+					downgraded: false,
+				});
+			}
+		},
+	};
+};
+
+const extractPostTags = (record: AppBskyFeedPost.Main): readonly string[] => {
+	const baseTags = record.tags;
+	const facets = record.facets;
+	if (!facets?.length) {
+		return baseTags ?? EMPTY_ARRAY;
+	}
+
+	let tags: string[] | undefined;
+
+	for (let i = 0, il = facets.length; i < il; i++) {
+		const features = facets[i]!.features;
+		for (let j = 0, jl = features.length; j < jl; j++) {
+			const feature = features[j]!;
+			if (feature.$type === 'app.bsky.richtext.facet#tag') {
+				(tags ??= baseTags ? baseTags.slice() : []).push(feature.tag);
+			}
+		}
+	}
+
+	return tags ?? baseTags ?? EMPTY_ARRAY;
+};
+
+const checkPostKeywordFilters = (
+	subject: PostSubject,
+	filters: readonly KeywordFilter[],
+	hasContentFilters: boolean,
+): KeywordFilter | null => {
+	const now = Date.now();
+	const isAuthorFollowing = Boolean(subject.author.viewer?.following);
+
+	if (isPostRecord(subject.record)) {
+		const match = matchKeywordFiltersAt(
+			filters,
+			subject.record.text,
+			extractPostTags(subject.record),
+			isAuthorFollowing,
+			now,
+		);
+		if (match !== null) {
+			return match;
+		}
+	}
+
+	return checkEmbedKeywordFilters(filters, subject.embed, isAuthorFollowing, hasContentFilters, now);
+};
+
+const checkAltKeywordFilters = (
+	filters: readonly KeywordFilter[],
+	items: readonly { alt: string }[],
+	isFollowing: boolean,
+	now: number,
+): KeywordFilter | null => {
+	for (let i = 0, il = items.length; i < il; i++) {
+		const alt = items[i]!.alt;
+		if (!alt) {
+			continue;
+		}
+
+		const match = matchKeywordFiltersAt(filters, alt, EMPTY_ARRAY, isFollowing, now);
+		if (match !== null) {
+			return match;
+		}
+	}
+
+	return null;
+};
+
+const checkMediaKeywordFilters = (
+	filters: readonly KeywordFilter[],
+	media: MediaEmbed | RawMediaEmbed,
+	isFollowing: boolean,
+	now: number,
+): KeywordFilter | null => {
+	switch (media.$type) {
+		case 'app.bsky.embed.external':
+		case 'app.bsky.embed.external#view': {
+			const external = media.external;
+			return matchKeywordFiltersAt(
+				filters,
+				`${external.title} ${external.description}`,
+				EMPTY_ARRAY,
+				isFollowing,
+				now,
+			);
+		}
+		case 'app.bsky.embed.gallery':
+		case 'app.bsky.embed.gallery#view': {
+			return checkAltKeywordFilters(filters, media.items, isFollowing, now);
+		}
+		case 'app.bsky.embed.images':
+		case 'app.bsky.embed.images#view': {
+			return checkAltKeywordFilters(filters, media.images, isFollowing, now);
+		}
+		case 'app.bsky.embed.video':
+		case 'app.bsky.embed.video#view': {
+			if (media.alt) {
+				return matchKeywordFiltersAt(filters, media.alt, EMPTY_ARRAY, isFollowing, now);
+			}
+			break;
+		}
+	}
+
+	return null;
+};
+
+const checkEmbedKeywordFilters = (
+	filters: readonly KeywordFilter[],
+	embed: AppBskyFeedDefs.PostView['embed'],
+	isAuthorFollowing: boolean,
+	hasContentFilters: boolean,
+	now: number,
+): KeywordFilter | null => {
+	if (!embed) {
+		return null;
+	}
+
+	const { media, record: link } = unwrapEmbed(embed);
+
+	if (media && hasContentFilters) {
+		const match = checkMediaKeywordFilters(filters, media, isAuthorFollowing, now);
+		if (match !== null) {
+			return match;
+		}
+	}
+
+	if (!link) {
+		return null;
+	}
+
+	switch (link.$type) {
+		case 'app.bsky.embed.record#viewRecord': {
+			if (!isPostRecord(link.value)) {
+				return null;
+			}
+
+			const isQuotedFollowing = Boolean(link.author.viewer?.following);
+			const match = matchKeywordFiltersAt(
+				filters,
+				link.value.text,
+				extractPostTags(link.value),
+				isQuotedFollowing,
+				now,
+			);
+			if (match !== null) {
+				return match;
+			}
+
+			if (!hasContentFilters) {
+				return null;
+			}
+
+			const quotedMedia = unwrapMediaEmbed(link.embeds?.[0]) ?? unwrapRawMediaEmbed(link.value.embed);
+			if (quotedMedia) {
+				return checkMediaKeywordFilters(filters, quotedMedia, isQuotedFollowing, now);
+			}
+
+			return null;
+		}
+		case 'app.bsky.feed.defs#generatorView': {
+			if (!hasContentFilters) {
+				return null;
+			}
+			return matchKeywordFiltersAt(
+				filters,
+				`${link.displayName} ${link.description ?? ''}`,
+				EMPTY_ARRAY,
+				Boolean(link.creator.viewer?.following),
+				now,
+			);
+		}
+		case 'app.bsky.graph.defs#listView': {
+			if (!hasContentFilters) {
+				return null;
+			}
+			return matchKeywordFiltersAt(
+				filters,
+				`${link.name} ${link.description ?? ''}`,
+				EMPTY_ARRAY,
+				Boolean(link.creator.viewer?.following),
+				now,
+			);
+		}
+		case 'app.bsky.graph.defs#starterPackViewBasic': {
+			if (!hasContentFilters || !isStarterPackRecord(link.record)) {
+				return null;
+			}
+			return matchKeywordFiltersAt(
+				filters,
+				`${link.record.name} ${link.record.description ?? ''}`,
+				EMPTY_ARRAY,
+				Boolean(link.creator.viewer?.following),
+				now,
+			);
+		}
+	}
+
+	return null;
+};
+
+// #endregion
