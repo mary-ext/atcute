@@ -10,6 +10,7 @@ import {
 	interpretKeywordFilters,
 	interpretMutedWordPreference,
 	matchKeywordFilters,
+	moderateExternalView,
 	moderatePost,
 	withKeywordFilters,
 } from '../index.ts';
@@ -331,5 +332,92 @@ describe('withKeywordFilters on posts', () => {
 		});
 
 		expect(moderatePost(nestedQuote, ctxWithWord('spoiler'))).toHaveLength(0);
+	});
+
+	it('falls back to raw record embed when hydrated embed is absent on a quoted ViewRecord', () => {
+		const quoted = m.embedRecordView({
+			record: m.post({
+				text: 'clean text',
+				embed: {
+					$type: 'app.bsky.embed.external',
+					external: {
+						uri: 'https://example.com',
+						title: 'spoiler headline',
+						description: '',
+					},
+				},
+			}),
+			author: m.profileView({ handle: 'bob.test' }),
+		}).record;
+
+		if (quoted.$type !== 'app.bsky.embed.record#viewRecord') {
+			throw new Error('expected viewRecord');
+		}
+
+		expect(moderatePost(quoted, ctxWithWord('spoiler'))).toHaveLength(1);
+	});
+});
+
+describe('withKeywordFilters on external views', () => {
+	it('matches title, description, and gallery alt text with the view URI as subject', () => {
+		const ctx = ctxWithWord('spoiler');
+
+		const external = m.externalEmbedView({
+			uri: 'https://example.com/article',
+			title: 'Big spoiler review',
+			description: 'clean',
+		}).external;
+		const extDecision = moderateExternalView(external, ctx);
+		expect(extDecision).toMatchObject([
+			{ type: 'muted-keyword', subject: 'https://example.com/article', source: { name: 'spoiler' } },
+		]);
+
+		const galleryDecision = moderateExternalView(
+			{
+				$type: 'app.bsky.embed.external#viewGallery',
+				uri: 'https://example.com/gallery',
+				title: 'Photos',
+				description: 'Trip',
+				items: [
+					{
+						$type: 'app.bsky.embed.external#viewGalleryImage',
+						alt: 'spoiler scene',
+						fullsize: 'https://example.com/1.jpg',
+						thumbnail: 'https://example.com/1-thumb.jpg',
+					},
+				],
+			},
+			ctx,
+		);
+		expect(galleryDecision).toMatchObject([
+			{ type: 'muted-keyword', subject: 'https://example.com/gallery' },
+		]);
+	});
+
+	it('honors exclude-following, viewer ownership, and tag-only filters on external views', () => {
+		const bob = m.profileView({
+			handle: 'bob.test',
+			viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
+		});
+		const alice = m.profileView({ handle: 'alice.test' });
+
+		const fromFollowed = m.externalEmbedView({
+			title: 'spoiler review',
+			associatedRefs: [m.strongRef({ uri: `at://${bob.did}/site.standard.document/1` })],
+			associatedProfiles: [bob],
+		}).external;
+		expect(
+			moderateExternalView(fromFollowed, ctxWithWord('spoiler', { actorTarget: 'exclude-following' })),
+		).toHaveLength(0);
+		expect(moderateExternalView(fromFollowed, ctxWithWord('spoiler'))).toHaveLength(1);
+
+		const ownView = m.externalEmbedView({
+			title: 'spoiler review',
+			associatedRefs: [m.strongRef({ uri: `at://${alice.did}/site.standard.document/1` })],
+			associatedProfiles: [alice],
+		}).external;
+		expect(moderateExternalView(ownView, ctxWithWord('spoiler'))).toHaveLength(0);
+
+		expect(moderateExternalView(fromFollowed, ctxWithWord('spoiler', { targets: ['tag'] }))).toHaveLength(0);
 	});
 });

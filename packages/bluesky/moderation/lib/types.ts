@@ -228,8 +228,8 @@ export interface MutedModerationCause extends ModerationCauseBase {
 /** cause produced by a keyword filter match */
 export interface MutedKeywordModerationCause extends ModerationCauseBase {
 	type: 'muted-keyword';
-	/** URI of the matching post */
-	subject: ResourceUri;
+	/** URI of the matching subject */
+	subject: GenericUri;
 	/** matching keyword filter */
 	source: KeywordFilter;
 }

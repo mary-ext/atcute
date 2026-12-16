@@ -1,10 +1,10 @@
 import {
 	type AppBskyActorDefs,
-	type AppBskyFeedDefs,
 	type AppBskyFeedPost,
 	type AppBskyGraphStarterpack,
 	type MediaEmbed,
 	type RawMediaEmbed,
+	type RecordEmbed,
 	unwrapEmbed,
 	unwrapMediaEmbed,
 	unwrapRawMediaEmbed,
@@ -249,8 +249,30 @@ const isStarterPackRecord = (value: unknown): value is AppBskyGraphStarterpack.M
 	);
 };
 
+interface FilterSet {
+	readonly filters: readonly KeywordFilter[];
+	readonly hasContent: boolean;
+}
+
+interface CompiledKeywordFilters {
+	readonly all: FilterSet;
+	readonly following: FilterSet;
+}
+
+const buildFilterSet = (filters: readonly KeywordFilter[]): FilterSet => {
+	return {
+		filters,
+		hasContent: filters.some((filter) => Boolean(filter.flags & KeywordFilterFlags.ApplyContent)),
+	};
+};
+
+const selectFilterSet = (compiled: CompiledKeywordFilters, isFollowing: boolean): FilterSet => {
+	return isFollowing ? compiled.following : compiled.all;
+};
+
 /**
- * filters posts whose text, tags, alt text, link cards, or embedded records match a keyword filter
+ * filters posts and external views whose text, tags, alt text, link cards, or embedded records match a
+ * keyword filter
  *
  * @param filters compiled keyword filters
  * @returns keyword filter moderation feature
@@ -260,7 +282,10 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 		return {};
 	}
 
-	const hasContentFilters = filters.some((filter) => Boolean(filter.flags & KeywordFilterFlags.ApplyContent));
+	const all = buildFilterSet(filters);
+	const nonExcluded = filters.filter((filter) => !(filter.flags & KeywordFilterFlags.NoFollowing));
+	const following = nonExcluded.length === filters.length ? all : buildFilterSet(nonExcluded);
+	const compiled: CompiledKeywordFilters = { all, following };
 
 	return {
 		post(post, scope, sink) {
@@ -268,11 +293,45 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 				return;
 			}
 
-			const match = checkPostKeywordFilters(post, filters, hasContentFilters);
+			const match = checkPostKeywordFilters(post, compiled);
 			if (match !== null) {
 				sink({
 					type: 'muted-keyword',
 					subject: post.uri,
+					priority: ModerationPriority.Mute,
+					source: match,
+					effects: KEYWORD_MUTE_EFFECTS,
+					noOverride: false,
+					downgraded: false,
+				});
+			}
+		},
+		externalView(view, scope, sink) {
+			if (scope.isOwnSubject) {
+				return;
+			}
+
+			const set = selectFilterSet(compiled, Boolean(scope.owner?.viewer?.following));
+			if (!set.hasContent) {
+				return;
+			}
+
+			const now = Date.now();
+			let match = matchKeywordFiltersAt(
+				set.filters,
+				`${view.title} ${view.description}`,
+				EMPTY_ARRAY,
+				false,
+				now,
+			);
+			if (match === null && 'items' in view) {
+				match = checkAltKeywordFilters(set.filters, view.items, now);
+			}
+
+			if (match !== null) {
+				sink({
+					type: 'muted-keyword',
+					subject: view.uri,
 					priority: ModerationPriority.Mute,
 					source: match,
 					effects: KEYWORD_MUTE_EFFECTS,
@@ -306,43 +365,72 @@ const extractPostTags = (record: AppBskyFeedPost.Main): readonly string[] => {
 	return tags ?? baseTags ?? EMPTY_ARRAY;
 };
 
+const checkPostRecordKeywordFilters = (
+	set: FilterSet,
+	record: AppBskyFeedPost.Main,
+	hydratedMedia: MediaEmbed | undefined,
+	now: number,
+): KeywordFilter | null => {
+	if (set.filters.length === 0) {
+		return null;
+	}
+
+	const match = matchKeywordFiltersAt(set.filters, record.text, extractPostTags(record), false, now);
+	if (match !== null) {
+		return match;
+	}
+
+	if (!set.hasContent) {
+		return null;
+	}
+
+	const media = hydratedMedia ?? unwrapRawMediaEmbed(record.embed);
+	if (media) {
+		return checkMediaKeywordFilters(set.filters, media, now);
+	}
+
+	return null;
+};
+
 const checkPostKeywordFilters = (
 	subject: PostSubject,
-	filters: readonly KeywordFilter[],
-	hasContentFilters: boolean,
+	compiled: CompiledKeywordFilters,
 ): KeywordFilter | null => {
 	const now = Date.now();
-	const isAuthorFollowing = Boolean(subject.author.viewer?.following);
+	const unwrapped = subject.embed ? unwrapEmbed(subject.embed) : undefined;
+	const authorSet = selectFilterSet(compiled, Boolean(subject.author.viewer?.following));
 
 	if (isPostRecord(subject.record)) {
-		const match = matchKeywordFiltersAt(
-			filters,
-			subject.record.text,
-			extractPostTags(subject.record),
-			isAuthorFollowing,
-			now,
-		);
+		const match = checkPostRecordKeywordFilters(authorSet, subject.record, unwrapped?.media, now);
+		if (match !== null) {
+			return match;
+		}
+	} else if (unwrapped?.media && authorSet.hasContent) {
+		const match = checkMediaKeywordFilters(authorSet.filters, unwrapped.media, now);
 		if (match !== null) {
 			return match;
 		}
 	}
 
-	return checkEmbedKeywordFilters(filters, subject.embed, isAuthorFollowing, hasContentFilters, now);
+	if (unwrapped?.record) {
+		return checkRecordEmbedKeywordFilters(compiled, unwrapped.record, now);
+	}
+
+	return null;
 };
 
 const checkAltKeywordFilters = (
 	filters: readonly KeywordFilter[],
-	items: readonly { alt: string }[],
-	isFollowing: boolean,
+	items: readonly { alt?: unknown }[],
 	now: number,
 ): KeywordFilter | null => {
 	for (let i = 0, il = items.length; i < il; i++) {
 		const alt = items[i]!.alt;
-		if (!alt) {
+		if (typeof alt !== 'string' || !alt) {
 			continue;
 		}
 
-		const match = matchKeywordFiltersAt(filters, alt, EMPTY_ARRAY, isFollowing, now);
+		const match = matchKeywordFiltersAt(filters, alt, EMPTY_ARRAY, false, now);
 		if (match !== null) {
 			return match;
 		}
@@ -354,7 +442,6 @@ const checkAltKeywordFilters = (
 const checkMediaKeywordFilters = (
 	filters: readonly KeywordFilter[],
 	media: MediaEmbed | RawMediaEmbed,
-	isFollowing: boolean,
 	now: number,
 ): KeywordFilter | null => {
 	switch (media.$type) {
@@ -365,22 +452,22 @@ const checkMediaKeywordFilters = (
 				filters,
 				`${external.title} ${external.description}`,
 				EMPTY_ARRAY,
-				isFollowing,
+				false,
 				now,
 			);
 		}
 		case 'app.bsky.embed.gallery':
 		case 'app.bsky.embed.gallery#view': {
-			return checkAltKeywordFilters(filters, media.items, isFollowing, now);
+			return checkAltKeywordFilters(filters, media.items, now);
 		}
 		case 'app.bsky.embed.images':
 		case 'app.bsky.embed.images#view': {
-			return checkAltKeywordFilters(filters, media.images, isFollowing, now);
+			return checkAltKeywordFilters(filters, media.images, now);
 		}
 		case 'app.bsky.embed.video':
 		case 'app.bsky.embed.video#view': {
 			if (media.alt) {
-				return matchKeywordFiltersAt(filters, media.alt, EMPTY_ARRAY, isFollowing, now);
+				return matchKeywordFiltersAt(filters, media.alt, EMPTY_ARRAY, false, now);
 			}
 			break;
 		}
@@ -389,92 +476,59 @@ const checkMediaKeywordFilters = (
 	return null;
 };
 
-const checkEmbedKeywordFilters = (
-	filters: readonly KeywordFilter[],
-	embed: AppBskyFeedDefs.PostView['embed'],
-	isAuthorFollowing: boolean,
-	hasContentFilters: boolean,
+const checkRecordEmbedKeywordFilters = (
+	compiled: CompiledKeywordFilters,
+	link: RecordEmbed,
 	now: number,
 ): KeywordFilter | null => {
-	if (!embed) {
-		return null;
-	}
-
-	const { media, record: link } = unwrapEmbed(embed);
-
-	if (media && hasContentFilters) {
-		const match = checkMediaKeywordFilters(filters, media, isAuthorFollowing, now);
-		if (match !== null) {
-			return match;
-		}
-	}
-
-	if (!link) {
-		return null;
-	}
-
 	switch (link.$type) {
 		case 'app.bsky.embed.record#viewRecord': {
 			if (!isPostRecord(link.value)) {
 				return null;
 			}
 
-			const isQuotedFollowing = Boolean(link.author.viewer?.following);
-			const match = matchKeywordFiltersAt(
-				filters,
-				link.value.text,
-				extractPostTags(link.value),
-				isQuotedFollowing,
-				now,
-			);
-			if (match !== null) {
-				return match;
-			}
-
-			if (!hasContentFilters) {
-				return null;
-			}
-
-			const quotedMedia = unwrapMediaEmbed(link.embeds?.[0]) ?? unwrapRawMediaEmbed(link.value.embed);
-			if (quotedMedia) {
-				return checkMediaKeywordFilters(filters, quotedMedia, isQuotedFollowing, now);
-			}
-
-			return null;
+			const set = selectFilterSet(compiled, Boolean(link.author.viewer?.following));
+			return checkPostRecordKeywordFilters(set, link.value, unwrapMediaEmbed(link.embeds?.[0]), now);
 		}
 		case 'app.bsky.feed.defs#generatorView': {
-			if (!hasContentFilters) {
+			const set = selectFilterSet(compiled, Boolean(link.creator.viewer?.following));
+			if (!set.hasContent) {
 				return null;
 			}
 			return matchKeywordFiltersAt(
-				filters,
+				set.filters,
 				`${link.displayName} ${link.description ?? ''}`,
 				EMPTY_ARRAY,
-				Boolean(link.creator.viewer?.following),
+				false,
 				now,
 			);
 		}
 		case 'app.bsky.graph.defs#listView': {
-			if (!hasContentFilters) {
+			const set = selectFilterSet(compiled, Boolean(link.creator.viewer?.following));
+			if (!set.hasContent) {
 				return null;
 			}
 			return matchKeywordFiltersAt(
-				filters,
+				set.filters,
 				`${link.name} ${link.description ?? ''}`,
 				EMPTY_ARRAY,
-				Boolean(link.creator.viewer?.following),
+				false,
 				now,
 			);
 		}
 		case 'app.bsky.graph.defs#starterPackViewBasic': {
-			if (!hasContentFilters || !isStarterPackRecord(link.record)) {
+			if (!isStarterPackRecord(link.record)) {
+				return null;
+			}
+			const set = selectFilterSet(compiled, Boolean(link.creator.viewer?.following));
+			if (!set.hasContent) {
 				return null;
 			}
 			return matchKeywordFiltersAt(
-				filters,
+				set.filters,
 				`${link.record.name} ${link.record.description ?? ''}`,
 				EMPTY_ARRAY,
-				Boolean(link.creator.viewer?.following),
+				false,
 				now,
 			);
 		}
