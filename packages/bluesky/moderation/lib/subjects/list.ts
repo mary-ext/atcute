@@ -1,21 +1,5 @@
 import { extractDidFromUri, moderateSubject } from '../context.ts';
-import type {
-	CauseSink,
-	ListSubject,
-	ModerationContext,
-	ModerationDecision,
-	ModerationFeature,
-	ModerationScope,
-} from '../types.ts';
-
-const invokeHook = (
-	feature: ModerationFeature,
-	list: ListSubject,
-	scope: ModerationScope,
-	sink: CauseSink,
-): void => {
-	feature.list?.(list, scope, sink);
-};
+import type { ListSubject, ModerationContext, ModerationDecision } from '../types.ts';
 
 /**
  * moderates a user list and its creator, when present
@@ -26,7 +10,13 @@ const invokeHook = (
  */
 export const moderateList = (list: ListSubject, context: ModerationContext): ModerationDecision => {
 	const creator = 'creator' in list ? list.creator : undefined;
-	const ownerDid = creator !== undefined ? creator.did : extractDidFromUri(list.uri);
 
-	return moderateSubject(context, 'list', ownerDid, list.labels, creator, list, invokeHook);
+	return moderateSubject({
+		kind: 'list',
+		subject: list,
+		context,
+		labels: list.labels,
+		account: creator,
+		ownerDid: creator === undefined ? extractDidFromUri(list.uri) : undefined,
+	});
 };

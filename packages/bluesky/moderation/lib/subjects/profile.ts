@@ -14,7 +14,7 @@ export const moderateProfile = (account: AccountSubject, context: ModerationCont
 		causes.push(cause);
 	};
 
-	const scope = createScope(context, 'profile', account.did);
+	const scope = createScope(context, 'profile', account);
 	dispatchAccount(account, scope, sink);
 
 	return causes;

@@ -1,21 +1,5 @@
 import { moderateSubject } from '../context.ts';
-import type {
-	CauseSink,
-	ModerationContext,
-	ModerationDecision,
-	ModerationFeature,
-	ModerationScope,
-	NotificationSubject,
-} from '../types.ts';
-
-const invokeHook = (
-	feature: ModerationFeature,
-	notification: NotificationSubject,
-	scope: ModerationScope,
-	sink: CauseSink,
-): void => {
-	feature.notification?.(notification, scope, sink);
-};
+import type { ModerationContext, ModerationDecision, NotificationSubject } from '../types.ts';
 
 /**
  * moderates a notification and its author
@@ -28,13 +12,11 @@ export const moderateNotification = (
 	notification: NotificationSubject,
 	context: ModerationContext,
 ): ModerationDecision => {
-	return moderateSubject(
+	return moderateSubject({
+		kind: 'notification',
+		subject: notification,
 		context,
-		'notification',
-		notification.author.did,
-		notification.labels,
-		notification.author,
-		notification,
-		invokeHook,
-	);
+		labels: notification.labels,
+		account: notification.author,
+	});
 };

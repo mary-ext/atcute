@@ -1,21 +1,5 @@
 import { moderateSubject } from '../context.ts';
-import type {
-	CauseSink,
-	FeedGeneratorSubject,
-	ModerationContext,
-	ModerationDecision,
-	ModerationFeature,
-	ModerationScope,
-} from '../types.ts';
-
-const invokeHook = (
-	feature: ModerationFeature,
-	feed: FeedGeneratorSubject,
-	scope: ModerationScope,
-	sink: CauseSink,
-): void => {
-	feature.feedGenerator?.(feed, scope, sink);
-};
+import type { FeedGeneratorSubject, ModerationContext, ModerationDecision } from '../types.ts';
 
 /**
  * moderates a feed generator and its creator
@@ -28,13 +12,11 @@ export const moderateFeedGenerator = (
 	feed: FeedGeneratorSubject,
 	context: ModerationContext,
 ): ModerationDecision => {
-	return moderateSubject(
+	return moderateSubject({
+		kind: 'feed-generator',
+		subject: feed,
 		context,
-		'feed-generator',
-		feed.creator.did,
-		feed.labels,
-		feed.creator,
-		feed,
-		invokeHook,
-	);
+		labels: feed.labels,
+		account: feed.creator,
+	});
 };

@@ -1,21 +1,5 @@
 import { moderateSubject } from '../context.ts';
-import type {
-	CauseSink,
-	ModerationContext,
-	ModerationDecision,
-	ModerationFeature,
-	ModerationScope,
-	StarterPackSubject,
-} from '../types.ts';
-
-const invokeHook = (
-	feature: ModerationFeature,
-	pack: StarterPackSubject,
-	scope: ModerationScope,
-	sink: CauseSink,
-): void => {
-	feature.starterPack?.(pack, scope, sink);
-};
+import type { ModerationContext, ModerationDecision, StarterPackSubject } from '../types.ts';
 
 /**
  * moderates a starter pack and its creator
@@ -28,13 +12,11 @@ export const moderateStarterPack = (
 	pack: StarterPackSubject,
 	context: ModerationContext,
 ): ModerationDecision => {
-	return moderateSubject(
+	return moderateSubject({
+		kind: 'starter-pack',
+		subject: pack,
 		context,
-		'starter-pack',
-		pack.creator.did,
-		pack.labels,
-		pack.creator,
-		pack,
-		invokeHook,
-	);
+		labels: pack.labels,
+		account: pack.creator,
+	});
 };

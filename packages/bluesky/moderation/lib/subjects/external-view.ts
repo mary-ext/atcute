@@ -1,21 +1,5 @@
 import { extractDidFromUri, moderateSubject } from '../context.ts';
-import type {
-	CauseSink,
-	ExternalViewSubject,
-	ModerationContext,
-	ModerationDecision,
-	ModerationFeature,
-	ModerationScope,
-} from '../types.ts';
-
-const invokeHook = (
-	feature: ModerationFeature,
-	view: ExternalViewSubject,
-	scope: ModerationScope,
-	sink: CauseSink,
-): void => {
-	feature.externalView?.(view, scope, sink);
-};
+import type { ExternalViewSubject, ModerationContext, ModerationDecision } from '../types.ts';
 
 /**
  * moderates an external embed view and its backing owner profile, when present in `associatedProfiles`
@@ -32,5 +16,12 @@ export const moderateExternalView = (
 	const owner =
 		ownerDid !== undefined ? view.associatedProfiles?.find((profile) => profile.did === ownerDid) : undefined;
 
-	return moderateSubject(context, 'external-view', ownerDid, view.labels, owner, view, invokeHook);
+	return moderateSubject({
+		kind: 'external-view',
+		subject: view,
+		context,
+		ownerDid,
+		labels: view.labels,
+		account: owner,
+	});
 };

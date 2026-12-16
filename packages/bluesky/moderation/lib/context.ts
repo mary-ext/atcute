@@ -1,16 +1,24 @@
-import { type Did, isCanonicalResourceUri } from '@atcute/lexicons';
+import { type Did, parseCanonicalResourceUri } from '@atcute/lexicons';
 
 import type {
 	AccountSubject,
 	CauseSink,
+	ExternalViewSubject,
+	FeedGeneratorSubject,
 	Label,
 	LabelScope,
 	LabelTarget,
+	ListSubject,
 	ModerationCause,
 	ModerationContext,
 	ModerationDecision,
 	ModerationFeature,
 	ModerationScope,
+	NotificationSubject,
+	PostSubject,
+	RecordSubject,
+	StarterPackSubject,
+	StatusSubject,
 	SubjectKind,
 } from './types.ts';
 
@@ -53,26 +61,29 @@ export const downgradeDecision = (decision: ModerationDecision): ModerationDecis
 // #region internal dispatch helpers
 
 export const extractDidFromUri = (uri: string | undefined): Did | undefined => {
-	if (!isCanonicalResourceUri(uri)) {
+	if (!uri) {
 		return undefined;
 	}
 
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated as a canonical DID-based AT-URI above
-	return uri.slice(5, uri.indexOf('/', 5)) as Did;
+	try {
+		return parseCanonicalResourceUri(uri).repo;
+	} catch {
+		return undefined;
+	}
 };
 
 export const createScope = (
 	context: ModerationContext,
 	subjectKind: SubjectKind,
-	ownerDid: Did | undefined,
+	owner: AccountSubject | undefined,
 	isOwnSubject?: boolean,
 ): ModerationScope => {
-	const isMe = ownerDid !== undefined && ownerDid === context.viewerDid;
+	const isMe = owner !== undefined && owner.did === context.viewerDid;
 
 	return {
 		context,
 		subjectKind,
-		ownerDid,
+		owner,
 		isMe,
 		isOwnSubject: isOwnSubject ?? isMe,
 	};
@@ -129,27 +140,80 @@ export const dispatchAccount = (account: AccountSubject, scope: ModerationScope,
 	}
 };
 
-export const moderateSubject = <T>(
-	context: ModerationContext,
-	subjectKind: SubjectKind,
-	ownerDid: Did | undefined,
-	labels: readonly Label[] | undefined,
-	account: AccountSubject | undefined,
-	subject: T,
-	invokeHook: (feature: ModerationFeature, subject: T, scope: ModerationScope, sink: CauseSink) => void,
-): ModerationCause[] => {
+type SubjectDispatch =
+	| { kind: 'post'; subject: PostSubject }
+	| { kind: 'list'; subject: ListSubject }
+	| { kind: 'feed-generator'; subject: FeedGeneratorSubject }
+	| { kind: 'starter-pack'; subject: StarterPackSubject }
+	| { kind: 'notification'; subject: NotificationSubject }
+	| { kind: 'external-view'; subject: ExternalViewSubject }
+	| { kind: 'status'; subject: StatusSubject }
+	| { kind: 'record'; subject: RecordSubject };
+
+type ModerateSubjectOptions = SubjectDispatch & {
+	context: ModerationContext;
+	labels: readonly Label[] | undefined;
+	account?: AccountSubject | undefined;
+	ownerDid?: Did | undefined;
+};
+
+const invokeSubjectHook = (
+	feature: ModerationFeature,
+	dispatch: SubjectDispatch,
+	scope: ModerationScope,
+	sink: CauseSink,
+): void => {
+	switch (dispatch.kind) {
+		case 'post': {
+			feature.post?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'list': {
+			feature.list?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'feed-generator': {
+			feature.feedGenerator?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'starter-pack': {
+			feature.starterPack?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'notification': {
+			feature.notification?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'external-view': {
+			feature.externalView?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'status': {
+			feature.status?.(dispatch.subject, scope, sink);
+			break;
+		}
+		case 'record': {
+			feature.record?.(dispatch.subject, scope, sink);
+			break;
+		}
+	}
+};
+
+export const moderateSubject = (options: ModerateSubjectOptions): ModerationCause[] => {
+	const { context, kind, labels, account, ownerDid } = options;
 	const causes: ModerationCause[] = [];
 	const sink: CauseSink = (cause) => {
 		causes.push(cause);
 	};
 
-	const scope = createScope(context, subjectKind, ownerDid);
+	const owner = account ?? (ownerDid !== undefined ? { did: ownerDid } : undefined);
+	const scope = createScope(context, kind, owner);
 
 	dispatchLabels(labels, 'content', scope, sink);
 
 	const features = context.features;
 	for (let idx = 0, len = features.length; idx < len; idx++) {
-		invokeHook(features[idx]!, subject, scope, sink);
+		invokeSubjectHook(features[idx]!, options, scope, sink);
 	}
 
 	if (account !== undefined) {

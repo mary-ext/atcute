@@ -340,8 +340,8 @@ export interface ModerationScope {
 	context: ModerationContext;
 	/** top-level subject kind */
 	subjectKind: SubjectKind;
-	/** DID owning this part (e.g. a quoted post's author), if known */
-	ownerDid: Did | undefined;
+	/** account owning this part (e.g. a quoted post's author), if known */
+	owner: AccountSubject | undefined;
 	/** whether this part belongs to the viewer */
 	isMe: boolean;
 	/**

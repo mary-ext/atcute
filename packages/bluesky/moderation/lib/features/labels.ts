@@ -271,7 +271,7 @@ const resolveActiveLabels = (labels: readonly Label[]): readonly Label[] => {
  * evaluates labels against the viewer's preferences and labeler definitions
  *
  * honors expiration (`exp`) and negation (`neg`), ignores unsubscribed labelers, and treats labels whose
- * `src` matches `scope.ownerDid` as self-applied.
+ * `src` matches `scope.owner?.did` as self-applied.
  *
  * @param options label preferences and custom definitions
  * @returns label moderation feature
@@ -306,7 +306,7 @@ export const withLabels = ({ preferences, definitions }: WithLabelsOptions): Mod
 					continue;
 				}
 
-				const isSelfApplied = scope.ownerDid !== undefined && label.src === scope.ownerDid;
+				const isSelfApplied = scope.owner !== undefined && label.src === scope.owner.did;
 
 				if (!isSelfApplied) {
 					if (preferences.labelers[label.src] === undefined) {
