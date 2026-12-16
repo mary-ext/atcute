@@ -261,6 +261,19 @@ const getBuiltinCauseKey = (cause: ModerationCause): string | undefined => {
 };
 
 /**
+ * returns a stable identity key for a moderation cause
+ *
+ * useful as a UI list key or for deduplicating causes across merged decisions. custom causes fall back to
+ * their `type` and `subject`.
+ *
+ * @param cause cause to key
+ * @returns stable key string
+ */
+export const getCauseKey = (cause: ModerationCause): string => {
+	return getBuiltinCauseKey(cause) ?? `${cause.type}\0${cause.subject ?? ''}`;
+};
+
+/**
  * returns a stable key for a cover's causes and override state
  *
  * useful for resetting client-side reveal state when the underlying decision changes.
@@ -272,11 +285,10 @@ export const getCoverKey = (cover: Cover): string => {
 	let key = cover.noOverride ? `${cover.noOverride}|` : '|';
 
 	for (let idx = 0, len = cover.causes.length; idx < len; idx++) {
-		const cause = cover.causes[idx]!;
 		if (idx > 0) {
 			key += '\x1f';
 		}
-		key += getBuiltinCauseKey(cause) ?? `${cause.type}\0${cause.subject ?? ''}`;
+		key += getCauseKey(cover.causes[idx]!);
 	}
 
 	return key;

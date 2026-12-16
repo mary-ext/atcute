@@ -10,6 +10,7 @@ import {
 	ModerationPriority,
 	createModerationContext,
 	downgradeDecision,
+	getCauseKey,
 	getCoverKey,
 	interpretLabelValueDefinition,
 	isHidden,
@@ -192,6 +193,42 @@ describe('mergeCovers and getCoverKey', () => {
 
 		expect(getCoverKey(off1)).toBe(getCoverKey(off2));
 		expect(getCoverKey(off1)).not.toBe(getCoverKey(on));
+	});
+
+	it('produces stable per-cause keys across built-in and custom causes', () => {
+		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
+		const bob = m.profileView({
+			handle: 'bob.test',
+			labels: [m.label({ val: '!warn', uri: BOB })],
+			viewer: m.actorViewerState({
+				muted: true,
+				mutedByList: m.listViewBasic({ name: 'List A', uri: `at://${ALICE}/app.bsky.graph.list/a` }),
+			}),
+		});
+		const post = m.postView({
+			uri: postUri,
+			record: m.post({ text: 'hi' }),
+			author: bob,
+			labels: [m.label({ val: '!warn', uri: postUri })],
+		});
+
+		const ctx = createModerationContext({
+			viewerDid: ALICE,
+			features: [
+				withLabels({ preferences: { adultContentEnabled: true, labelers: { [LABELER]: {} } } }),
+				withRelationships(),
+				withHiddenReply(ALICE, postUri),
+			],
+		});
+
+		const decision1 = moderatePost(post, ctx);
+		const decision2 = moderatePost(post, ctx);
+		const keys1 = decision1.map(getCauseKey);
+		const keys2 = decision2.map(getCauseKey);
+
+		expect(keys1).toEqual(keys2);
+		// distinct keys for same label value on post vs account, plus mute and custom cause
+		expect(new Set(keys1).size).toBe(4);
 	});
 });
 
