@@ -47,6 +47,15 @@ export const LabelFlags = {
 } as const;
 export type LabelFlags = (typeof LabelFlags)[keyof typeof LabelFlags];
 
+const GRAPHIC_MEDIA_LABEL: InterpretedLabelDefinition = {
+	identifier: 'graphic-media',
+	defaultPref: 'warn',
+	blur: 'media',
+	severity: 'none',
+	flags: FLAG_ADULT_ONLY,
+	locales: [],
+};
+
 /** built-in Bluesky label definitions */
 export const BUILTIN_LABELS: InterpretedLabelMapping = {
 	'!hide': {
@@ -90,22 +99,8 @@ export const BUILTIN_LABELS: InterpretedLabelMapping = {
 		flags: FLAG_ADULT_ONLY,
 		locales: [],
 	},
-	'graphic-media': {
-		identifier: 'graphic-media',
-		defaultPref: 'warn',
-		blur: 'media',
-		severity: 'none',
-		flags: FLAG_ADULT_ONLY,
-		locales: [],
-	},
-	gore: {
-		identifier: 'graphic-media',
-		defaultPref: 'warn',
-		blur: 'media',
-		severity: 'none',
-		flags: FLAG_ADULT_ONLY,
-		locales: [],
-	},
+	'graphic-media': GRAPHIC_MEDIA_LABEL,
+	gore: GRAPHIC_MEDIA_LABEL,
 	nudity: {
 		identifier: 'nudity',
 		defaultPref: 'warn',
@@ -132,24 +127,27 @@ const BADGE_VIEW: Record<BadgeLevel, { readonly view: BadgeLevel }> = {
 	inform: { view: 'inform' },
 };
 
-const computeLabelEffects = (
-	blur: BlurLevel,
-	severity: SeverityLevel,
-	isAdultOnly: boolean,
-	isNoOverride: boolean,
-	target: LabelTarget,
-	shouldFilter: boolean,
-): SurfaceEffects => {
+const computeLabelEffects = ({
+	def,
+	target,
+	shouldFilter,
+}: {
+	def: InterpretedLabelDefinition;
+	target: LabelTarget;
+	shouldFilter: boolean;
+}): SurfaceEffects => {
+	const isAdultOnly = !!(def.flags & FLAG_ADULT_ONLY);
+	const isNoOverride = !!(def.flags & FLAG_NO_OVERRIDE);
 	const filterAccount = shouldFilter && target === 'account';
 	const filterContent = shouldFilter && target !== 'profile';
 
-	const badgeBoth = severity === 'none' ? undefined : BADGE_BOTH[severity];
-	const badgeView = severity === 'none' ? undefined : BADGE_VIEW[severity];
+	const badgeBoth = def.severity === 'none' ? undefined : BADGE_BOTH[def.severity];
+	const badgeView = def.severity === 'none' ? undefined : BADGE_VIEW[def.severity];
 
 	let content: ContentSurfaceEffects | undefined;
 	let profile: ProfileSurfaceEffects | undefined;
 
-	switch (blur) {
+	switch (def.blur) {
 		case 'forced': {
 			if (target !== 'profile') {
 				content = { filter: filterContent, cover: 'always' };
@@ -285,6 +283,11 @@ export const withLabels = ({ preferences, definitions }: WithLabelsOptions): Mod
 
 			for (let idx = 0, len = labels.length; idx < len; idx++) {
 				const label = labels[idx]!;
+				const isSelfApplied = scope.owner !== undefined && label.src === scope.owner.did;
+
+				if (!isSelfApplied && preferences.labelers[label.src] === undefined) {
+					continue;
+				}
 
 				if (label.exp !== undefined) {
 					if (now === 0) {
@@ -301,18 +304,12 @@ export const withLabels = ({ preferences, definitions }: WithLabelsOptions): Mod
 					continue;
 				}
 
-				const isUnauthedOnly = !!(labelDef.flags & FLAG_UNAUTHENTICATED_ONLY);
-				if (isUnauthedOnly && viewerDid !== undefined) {
+				if (isSelfApplied && labelDef.flags & FLAG_NO_SELF) {
 					continue;
 				}
 
-				const isSelfApplied = scope.owner !== undefined && label.src === scope.owner.did;
-
-				if (!isSelfApplied) {
-					if (preferences.labelers[label.src] === undefined) {
-						continue;
-					}
-				} else if (labelDef.flags & FLAG_NO_SELF) {
+				const isUnauthedOnly = !!(labelDef.flags & FLAG_UNAUTHENTICATED_ONLY);
+				if (isUnauthedOnly && viewerDid !== undefined) {
 					continue;
 				}
 
@@ -332,14 +329,11 @@ export const withLabels = ({ preferences, definitions }: WithLabelsOptions): Mod
 					noOverrideReason = 'adult';
 				}
 
-				const effects = computeLabelEffects(
-					labelDef.blur,
-					labelDef.severity,
-					isAdultOnly,
-					isNoOverride,
+				const effects = computeLabelEffects({
+					def: labelDef,
 					target,
-					pref === 'hide' && !scope.isOwnSubject,
-				);
+					shouldFilter: pref === 'hide' && !scope.isOwnSubject,
+				});
 
 				let priority: ModerationPriority;
 				if (noOverrideReason) {
@@ -495,6 +489,21 @@ export const getLabelStrings = (
 
 // #region interpretation
 
+const normalizeVisibility = (visibility: string | undefined): LabelPreference | undefined => {
+	switch (visibility) {
+		case 'hide': {
+			return 'hide';
+		}
+		case 'warn': {
+			return 'warn';
+		}
+		case 'ignore':
+		case 'show': {
+			return 'ignore';
+		}
+	}
+};
+
 /**
  * interprets a single custom label value definition
  *
@@ -504,7 +513,7 @@ export const getLabelStrings = (
 export const interpretLabelValueDefinition = (
 	def: ComAtprotoLabelDefs.LabelValueDefinition,
 ): InterpretedLabelDefinition => {
-	let defaultPref: LabelPreference = 'warn';
+	const defaultPref = normalizeVisibility(def.defaultSetting) ?? 'warn';
 	let blur: BlurLevel = 'none';
 	let severity: SeverityLevel = 'none';
 	let flags: number = FLAG_NO_SELF;
@@ -538,18 +547,6 @@ export const interpretLabelValueDefinition = (
 				severity = 'inform';
 				break;
 			}
-		}
-	}
-
-	switch (def.defaultSetting) {
-		case 'hide': {
-			defaultPref = 'hide';
-			break;
-		}
-		case 'ignore':
-		case 'show': {
-			defaultPref = 'ignore';
-			break;
 		}
 	}
 
@@ -637,21 +634,6 @@ const LEGACY_LABEL_REMAP: Record<string, string> = {
 	nsfw: 'porn',
 	gore: 'graphic-media',
 	suggestive: 'sexual',
-};
-
-const normalizeVisibility = (visibility: string): LabelPreference | undefined => {
-	switch (visibility) {
-		case 'hide': {
-			return 'hide';
-		}
-		case 'warn': {
-			return 'warn';
-		}
-		case 'ignore':
-		case 'show': {
-			return 'ignore';
-		}
-	}
 };
 
 /**
