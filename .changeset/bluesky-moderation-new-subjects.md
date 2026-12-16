@@ -2,5 +2,8 @@
 '@atcute/bluesky-moderation': minor
 ---
 
-add `moderateStarterPack()` and `moderateRecord()`, and evaluate backing owner profiles in
-`moderateExternalView()`
+expand subject moderation coverage
+
+- add `moderateStarterPack()` and `moderateRecord()`
+- accept quoted post `ViewRecord`s in `moderatePost()`
+- evaluate backing owner profiles in `moderateExternalView()`

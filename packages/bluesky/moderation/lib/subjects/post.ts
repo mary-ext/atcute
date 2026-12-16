@@ -1,26 +1,52 @@
-import { unwrapRecordEmbed } from '@atcute/bluesky';
+import { type AppBskyEmbedRecord, unwrapRecordEmbed } from '@atcute/bluesky';
 
 import { createScope, dispatchAccount, dispatchLabels, moderateSubject } from '../context.ts';
 import type { CauseSink, ModerationContext, ModerationDecision, PostSubject } from '../types.ts';
 
+const normalizePost = (post: PostSubject | AppBskyEmbedRecord.ViewRecord): PostSubject => {
+	if ('record' in post) {
+		return post;
+	}
+
+	return {
+		$type: 'app.bsky.feed.defs#postView',
+		uri: post.uri,
+		cid: post.cid,
+		author: post.author,
+		record: post.value,
+		embed: post.embeds?.[0],
+		labels: post.labels,
+		indexedAt: post.indexedAt,
+		editedAt: post.editedAt,
+		likeCount: post.likeCount,
+		quoteCount: post.quoteCount,
+		replyCount: post.replyCount,
+		repostCount: post.repostCount,
+	};
+};
+
 /**
- * moderates a post, its author, and its quoted post (as downgraded causes)
+ * moderates a post (or quoted post record), its author, and its quoted post (as downgraded causes)
  *
- * @param post post to moderate
+ * @param post post view or embedded record view to moderate
  * @param context moderation context
  * @returns moderation decision
  */
-export const moderatePost = (post: PostSubject, context: ModerationContext): ModerationDecision => {
-	const author = post.author;
+export const moderatePost = (
+	post: PostSubject | AppBskyEmbedRecord.ViewRecord,
+	context: ModerationContext,
+): ModerationDecision => {
+	const view = normalizePost(post);
+	const author = view.author;
 	const causes = moderateSubject({
 		kind: 'post',
-		subject: post,
+		subject: view,
 		context,
-		labels: post.labels,
+		labels: view.labels,
 		account: author,
 	});
 
-	const link = unwrapRecordEmbed(post.embed);
+	const link = unwrapRecordEmbed(view.embed);
 	if (link) {
 		const isOwnSubject = author.did === context.viewerDid;
 		const downgradedSink: CauseSink = (cause) => {

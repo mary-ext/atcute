@@ -1,5 +1,5 @@
 import type { ComAtprotoLabelDefs } from '@atcute/atproto';
-import type { AppBskyActorDefs, AppBskyEmbedExternal } from '@atcute/bluesky';
+import type { AppBskyActorDefs, AppBskyEmbedExternal, AppBskyEmbedRecord } from '@atcute/bluesky';
 import type { Did, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
@@ -7,8 +7,10 @@ import { describe, expect, it } from 'vitest';
 import * as m from './_test-util/mock.ts';
 import { summarizeDecision } from './_test-util/summarize.ts';
 import {
+	KeywordFilterFlags,
 	type ModerationFeature,
 	type SubjectKind,
+	createKeywordPattern,
 	createModerationContext,
 	moderateExternalView,
 	moderateFeedGenerator,
@@ -19,6 +21,8 @@ import {
 	moderateRecord,
 	moderateStarterPack,
 	moderateStatus,
+	withHiddenPosts,
+	withKeywordFilters,
 	withLabels,
 	withRelationships,
 } from './index.ts';
@@ -313,6 +317,71 @@ describe('list, feed generator, starter pack, notification, and status subjects'
 			ctx,
 		);
 		expect(status.map((c) => c.type)).toEqual(['label', 'muted']);
+	});
+
+	it('moderates quoted post ViewRecord directly with full post hooks and nested quote downgrading', () => {
+		const quotedUri = `at://${OWNER}/app.bsky.feed.post/quoted` as ResourceUri;
+		const nestedAuthor = m.profileView({
+			handle: 'carla.test',
+			viewer: m.actorViewerState({ muted: true }),
+		});
+		const quoteAuthor = m.profileView({
+			handle: 'bob.test',
+			viewer: m.actorViewerState({ muted: true }),
+		});
+
+		const viewRecord: AppBskyEmbedRecord.ViewRecord = {
+			$type: 'app.bsky.embed.record#viewRecord',
+			uri: quotedUri,
+			cid: m.FAKE_CID,
+			author: quoteAuthor,
+			value: m.post({ text: 'big spoilers here' }),
+			embeds: [
+				m.embedRecordView({
+					record: m.post({ text: 'inner' }),
+					author: nestedAuthor,
+				}),
+			],
+			labels: [m.label({ val: '!warn', uri: quotedUri })],
+			indexedAt: m.FAKE_TIMESTAMP,
+		};
+
+		let postHookSawUri: string | undefined;
+		const ctx = createModerationContext({
+			viewerDid: VIEWER,
+			features: [
+				withLabels({
+					preferences: { adultContentEnabled: false, labelers: { [LABELER]: {} } },
+				}),
+				withRelationships(),
+				withHiddenPosts([quotedUri]),
+				withKeywordFilters([
+					{
+						pattern: createKeywordPattern({ value: 'spoilers', whole: true }),
+						flags: KeywordFilterFlags.ApplyContent,
+					},
+				]),
+				{
+					post(post) {
+						postHookSawUri = post.uri;
+					},
+				},
+			],
+		});
+
+		const decision = moderatePost(viewRecord, ctx);
+		expect(postHookSawUri).toBe(quotedUri);
+		expect(decision.map((c) => `${c.type}${c.downgraded ? ':dg' : ''}`)).toEqual([
+			'label',
+			'hidden',
+			'muted-keyword',
+			'muted',
+			'muted:dg',
+		]);
+		expect(decision.find((c) => c.downgraded)).toMatchObject({
+			type: 'muted',
+			subject: nestedAuthor.did,
+		});
 	});
 
 	it('invokes every subject hook with its matching subjectKind', () => {

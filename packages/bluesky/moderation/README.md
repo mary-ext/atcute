@@ -96,8 +96,10 @@ moderateStatus(accountWithStatus, ctx);
 moderateRecord({ uri, labels, author }, ctx); // ProfileLinkView or any AT Protocol record
 ```
 
-`moderatePost()` includes quoted post causes as downgraded (they filter lists, but do not cover or
-badge the quoting post).
+`moderatePost()` accepts both `PostView` and quoted post `ViewRecord` objects. when moderating a
+quoting post, its quoted post's causes are included as downgraded (they filter lists, but do not
+cover or badge the quoting post); pass the embedded `ViewRecord` to `moderatePost()` to resolve the
+quote card's own covers and badges.
 
 ### resolving UI surfaces
 
