@@ -634,13 +634,22 @@ const REPO_ACTIONS = new Set(['create', 'update', 'delete']);
 const SPACE_ACTIONS = new Set(['read_self', 'read', 'create', 'update', 'delete']);
 const SPACE_MANAGE_ACTIONS = new Set(['create', 'update', 'delete']);
 
-/**
- * validates constraints in lexicon permission definitions.
- *
- * @param spec permission definition to validate
- * @returns validation issues found
- */
-export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
+interface PermissionNamespace {
+	group: string;
+	prefix: string;
+}
+
+const getPermissionNamespace = (id: string): PermissionNamespace | undefined => {
+	const lastDot = id.lastIndexOf('.');
+	if (lastDot === -1) {
+		return undefined;
+	}
+
+	const group = id.slice(0, lastDot);
+	return { group, prefix: `${group}.` };
+};
+
+const refinePermission = (spec: t.LexPermission, namespace?: PermissionNamespace): RefineIssue[] => {
 	const { resource } = spec;
 	const issues: RefineIssue[] = [];
 
@@ -676,6 +685,11 @@ export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
 					} else if (!isNsid(entry)) {
 						issues.push({
 							message: `invalid collection nsid`,
+							path: ['collection', idx],
+						});
+					} else if (namespace !== undefined && !entry.startsWith(namespace.prefix)) {
+						issues.push({
+							message: `collection '${entry}' must be under namespace '${namespace.group}'`,
 							path: ['collection', idx],
 						});
 					}
@@ -746,6 +760,11 @@ export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
 							message: `invalid lxm nsid`,
 							path: ['lxm', idx],
 						});
+					} else if (namespace !== undefined && !entry.startsWith(namespace.prefix)) {
+						issues.push({
+							message: `lxm '${entry}' must be under namespace '${namespace.group}'`,
+							path: ['lxm', idx],
+						});
 					}
 				}
 			}
@@ -799,6 +818,12 @@ export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
 			} else if (!isNsid(spaceType)) {
 				issues.push({
 					message: `invalid spaceType nsid`,
+					path: ['spaceType'],
+				});
+			} else if (namespace !== undefined && !spaceType.startsWith(namespace.prefix)) {
+				// only spaceType is authority-checked; collections may live under a different authority
+				issues.push({
+					message: `spaceType '${spaceType}' must be under namespace '${namespace.group}'`,
 					path: ['spaceType'],
 				});
 			}
@@ -937,6 +962,16 @@ export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
 	}
 
 	return issues;
+};
+
+/**
+ * validates constraints in lexicon permission definitions.
+ *
+ * @param spec permission definition to validate
+ * @returns validation issues found
+ */
+export const refineLexPermission = (spec: t.LexPermission): RefineIssue[] => {
+	return refinePermission(spec);
 };
 // #endregion
 
@@ -1093,14 +1128,11 @@ export const refineLexXrpcSubscription = (spec: t.LexXrpcSubscription, deep: boo
 	return issues;
 };
 
-/**
- * validates constraints in lexicon permission sets.
- *
- * @param spec permission set definition to validate
- * @param deep whether nested schemas should be validated
- * @returns validation issues found
- */
-export const refineLexPermissionSet = (spec: t.LexPermissionSet, deep: boolean = false): RefineIssue[] => {
+const refinePermissionSet = (
+	spec: t.LexPermissionSet,
+	deep: boolean,
+	namespace?: PermissionNamespace,
+): RefineIssue[] => {
 	const { 'title:lang': titleLang, 'detail:lang': detailLang, permissions } = spec;
 	const issues: RefineIssue[] = [];
 
@@ -1134,7 +1166,7 @@ export const refineLexPermissionSet = (spec: t.LexPermissionSet, deep: boolean =
 		for (let idx = 0, len = permissions.length; idx < len; idx++) {
 			const permission = permissions[idx]!;
 
-			for (const { message, path } of refineLexPermission(permission)) {
+			for (const { message, path } of refinePermission(permission, namespace)) {
 				issues.push({
 					message,
 					path: ['permissions', idx, ...path],
@@ -1144,6 +1176,17 @@ export const refineLexPermissionSet = (spec: t.LexPermissionSet, deep: boolean =
 	}
 
 	return issues;
+};
+
+/**
+ * validates constraints in lexicon permission sets.
+ *
+ * @param spec permission set definition to validate
+ * @param deep whether nested schemas should be validated
+ * @returns validation issues found
+ */
+export const refineLexPermissionSet = (spec: t.LexPermissionSet, deep: boolean = false): RefineIssue[] => {
+	return refinePermissionSet(spec, deep);
 };
 
 /**
@@ -1263,7 +1306,7 @@ const refineUserType = (spec: t.LexUserType, deep: boolean = false): RefineIssue
  * @returns validation issues found
  */
 export const refineLexiconDoc = (spec: t.LexiconDoc, deep: boolean = false): RefineIssue[] => {
-	const { defs } = spec;
+	const { id, defs } = spec;
 	const issues: RefineIssue[] = [];
 
 	for (const prop in defs) {
@@ -1295,7 +1338,12 @@ export const refineLexiconDoc = (spec: t.LexiconDoc, deep: boolean = false): Ref
 		}
 
 		if (deep) {
-			for (const { message, path } of refineUserType(def, deep)) {
+			const defIssues =
+				def.type === 'permission-set'
+					? refinePermissionSet(def, deep, getPermissionNamespace(id))
+					: refineUserType(def, deep);
+
+			for (const { message, path } of defIssues) {
 				issues.push({
 					message,
 					path: ['defs', prop, ...path],

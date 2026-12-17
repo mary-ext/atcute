@@ -134,3 +134,98 @@ describe('permission-set refinements', () => {
 			),
 		).toEqual([{ message: `collection can't be a wildcard`, path: ['permissions', 0, 'collection', 0] }]);
 	});
+
+	it('allows same-group and child sub-namespace resources in permission-set', () => {
+		expect(
+			refineLexiconDoc(
+				{
+					lexicon: 1,
+					id: 'com.example.authFull',
+					defs: {
+						main: {
+							type: 'permission-set',
+							permissions: [
+								{
+									type: 'permission',
+									resource: 'repo',
+									collection: ['com.example.post', 'com.example.sub.reply'],
+								},
+								{
+									type: 'permission',
+									resource: 'rpc',
+									lxm: ['com.example.getFeed', 'com.example.sub.search'],
+									inheritAud: true,
+								},
+								{
+									type: 'permission',
+									resource: 'space',
+									spaceType: 'com.example.sub.forum',
+									// space collections may live under a different authority
+									collection: ['org.other.thread'],
+								},
+							],
+						},
+					},
+				},
+				true,
+			),
+		).toEqual([]);
+	});
+
+	it('rejects permission-set resources outside the document namespace authority', () => {
+		expect(
+			refineLexiconDoc(
+				{
+					lexicon: 1,
+					id: 'com.example.sub.authFull',
+					defs: {
+						main: {
+							type: 'permission-set',
+							permissions: [
+								{
+									type: 'permission',
+									resource: 'repo',
+									// parent namespace, sibling prefix, and unrelated namespace
+									collection: ['com.example.post', 'com.example.sub2.post', 'app.bsky.feed.post'],
+								},
+								{
+									type: 'permission',
+									resource: 'rpc',
+									lxm: ['com.example.sub.ok', 'com.example.parentRpc'],
+									inheritAud: true,
+								},
+								{
+									type: 'permission',
+									resource: 'space',
+									spaceType: 'com.example.forum',
+								},
+							],
+						},
+					},
+				},
+				true,
+			),
+		).toEqual([
+			{
+				message: `collection 'com.example.post' must be under namespace 'com.example.sub'`,
+				path: ['defs', 'main', 'permissions', 0, 'collection', 0],
+			},
+			{
+				message: `collection 'com.example.sub2.post' must be under namespace 'com.example.sub'`,
+				path: ['defs', 'main', 'permissions', 0, 'collection', 1],
+			},
+			{
+				message: `collection 'app.bsky.feed.post' must be under namespace 'com.example.sub'`,
+				path: ['defs', 'main', 'permissions', 0, 'collection', 2],
+			},
+			{
+				message: `lxm 'com.example.parentRpc' must be under namespace 'com.example.sub'`,
+				path: ['defs', 'main', 'permissions', 1, 'lxm', 1],
+			},
+			{
+				message: `spaceType 'com.example.forum' must be under namespace 'com.example.sub'`,
+				path: ['defs', 'main', 'permissions', 2, 'spaceType'],
+			},
+		]);
+	});
+});
