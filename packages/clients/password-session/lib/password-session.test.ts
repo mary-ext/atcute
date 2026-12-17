@@ -450,6 +450,30 @@ describe('PasswordSession', () => {
 			expect(resumed.session.handle).toBe('renamed.test');
 		});
 
+		it('skips background metadata fetch when refreshMetadata is false', async () => {
+			const pds = createMockPds();
+			const initial = await PasswordSession.login(
+				{ service: pds.service, identifier: 'user1.test', password: 'password' },
+				{ fetch: pds.fetch },
+			);
+			const saved = initial.session;
+
+			pds.fetch.mockClear();
+			const onUpdate = vi.fn();
+
+			const resumed = await PasswordSession.resume(saved, {
+				fetch: pds.fetch,
+				onUpdate,
+				refreshMetadata: false,
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(resumed.destroyed).toBe(false);
+			expect(pds.fetch).not.toHaveBeenCalled();
+			expect(onUpdate).not.toHaveBeenCalled();
+		});
+
 		it('ignores background metadata errors and DID mismatches', async () => {
 			const pds = createMockPds();
 			const initial = await PasswordSession.login(

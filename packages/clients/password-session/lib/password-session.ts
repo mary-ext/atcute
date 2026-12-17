@@ -89,8 +89,18 @@ export interface PasswordSessionLoginCredentials {
 	allowTakendown?: boolean;
 }
 
+/** options for resume — second parameter, behavior config */
+export interface PasswordSessionResumeOptions extends PasswordSessionOptions {
+	/**
+	 * whether to refresh session metadata in the background when the access token is still valid.
+	 *
+	 * @default true
+	 */
+	refreshMetadata?: boolean;
+}
+
 /** options for login — second parameter, behavior config */
-export interface PasswordSessionLoginOptions extends PasswordSessionOptions {
+export interface PasswordSessionLoginOptions extends PasswordSessionResumeOptions {
 	/** cached session to try resuming before falling back to fresh login */
 	session?: PasswordSessionData;
 }
@@ -224,16 +234,16 @@ export class PasswordSession implements FetchHandlerObject, AsyncDisposable {
 
 	/**
 	 * resume from persisted session data. if the access token is still valid, returns immediately and refreshes
-	 * metadata in the background. if expired, refreshes synchronously. throws only if the session is
-	 * definitively invalid.
+	 * metadata in the background unless `refreshMetadata` is `false`. if expired, refreshes synchronously.
+	 * throws only if the session is definitively invalid.
 	 *
 	 * @param session persisted session data
-	 * @param options session options
+	 * @param options resume options
 	 * @returns resumed session
 	 */
 	static async resume(
 		session: PasswordSessionData,
-		options: PasswordSessionOptions = {},
+		options: PasswordSessionResumeOptions = {},
 	): Promise<PasswordSession> {
 		const instance = new PasswordSession(session, options);
 
@@ -244,7 +254,7 @@ export class PasswordSession implements FetchHandlerObject, AsyncDisposable {
 		if (now >= accessToken.exp) {
 			// access token expired or expiring soon, refresh synchronously
 			await instance.refresh();
-		} else {
+		} else if (options.refreshMetadata ?? true) {
 			// access token still valid, fetch session metadata in background
 			instance.#refreshMetadata(session);
 		}
