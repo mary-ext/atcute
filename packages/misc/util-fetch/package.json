@@ -25,9 +25,13 @@
 	},
 	"scripts": {
 		"build": "tsrs",
+		"test": "vitest",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
 		"valibot": "^1.6.0"
+	},
+	"devDependencies": {
+		"vitest": "^5.1.2"
 	}
 }

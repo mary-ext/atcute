@@ -791,6 +791,10 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
+    devDependencies:
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/misc/util-text:
     dependencies:
