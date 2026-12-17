@@ -8,6 +8,7 @@ import type {
 	XRPCLexBodyParam,
 	XRPCProcedureMetadata,
 	XRPCQueryMetadata,
+	XRPCSubprotocol,
 	XRPCSubscriptionMetadata,
 } from '@atcute/lexicons/validations';
 
@@ -105,11 +106,15 @@ export interface UnknownSubscriptionContext {
 	request: Request;
 	signal: AbortSignal;
 	params: Record<string, Literal | Literal[]>;
+	/** resolved wire subprotocol for this connection */
+	readonly subprotocol: XRPCSubprotocol;
 }
 
 export type SubscriptionContext<TSubscription extends XRPCSubscriptionMetadata> = {
 	request: Request;
 	signal: AbortSignal;
+	/** resolved wire subprotocol for this connection */
+	readonly subprotocol: XRPCSubprotocol;
 } & (TSubscription['params'] extends ObjectSchema
 	? {
 			params: InferOutput<TSubscription['params']>;
@@ -128,4 +133,10 @@ export type SubscriptionHandler<TSubscription extends XRPCSubscriptionMetadata> 
 
 export type SubscriptionConfig<TSubscription extends XRPCSubscriptionMetadata = XRPCSubscriptionMetadata> = {
 	handler: SubscriptionHandler<TSubscription>;
+	/**
+	 * wire subprotocols this endpoint will negotiate via `Sec-WebSocket-Protocol`. must include the lexicon's
+	 * default subprotocol (`xrpc.v0.cbor` when undeclared). defaults to all built-in encodings (`xrpc.v0.cbor`,
+	 * `xrpc.v1.cbor`, `xrpc.v1.json`).
+	 */
+	subprotocols?: readonly XRPCSubprotocol[];
 };

@@ -15,12 +15,13 @@ import type {
 	UnknownSubscriptionContext,
 } from './types/operation.ts';
 import type { WebSocketAdapter } from './types/websocket.ts';
-import { encodeErrorFrame, encodeMessageFrame, extractMessageType, omitMessageType } from './utils/frames.ts';
+import { getFrameEncoder } from './utils/frames.ts';
 import { type Middleware, createAsyncMiddlewareRunner } from './utils/middlewares.ts';
 import { type Namespaced, unwrapLxm } from './utils/namespaced.ts';
 import { constructMimeValidator, hasRequestBody } from './utils/request-input.ts';
 import { constructParamsHandler } from './utils/request-params.ts';
 import { invalidRequest, validationError } from './utils/response.ts';
+import { negotiateSubprotocol, resolveSubprotocols } from './utils/subprotocol.ts';
 import { XRPCError, XRPCSubscriptionError } from './xrpc-error.ts';
 
 type InternalRequestContext = {
@@ -350,6 +351,7 @@ export class XRPCRouter {
 		const nsid = subscriptionSchema.nsid;
 
 		const handleParams = subscriptionSchema.params ? constructParamsHandler(subscriptionSchema.params) : null;
+		const resolvedSubprotocols = resolveSubprotocols(subscriptionSchema.subprotocol, config.subprotocols);
 		const handler = config.handler;
 
 		this.#handlers.set(nsid, {
@@ -381,58 +383,66 @@ export class XRPCRouter {
 					params = {};
 				}
 
-				const upgrade = await websocket.upgrade(request, async (ws) => {
-					const signal = ws.signal;
+				const subprotocol = negotiateSubprotocol(
+					request.headers.get('sec-websocket-protocol'),
+					resolvedSubprotocols,
+				);
+				const encoder = getFrameEncoder(subprotocol.encode, nsid);
 
-					const context: UnknownSubscriptionContext = {
-						request: request,
-						params: params,
-						signal: signal,
-					};
+				const upgrade = await websocket.upgrade(
+					request,
+					async (ws) => {
+						const signal = ws.signal;
 
-					try {
-						for await (const message of handler(context)) {
-							if (signal.aborted) {
-								break;
+						const context: UnknownSubscriptionContext = {
+							request: request,
+							signal: signal,
+							params: params,
+							subprotocol: subprotocol.encode,
+						};
+
+						try {
+							for await (const message of handler(context)) {
+								if (signal.aborted) {
+									break;
+								}
+
+								const frame = encoder.message(message);
+								const sent = ws.send(frame);
+								if (sent) {
+									await sent;
+								}
+								const drained = ws.drain();
+								if (drained) {
+									await drained;
+								}
+
+								if (signal.aborted) {
+									break;
+								}
 							}
 
-							const type = extractMessageType(message, nsid);
-							const body = omitMessageType(message);
+							ws.close(1000);
+						} catch (err) {
+							if (err instanceof XRPCSubscriptionError) {
+								const frame = encoder.error(err.error, err.message || undefined);
 
-							const frame = encodeMessageFrame(body, type);
-							const sent = ws.send(frame);
-							if (sent) {
-								await sent;
-							}
-							const drained = ws.drain();
-							if (drained) {
-								await drained;
+								try {
+									await ws.send(frame);
+								} catch {
+									// best-effort, socket may already be closed
+								}
+
+								ws.close(err.closeCode, err.error);
+								return;
 							}
 
-							if (signal.aborted) {
-								break;
-							}
+							ws.close(1011, `internal server error`);
+							this.#observeSocketError(err, request);
 						}
-
-						ws.close(1000);
-					} catch (err) {
-						if (err instanceof XRPCSubscriptionError) {
-							const frame = encodeErrorFrame(err.error, err.message || undefined);
-
-							try {
-								await ws.send(frame);
-							} catch {
-								// best-effort, socket may already be closed
-							}
-
-							ws.close(err.closeCode, err.error);
-							return;
-						}
-
-						ws.close(1011, `internal server error`);
-						this.#observeSocketError(err, request);
-					}
-				});
+					},
+					subprotocol.echo !== undefined ? { protocol: subprotocol.echo } : undefined,
+				);
 
 				if (upgrade !== undefined) {
 					return upgrade;

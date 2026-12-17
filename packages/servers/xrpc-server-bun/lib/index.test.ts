@@ -86,6 +86,102 @@ describe('createBunWebSocket', () => {
 		]);
 	});
 
+	it('negotiates and echoes xrpc.v1.json subprotocol with text frames', async () => {
+		const ws = createBunWebSocket();
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler() {
+				yield {
+					$type: 'com.atproto.label.subscribeLabels#labels',
+					labels: [],
+					seq: 1,
+				};
+			},
+		});
+
+		using server = Bun.serve({
+			...ws.wrap(router),
+			port: 0,
+		});
+
+		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`, [
+			'xrpc.v1.json',
+		]);
+
+		const frames: unknown[] = [];
+		let selectedProtocol = '';
+
+		await new Promise<void>((resolve, reject) => {
+			client.onopen = () => {
+				selectedProtocol = client.protocol;
+			};
+			client.onmessage = (event) => {
+				frames.push(event.data);
+			};
+			client.onclose = () => {
+				resolve();
+			};
+			client.onerror = () => {
+				reject(new Error('WebSocket error'));
+			};
+		});
+
+		expect(selectedProtocol).toBe('xrpc.v1.json');
+		expect(frames).toEqual([
+			JSON.stringify({
+				$type: 'message',
+				payload: {
+					$type: 'com.atproto.label.subscribeLabels#labels',
+					labels: [],
+					seq: 1,
+				},
+			}),
+		]);
+	});
+
+	it('does not echo unrecognized subprotocols', async () => {
+		const ws = createBunWebSocket();
+		const router = new XRPCRouter({ websocket: ws.adapter });
+
+		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
+			async *handler() {
+				yield {
+					$type: 'com.atproto.label.subscribeLabels#labels',
+					labels: [],
+					seq: 1,
+				};
+			},
+		});
+
+		using server = Bun.serve({
+			...ws.wrap(router),
+			port: 0,
+		});
+
+		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`, [
+			'acme.unknown.proto',
+		]);
+
+		let opened = false;
+		let errored = false;
+
+		await new Promise<void>((resolve) => {
+			client.onopen = () => {
+				opened = true;
+			};
+			client.onerror = () => {
+				errored = true;
+			};
+			client.onclose = () => {
+				resolve();
+			};
+		});
+
+		expect(opened).toBe(false);
+		expect(errored).toBe(true);
+	});
+
 	it('flushes synchronous subscription output before closing', async () => {
 		const messageCount = 512;
 		const ws = createBunWebSocket();

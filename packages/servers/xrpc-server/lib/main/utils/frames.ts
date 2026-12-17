@@ -1,6 +1,8 @@
 import { encode } from '@atcute/cbor';
 import { concat } from '@atcute/uint8array';
 
+import type { BuiltinSubprotocol } from './subprotocol.ts';
+
 interface MessageFrameHeader {
 	op: 1;
 	t?: string; // Type discriminator for union messages (relative to NSID)
@@ -15,16 +17,64 @@ interface ErrorFrameBody {
 	message?: string;
 }
 
-export const encodeMessageFrame = (body: unknown, type?: string): Uint8Array => {
-	const header: MessageFrameHeader = {
-		op: 1,
-		t: type,
-	};
+export interface FrameEncoder {
+	message(message: unknown): string | Uint8Array;
+	error(error: string, message?: string): string | Uint8Array;
+}
 
-	return concat([encode(header), encode(body)]);
+const createV1FrameEncoder = (serialize: (value: unknown) => string | Uint8Array): FrameEncoder => {
+	return {
+		message(message) {
+			return serialize({ $type: 'message', payload: message });
+		},
+		error(error, message) {
+			return serialize({ $type: 'error', error: error, message: message });
+		},
+	};
 };
 
-export const encodeErrorFrame = (error: string, message?: string): Uint8Array => {
+const V1_CBOR_ENCODER = createV1FrameEncoder(encode);
+const V1_JSON_ENCODER = createV1FrameEncoder(JSON.stringify);
+
+/**
+ * resolves the frame encoder for a negotiated subprotocol; picked once per connection.
+ *
+ * @param protocol resolved wire subprotocol
+ * @param nsid subscription NSID, used by v0 to rewrite each message's `$type` into a relative header
+ *   discriminator
+ * @returns frame encoder for message and error frames
+ */
+export const getFrameEncoder = (protocol: BuiltinSubprotocol, nsid: string): FrameEncoder => {
+	switch (protocol) {
+		case 'xrpc.v0.cbor': {
+			const nsidPrefix = nsid + '#';
+
+			return {
+				message(message) {
+					return encodeV0MessageFrame(message, nsidPrefix);
+				},
+				error: encodeV0ErrorFrame,
+			};
+		}
+		case 'xrpc.v1.cbor': {
+			return V1_CBOR_ENCODER;
+		}
+		case 'xrpc.v1.json': {
+			return V1_JSON_ENCODER;
+		}
+	}
+};
+
+const encodeV0MessageFrame = (message: unknown, nsidPrefix: string): Uint8Array => {
+	const header: MessageFrameHeader = {
+		op: 1,
+		t: extractMessageType(message, nsidPrefix),
+	};
+
+	return concat([encode(header), encode(omitMessageType(message))]);
+};
+
+const encodeV0ErrorFrame = (error: string, message?: string): Uint8Array => {
 	const header: ErrorFrameHeader = {
 		op: -1,
 	};
@@ -37,7 +87,7 @@ export const encodeErrorFrame = (error: string, message?: string): Uint8Array =>
 	return concat([encode(header), encode(body)]);
 };
 
-export const extractMessageType = (message: unknown, nsid: string): string | undefined => {
+const extractMessageType = (message: unknown, nsidPrefix: string): string | undefined => {
 	if (typeof message !== 'object' || message === null) {
 		return undefined;
 	}
@@ -51,15 +101,15 @@ export const extractMessageType = (message: unknown, nsid: string): string | und
 
 	// If type starts with the subscription NSID, make it relative
 	// e.g., "com.atproto.sync.subscribeRepos#commit" → "#commit"
-	if (type.startsWith(nsid + '#')) {
-		return type.slice(nsid.length);
+	if (type.startsWith(nsidPrefix)) {
+		return type.slice(nsidPrefix.length - 1);
 	}
 
 	// Otherwise return the full type
 	return type;
 };
 
-export const omitMessageType = (message: unknown): unknown => {
+const omitMessageType = (message: unknown): unknown => {
 	if (typeof message !== 'object' || message === null) {
 		return message;
 	}

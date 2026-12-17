@@ -1580,6 +1580,286 @@ describe('XRPCRouter', () => {
 
 			expect(onSocketError).not.toHaveBeenCalled();
 		});
+
+		it('negotiates xrpc.v1.json and frames messages and errors as JSON text', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.variant([
+					v.object({ $type: v.literal('com.example.subscription#foo'), foo: v.string() }),
+					v.object({ $type: v.literal('com.other.defs#bar'), bar: v.integer() }),
+				]),
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			let observedSubprotocol: string | undefined;
+
+			router.addSubscription(subscriptionSchema, {
+				async *handler({ subprotocol }) {
+					observedSubprotocol = subprotocol;
+					yield { $type: 'com.example.subscription#foo', foo: 'hello' };
+					yield { $type: 'com.other.defs#bar', bar: 42 };
+					throw new XRPCSubscriptionError({ error: 'FutureCursor', message: 'too far ahead' });
+				},
+			});
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+				protocols: ['xrpc.v1.json'],
+			});
+			await session.closed;
+
+			expect(session.protocol).toBe('xrpc.v1.json');
+			expect(observedSubprotocol).toBe('xrpc.v1.json');
+			expect(session.frames).toEqual([
+				JSON.stringify({
+					$type: 'message',
+					payload: { $type: 'com.example.subscription#foo', foo: 'hello' },
+				}),
+				JSON.stringify({
+					$type: 'message',
+					payload: { $type: 'com.other.defs#bar', bar: 42 },
+				}),
+				JSON.stringify({
+					$type: 'error',
+					error: 'FutureCursor',
+					message: 'too far ahead',
+				}),
+			]);
+		});
+
+		it('omits empty message on v1 error frames', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			router.addSubscription(subscriptionSchema, {
+				// oxlint-disable-next-line require-yield
+				async *handler() {
+					throw new XRPCSubscriptionError({ error: 'ConsumerTooSlow' });
+				},
+			});
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+				protocols: ['xrpc.v1.json'],
+			});
+			await session.closed;
+
+			expect(session.frames).toEqual([JSON.stringify({ $type: 'error', error: 'ConsumerTooSlow' })]);
+		});
+
+		it('negotiates xrpc.v1.cbor and frames messages and errors as single CBOR objects', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.variant([v.object({ $type: v.literal('com.example.subscription#foo'), foo: v.string() })]),
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			let observedSubprotocol: string | undefined;
+
+			router.addSubscription(subscriptionSchema, {
+				async *handler({ subprotocol }) {
+					observedSubprotocol = subprotocol;
+					yield { $type: 'com.example.subscription#foo', foo: 'cbor' };
+					throw new XRPCSubscriptionError({ error: 'ConsumerTooSlow', message: 'back off' });
+				},
+			});
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+				protocols: ['xrpc.v1.cbor'],
+			});
+			await session.closed;
+
+			expect(session.protocol).toBe('xrpc.v1.cbor');
+			expect(observedSubprotocol).toBe('xrpc.v1.cbor');
+			expect(session.frames).toHaveLength(2);
+			expect(decodeV1CborFrame(session.frames[0])).toEqual({
+				$type: 'message',
+				payload: { $type: 'com.example.subscription#foo', foo: 'cbor' },
+			});
+			expect(decodeV1CborFrame(session.frames[1])).toEqual({
+				$type: 'error',
+				error: 'ConsumerTooSlow',
+				message: 'back off',
+			});
+		});
+
+		it('echoes xrpc.v0.cbor when explicitly offered', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			router.addSubscription(subscriptionSchema, {
+				async *handler() {
+					yield { seq: 1 };
+				},
+			});
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+				protocols: ['xrpc.v0.cbor'],
+			});
+			await session.closed;
+
+			expect(session.protocol).toBe('xrpc.v0.cbor');
+			expect(decodeFrames(session.frames)).toEqual([{ header: { op: 1 }, body: { seq: 1 } }]);
+		});
+
+		it('honors client preference order and matches subprotocols case-sensitively', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			router.addSubscription(subscriptionSchema, {
+				async *handler() {
+					yield { seq: 1 };
+				},
+			});
+
+			{
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+					protocols: ['unknown.proto', 'xrpc.v1.cbor', 'xrpc.v1.json'],
+				});
+				await session.closed;
+
+				expect(session.protocol).toBe('xrpc.v1.cbor');
+				expect(decodeV1CborFrame(session.frames[0])).toEqual({
+					$type: 'message',
+					payload: { seq: 1 },
+				});
+			}
+
+			{
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+					protocols: ['XRPC.V1.JSON'],
+				});
+				await session.closed;
+
+				expect(session.protocol).toBeUndefined();
+				expect(decodeFrames(session.frames)).toEqual([{ header: { op: 1 }, body: { seq: 1 } }]);
+			}
+		});
+
+		it('falls back to the lexicon-declared subprotocol when unnegotiated', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.variant([
+					v.object({ $type: v.literal('com.example.subscription#evt'), seq: v.integer() }),
+				]),
+				subprotocol: 'xrpc.v1.json',
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			let observedSubprotocol: string | undefined;
+
+			router.addSubscription(subscriptionSchema, {
+				async *handler({ subprotocol }) {
+					observedSubprotocol = subprotocol;
+					yield { $type: 'com.example.subscription#evt', seq: 9 };
+				},
+			});
+
+			const session = await ws.subscribe(router, `/xrpc/com.example.subscription`);
+			await session.closed;
+
+			expect(session.protocol).toBeUndefined();
+			expect(observedSubprotocol).toBe('xrpc.v1.json');
+			expect(session.frames).toEqual([
+				JSON.stringify({
+					$type: 'message',
+					payload: { $type: 'com.example.subscription#evt', seq: 9 },
+				}),
+			]);
+		});
+
+		it('restricts negotiated subprotocols when config.subprotocols is specified', async () => {
+			const subscriptionSchema = v.subscription('com.example.subscription', {
+				params: null,
+				message: v.object({ seq: v.integer() }),
+				subprotocol: 'xrpc.v1.json',
+			});
+
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			router.addSubscription(subscriptionSchema, {
+				subprotocols: ['xrpc.v1.json'],
+				async *handler() {
+					yield { seq: 5 };
+				},
+			});
+
+			{
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+					protocols: ['xrpc.v0.cbor'],
+				});
+				await session.closed;
+
+				expect(session.protocol).toBeUndefined();
+				expect(session.frames).toEqual([JSON.stringify({ $type: 'message', payload: { seq: 5 } })]);
+			}
+
+			{
+				const session = await ws.subscribe(router, `/xrpc/com.example.subscription`, {
+					protocols: ['xrpc.v0.cbor', 'xrpc.v1.json'],
+				});
+				await session.closed;
+
+				expect(session.protocol).toBe('xrpc.v1.json');
+				expect(session.frames).toEqual([JSON.stringify({ $type: 'message', payload: { seq: 5 } })]);
+			}
+		});
+
+		it('throws when adding a subscription with invalid subprotocol configuration', () => {
+			const ws = createMockWebSocket();
+			const router = new XRPCRouter({ websocket: ws.adapter });
+
+			expect(() => {
+				const schema = v.subscription('com.example.custom', {
+					params: null,
+					message: v.object({ seq: v.integer() }),
+					subprotocol: 'acme.custom.v1',
+				});
+				router.addSubscription(schema, { async *handler() {} });
+			}).toThrow('unsupported XRPC subscription subprotocol: acme.custom.v1');
+
+			expect(() => {
+				const schema = v.subscription('com.example.default', {
+					params: null,
+					message: v.object({ seq: v.integer() }),
+				});
+				router.addSubscription(schema, {
+					subprotocols: ['xrpc.v0.cbor', 'acme.custom.v1'],
+					async *handler() {},
+				});
+			}).toThrow('unsupported XRPC subscription subprotocol: acme.custom.v1');
+
+			expect(() => {
+				const schema = v.subscription('com.example.missingDefault', {
+					params: null,
+					message: v.object({ seq: v.integer() }),
+				});
+				router.addSubscription(schema, {
+					subprotocols: ['xrpc.v1.json'],
+					async *handler() {},
+				});
+			}).toThrow('configured subprotocols must include the lexicon default (xrpc.v0.cbor)');
+		});
 	});
 });
 
@@ -1589,18 +1869,20 @@ interface MockCloseEvent {
 }
 
 interface MockWebSocketOptions {
-	send?: (data: Uint8Array) => void | Promise<void>;
+	send?: (data: string | Uint8Array) => void | Promise<void>;
 	drain?: (signal: AbortSignal) => void | Promise<void>;
 }
 
 interface MockSubscriptionSession {
-	frames: Uint8Array[];
+	protocol: string | undefined;
+	frames: (string | Uint8Array)[];
 	closed: Promise<MockCloseEvent>;
 	disconnect(): void;
 }
 
 const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 	let capturedHandler: ((ws: WebSocketConnection) => void | Promise<void>) | null = null;
+	let capturedProtocol: string | undefined;
 
 	const takeHandler = () => {
 		const handler = capturedHandler;
@@ -1609,8 +1891,9 @@ const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 	};
 
 	const adapter: WebSocketAdapter = {
-		upgrade(_request, handler) {
+		upgrade(_request, handler, upgradeOptions) {
 			capturedHandler = handler;
+			capturedProtocol = upgradeOptions?.protocol;
 			return new Response(null);
 		},
 	};
@@ -1620,17 +1903,25 @@ const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 		url: string,
 		subscribeOptions: {
 			connectionHeader?: string;
+			protocols?: string[];
 			signal?: AbortSignal;
-			onMessage?: (data: Uint8Array, disconnect: () => void) => void;
+			onMessage?: (data: string | Uint8Array, disconnect: () => void) => void;
 		} = {},
 	): Promise<MockSubscriptionSession> => {
 		capturedHandler = null;
+		capturedProtocol = undefined;
+
+		const headers = new Headers({
+			upgrade: 'websocket',
+			connection: subscribeOptions.connectionHeader ?? 'upgrade',
+		});
+
+		if (subscribeOptions.protocols !== undefined) {
+			headers.set('sec-websocket-protocol', subscribeOptions.protocols.join(', '));
+		}
 
 		const request = new Request(new URL(url, 'http://localhost'), {
-			headers: {
-				upgrade: 'websocket',
-				connection: subscribeOptions.connectionHeader ?? 'upgrade',
-			},
+			headers: headers,
 			signal: subscribeOptions.signal,
 		});
 
@@ -1641,7 +1932,7 @@ const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 			throw new Error(`WebSocket upgrade succeeded but no handler was set`);
 		}
 
-		const frames: Uint8Array[] = [];
+		const frames: (string | Uint8Array)[] = [];
 		const closed = Promise.withResolvers<MockCloseEvent>();
 		const controller = new AbortController();
 		const signal = controller.signal;
@@ -1667,6 +1958,7 @@ const createMockWebSocket = (options: MockWebSocketOptions = {}) => {
 		};
 
 		const session: MockSubscriptionSession = {
+			protocol: capturedProtocol,
 			frames,
 			closed: closed.promise,
 			disconnect() {
@@ -1687,13 +1979,25 @@ interface Frame {
 	body: unknown;
 }
 
-function decodeFrame(frame: Uint8Array): Frame {
+function decodeFrame(frame: string | Uint8Array): Frame {
+	if (typeof frame === 'string') {
+		throw new Error(`expected binary frame, got text frame`);
+	}
+
 	const [header, remainder] = decodeFirst(frame);
 	const body = decode(remainder);
 
 	return { header, body };
 }
 
-function decodeFrames(frames: Uint8Array[]): Frame[] {
+function decodeV1CborFrame(frame: string | Uint8Array | undefined): unknown {
+	if (!(frame instanceof Uint8Array)) {
+		throw new Error(`expected binary frame`);
+	}
+
+	return decode(frame);
+}
+
+function decodeFrames(frames: (string | Uint8Array)[]): Frame[] {
 	return frames.map((frame) => decodeFrame(frame));
 }

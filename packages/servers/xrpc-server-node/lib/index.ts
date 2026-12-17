@@ -35,6 +35,7 @@ export interface CreateNodeWebSocketOptions {
 
 interface WebSocketHandlerContext {
 	handler: ((ws: WebSocketConnection) => Promisable<void>) | null;
+	protocol: string | undefined;
 }
 
 export const createNodeWebSocket = ({
@@ -42,7 +43,16 @@ export const createNodeWebSocket = ({
 	lowWaterMark = 50_000,
 }: CreateNodeWebSocketOptions = {}): NodeWebSocket => {
 	const context = new AsyncLocalStorage<WebSocketHandlerContext>();
-	const wss = new WebSocketServer({ noServer: true });
+	const negotiatedProtocols = new WeakMap<IncomingMessage, string>();
+	const wss = new WebSocketServer({
+		noServer: true,
+		// echo only the subprotocol the router negotiated for this request
+		handleProtocols(_protocols, request) {
+			const protocol = negotiatedProtocols.get(request);
+			negotiatedProtocols.delete(request);
+			return protocol ?? false;
+		},
+	});
 
 	const createUpgradeListener = (
 		router: XRPCRouter,
@@ -77,6 +87,7 @@ export const createNodeWebSocket = ({
 
 				const ctx: WebSocketHandlerContext = {
 					handler: null,
+					protocol: undefined,
 				};
 
 				const response = await context.run(ctx, async (): Promise<Response> => {
@@ -88,6 +99,10 @@ export const createNodeWebSocket = ({
 
 				if (ctx.handler) {
 					const handler = ctx.handler;
+
+					if (ctx.protocol !== undefined) {
+						negotiatedProtocols.set(request, ctx.protocol);
+					}
 
 					wss.handleUpgrade(request, socket, head, (ws) => {
 						wss.emit('connection', ws, request);
@@ -145,13 +160,14 @@ export const createNodeWebSocket = ({
 	return {
 		wss,
 		adapter: {
-			async upgrade(_request, handler) {
+			async upgrade(_request, handler, options) {
 				const ctx = context.getStore();
 				if (!ctx) {
 					return undefined;
 				}
 
 				ctx.handler = handler;
+				ctx.protocol = options?.protocol;
 				return new Response(null);
 			},
 		},
