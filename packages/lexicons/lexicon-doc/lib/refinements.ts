@@ -1137,7 +1137,7 @@ export const refineLexPermissionSet = (spec: t.LexPermissionSet, deep: boolean =
 			for (const { message, path } of refineLexPermission(permission)) {
 				issues.push({
 					message,
-					path: ['permission', idx, ...path],
+					path: ['permissions', idx, ...path],
 				});
 			}
 		}

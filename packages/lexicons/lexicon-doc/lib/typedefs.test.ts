@@ -1,7 +1,12 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { refineLexPermission, refineLexSpace, refineLexiconDoc } from './refinements.ts';
+import {
+	refineLexPermission,
+	refineLexPermissionSet,
+	refineLexSpace,
+	refineLexiconDoc,
+} from './refinements.ts';
 import { lexBlob, lexBytes, lexInteger, lexSpace, lexString, lexiconDoc } from './typedefs.ts';
 
 describe('signed integer bounds', () => {
@@ -116,3 +121,16 @@ describe('spaces definitions', () => {
 		).toHaveLength(6);
 	});
 });
+
+describe('permission-set refinements', () => {
+	it('reports nested permission issues under the permissions path', () => {
+		expect(
+			refineLexPermissionSet(
+				{
+					type: 'permission-set',
+					permissions: [{ type: 'permission', resource: 'repo', collection: ['*'] }],
+				},
+				true,
+			),
+		).toEqual([{ message: `collection can't be a wildcard`, path: ['permissions', 0, 'collection', 0] }]);
+	});
