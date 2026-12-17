@@ -836,15 +836,16 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
-      '@atcute/oauth-crypto':
+      '@atcute/multibase':
         specifier: workspace:^
-        version: link:../crypto
-      '@atcute/oauth-types':
+        version: link:../../utilities/multibase
+      '@atcute/uint8array':
         specifier: workspace:^
-        version: link:../types
-      nanoid:
-        specifier: ^6.0.2
-        version: 6.0.2
+        version: link:../../misc/uint8array
+    devDependencies:
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/oauth/cab:
     dependencies:

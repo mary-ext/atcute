@@ -116,28 +116,20 @@ your UI, as sessions without refresh tokens may expire.
 ### resuming sessions
 
 ```ts
-import { OAuthUserAgent, getSession } from '@atcute/oauth-browser-client';
+import { OAuthUserAgent, getStoredSession } from '@atcute/oauth-browser-client';
 
-const session = await getSession('did:plc:ia76kvnndjutgedggx2ibrem', {
-	allowStale: true,
-});
-const agent = new OAuthUserAgent(session);
+const session = getStoredSession('did:plc:ia76kvnndjutgedggx2ibrem');
+if (session) {
+	const agent = new OAuthUserAgent(session);
+}
 ```
 
 ### signing out
 
 ```ts
-import { OAuthUserAgent, deleteStoredSession, getSession } from '@atcute/oauth-browser-client';
+import { signOut } from '@atcute/oauth-browser-client';
 
-const did = 'did:plc:ia76kvnndjutgedggx2ibrem';
-
-try {
-	const session = await getSession(did, { allowStale: true });
-	const agent = new OAuthUserAgent(session);
-	await agent.signOut();
-} catch {
-	deleteStoredSession(did); // fallback if signOut fails
-}
+await signOut('did:plc:ia76kvnndjutgedggx2ibrem');
 ```
 
 ## confidential client mode

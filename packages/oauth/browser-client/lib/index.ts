@@ -1,20 +1,32 @@
-export { configureOAuth, type ConfigureOAuthOptions } from './environment.ts';
+export { configureOAuth, type ConfigureOAuthOptions } from './config.ts';
 
 export * from './errors.ts';
 
-export * from './agents/exchange.ts';
+export {
+	createAuthorizationUrl,
+	finalizeAuthorization,
+	type AuthorizeOptions,
+	type AuthorizeTargetOptions,
+} from './exchange.ts';
 export {
 	getSession,
+	getStoredSession,
 	deleteStoredSession,
 	listStoredSessions,
+	signOut,
 	type SessionGetOptions,
-} from './agents/sessions.ts';
-export * from './agents/user-agent.ts';
+} from './sessions.ts';
+export { OAuthUserAgent } from './user-agent.ts';
 
 export type {
 	ClientAssertionCredentials,
 	ClientAssertionFetcher,
+	DpopPrivateJwk,
+	ExchangeInfo,
 	FetchClientAssertionParams,
-} from './types/client-assertion.ts';
-export type { PersistErrorHandler } from './types/store.ts';
-export type { TokenInfo, ExchangeInfo, Session } from './types/token.ts';
+	OAuthPrompt,
+	PersistErrorHandler,
+	PersistedAuthorizationServerMetadata,
+	Session,
+	TokenInfo,
+} from './types.ts';

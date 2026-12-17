@@ -1,22 +1,17 @@
 import type { ActorResolver } from '@atcute/identity-resolver';
 
-import { type OAuthDatabase, createOAuthDatabase } from './store/db.ts';
-import type { ClientAssertionFetcher } from './types/client-assertion.ts';
-import type { PersistErrorHandler } from './types/store.ts';
+import { initStore } from './store.ts';
+import type { ClientAssertionFetcher, PersistErrorHandler } from './types.ts';
 
-export let CLIENT_ID: string;
-export let REDIRECT_URI: string;
-
+export let clientId: string;
+export let redirectUri: string;
+export let storageName = 'atcute-oauth';
 export let fetchClientAssertion: ClientAssertionFetcher | undefined;
-
 export let onPersistError: PersistErrorHandler | undefined;
-
-export let database: OAuthDatabase;
-
 export let identityResolver: ActorResolver;
 
 export interface ConfigureOAuthOptions {
-	/** client metadata, necessary to drive the whole request */
+	/** client metadata */
 	metadata: {
 		client_id: string;
 		redirect_uri: string;
@@ -42,12 +37,15 @@ export interface ConfigureOAuthOptions {
 	storageName?: string;
 }
 
-export const configureOAuth = (options: ConfigureOAuthOptions) => {
+/**
+ * configures the singleton OAuth client. must be called before using other functions.
+ *
+ * @param options client configuration
+ */
+export const configureOAuth = (options: ConfigureOAuthOptions): void => {
 	({ identityResolver, fetchClientAssertion, onPersistError } = options);
-	({ client_id: CLIENT_ID, redirect_uri: REDIRECT_URI } = options.metadata);
+	({ client_id: clientId, redirect_uri: redirectUri } = options.metadata);
 
-	// otherwise the previous database's listeners and broadcast channel stay attached
-	database?.dispose();
-
-	database = createOAuthDatabase({ name: options.storageName ?? 'atcute-oauth' });
+	storageName = options.storageName ?? 'atcute-oauth';
+	initStore(storageName);
 };

@@ -21,15 +21,18 @@
 	},
 	"scripts": {
 		"build": "tsrs",
+		"test": "vitest",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
 		"@atcute/client": "workspace:^",
 		"@atcute/identity-resolver": "workspace:^",
 		"@atcute/lexicons": "workspace:^",
-		"@atcute/oauth-crypto": "workspace:^",
-		"@atcute/oauth-types": "workspace:^",
-		"nanoid": "^6.0.2"
+		"@atcute/multibase": "workspace:^",
+		"@atcute/uint8array": "workspace:^"
+	},
+	"devDependencies": {
+		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
 		"@atcute/identity-resolver": "^3.0.0",

@@ -1,9 +1,11 @@
 import type { Did } from '@atcute/lexicons';
 
+/** thrown when OAuth login callback validation fails. */
 export class LoginError extends Error {
 	override name = 'LoginError';
 }
 
+/** thrown when the authorization server returns an OAuth error in the callback. */
 export class AuthorizationError extends Error {
 	override name = 'AuthorizationError';
 
@@ -23,77 +25,94 @@ export class AuthorizationError extends Error {
 	}
 }
 
+/** thrown when OAuth metadata resolution fails. */
 export class ResolverError extends Error {
 	override name = 'ResolverError';
 }
 
+/** thrown when a session cannot be refreshed (e.g. deleted or revoked). */
 export class TokenRefreshError extends Error {
 	override name = 'TokenRefreshError';
 
+	/** subject DID whose session failed to refresh */
 	readonly sub: Did;
 
+	/**
+	 * @param sub subject DID
+	 * @param message error message
+	 * @param options optional error cause
+	 */
 	constructor(sub: Did, message: string, options?: ErrorOptions) {
 		super(message, options);
 		this.sub = sub;
 	}
 }
 
+/** thrown when an authorization server endpoint returns a JSON OAuth error response. */
 export class OAuthResponseError extends Error {
 	override name = 'OAuthResponseError';
 
+	/** raw HTTP response */
 	readonly response: Response;
+	/** parsed JSON response body */
 	// oxlint-disable-next-line typescript/no-explicit-any
 	readonly data: any;
+	/** OAuth error code, if present in `data` */
 	readonly error: string | undefined;
+	/** OAuth error description, if present in `data` */
 	readonly description: string | undefined;
 
+	/**
+	 * @param response raw HTTP response
+	 * @param data parsed JSON body
+	 */
 	// oxlint-disable-next-line typescript/no-explicit-any
 	constructor(response: Response, data: any) {
-		const error = ifString(ifObject(data)?.['error']);
-		const errorDescription = ifString(ifObject(data)?.['error_description']);
+		const isObj = typeof data === 'object' && data !== null && !Array.isArray(data);
+		const error = isObj && typeof data.error === 'string' ? data.error : undefined;
+		const description =
+			isObj && typeof data.error_description === 'string' ? data.error_description : undefined;
 
 		const messageError = error ? `"${error}"` : 'unknown';
-		const messageDesc = errorDescription ? `: ${errorDescription}` : '';
-		const message = `OAuth ${messageError} error${messageDesc}`;
+		const messageDesc = description ? `: ${description}` : '';
 
-		super(message);
+		super(`OAuth ${messageError} error${messageDesc}`);
 
 		this.response = response;
 		this.data = data;
 		this.error = error;
-		this.description = errorDescription;
+		this.description = description;
 	}
 
-	get status() {
+	/** HTTP status code of the response. */
+	get status(): number {
 		return this.response.status;
 	}
 
-	get headers() {
+	/** HTTP headers of the response. */
+	get headers(): Headers {
 		return this.response.headers;
 	}
 }
 
+/** thrown when an authorization server endpoint returns an unexpected or malformed response. */
 export class FetchResponseError extends Error {
 	override name = 'FetchResponseError';
 
+	/** raw HTTP response */
 	readonly response: Response;
-	status: number;
 
-	constructor(response: Response, status: number, message: string) {
+	/**
+	 * @param response raw HTTP response
+	 * @param message error description
+	 */
+	constructor(response: Response, message: string) {
 		super(message);
 		this.response = response;
-		this.status = status;
+	}
+
+	/** HTTP status code of the response. */
+	get status(): number {
+		return this.response.status;
 	}
 }
-
-const ifString = (v: unknown): string | undefined => {
-	return typeof v === 'string' ? v : undefined;
-};
-const ifObject = (v: unknown): Record<string, unknown> | undefined => {
-	if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-		return v as Record<string, unknown>;
-	}
-
-	return undefined;
-};
