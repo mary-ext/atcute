@@ -13,17 +13,89 @@ const question = v.looseObject({
 	type: v.literal(16), // TXT
 });
 
-const answer = v.looseObject({
-	name: v.string(),
-	type: uint32,
-	TTL: uint32,
-	data: v.pipe(
-		v.string(),
-		v.transform((input) => input.replace(/^"|"$/g, '').replace(/\\"/g, '"')),
-	),
-});
+const isAsciiDigit = (code: number): boolean => {
+	return code >= 0x30 && code <= 0x39;
+};
 
-const authority = v.looseObject({
+const isAsciiWhitespace = (code: number): boolean => {
+	return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+};
+
+const unquoteTxtData = (input: string): string => {
+	const len = input.length;
+	if (len === 0 || input.charCodeAt(0) !== 0x22 /* " */) {
+		return input;
+	}
+
+	let out = '';
+	let idx = 0;
+
+	while (idx < len) {
+		if (input.charCodeAt(idx) !== 0x22 /* " */) {
+			return input;
+		}
+		idx++;
+
+		let start = idx;
+		let closed = false;
+
+		while (idx < len) {
+			const code = input.charCodeAt(idx);
+			if (code === 0x22 /* " */) {
+				out += input.slice(start, idx);
+				idx++;
+				closed = true;
+				break;
+			}
+
+			if (code !== 0x5c /* \ */) {
+				idx++;
+				continue;
+			}
+
+			out += input.slice(start, idx);
+			idx++;
+			if (idx >= len) {
+				return input;
+			}
+
+			// RFC 1035 §5.1 decimal escape (\DDD)
+			if (
+				idx + 2 < len &&
+				isAsciiDigit(input.charCodeAt(idx)) &&
+				isAsciiDigit(input.charCodeAt(idx + 1)) &&
+				isAsciiDigit(input.charCodeAt(idx + 2))
+			) {
+				const value =
+					(input.charCodeAt(idx) - 0x30) * 100 +
+					(input.charCodeAt(idx + 1) - 0x30) * 10 +
+					(input.charCodeAt(idx + 2) - 0x30);
+				if (value > 255) {
+					return input;
+				}
+				out += String.fromCharCode(value);
+				idx += 3;
+			} else {
+				out += input[idx]!;
+				idx++;
+			}
+
+			start = idx;
+		}
+
+		if (!closed) {
+			return input;
+		}
+
+		while (idx < len && isAsciiWhitespace(input.charCodeAt(idx))) {
+			idx++;
+		}
+	}
+
+	return out;
+};
+
+const record = v.looseObject({
 	name: v.string(),
 	type: uint32,
 	TTL: uint32,
@@ -49,13 +121,22 @@ export const dohJsonTxtResult = v.looseObject({
 	/** answers */
 	Answer: v.optional(
 		v.pipe(
-			v.array(answer),
-			v.transform((answers) => answers.filter((answer) => answer.type === 16 /* TXT */)),
+			v.array(record),
+			v.transform((answers) => {
+				const result = [];
+				for (let idx = 0, len = answers.length; idx < len; idx++) {
+					const entry = answers[idx]!;
+					if (entry.type === 16 /* TXT */) {
+						result.push({ ...entry, data: unquoteTxtData(entry.data) });
+					}
+				}
+				return result;
+			}),
 		),
 		() => [],
 	),
 	/** authority */
-	Authority: v.optional(v.array(authority)),
+	Authority: v.optional(v.array(record)),
 	/** comment from the DNS server */
 	Comment: v.optional(v.union([v.string(), v.array(v.string())])),
 });
