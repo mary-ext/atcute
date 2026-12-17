@@ -296,7 +296,7 @@ export class OAuthClient {
 		}
 
 		if (redirectUri !== undefined) {
-			if (!this.metadata.redirect_uris.includes(redirectUri)) {
+			if (!isAllowedRedirectUri(this.metadata.redirect_uris, redirectUri)) {
 				throw new TypeError(`specified redirect_uri not in client metadata: ${redirectUri}`);
 			}
 		} else {
@@ -600,4 +600,39 @@ const validateRequestedScope = (requested: string, allowed: string): string => {
 	}
 
 	return requestedParts.join(' ');
+};
+
+const isAllowedRedirectUri = (allowedUris: readonly string[], requested: string): boolean => {
+	if (allowedUris.includes(requested)) {
+		return true;
+	}
+
+	// RFC 8252 §7.3: loopback IP redirect URIs registered without a port match any ephemeral port
+	const requestedUrl = URL.parse(requested);
+	if (
+		!requestedUrl ||
+		requestedUrl.protocol !== 'http:' ||
+		(requestedUrl.hostname !== '127.0.0.1' && requestedUrl.hostname !== '[::1]')
+	) {
+		return false;
+	}
+
+	for (let idx = 0, len = allowedUris.length; idx < len; idx++) {
+		const allowedUrl = URL.parse(allowedUris[idx]!);
+		if (
+			allowedUrl &&
+			allowedUrl.protocol === 'http:' &&
+			allowedUrl.hostname === requestedUrl.hostname &&
+			allowedUrl.port === '' &&
+			allowedUrl.pathname === requestedUrl.pathname &&
+			allowedUrl.search === requestedUrl.search &&
+			allowedUrl.hash === requestedUrl.hash &&
+			allowedUrl.username === requestedUrl.username &&
+			allowedUrl.password === requestedUrl.password
+		) {
+			return true;
+		}
+	}
+
+	return false;
 };

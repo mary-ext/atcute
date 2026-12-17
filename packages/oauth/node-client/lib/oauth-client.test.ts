@@ -53,13 +53,16 @@ const jsonResponse = (status: number, body?: unknown): Response => {
 
 interface MockServerOptions {
 	createSessionId?: SessionIdGenerator;
-	onTokenRequest?: (params: URLSearchParams) => Response | Promise<Response>;
+	loopbackRedirectUris?: string[];
+	onParRequest?: (params: URLSearchParams) => void;
+	onTokenRequest?: (params: URLSearchParams) => Response | void | Promise<Response | void>;
 	onRevokeRequest?: (params: URLSearchParams) => Response | Promise<Response>;
 	onResourceRequest?: (url: string, request: Request) => Response | Promise<Response>;
 }
 
 const createTestClient = async (serverOptions: MockServerOptions = {}) => {
-	const key = await generateClientAssertionKey('main', 'ES256');
+	const isLoopback = serverOptions.loopbackRedirectUris !== undefined;
+	const key = isLoopback ? undefined : await generateClientAssertionKey('main', 'ES256');
 	const sessions = new MemoryStore<string, StoredSession>({});
 	const states = new MemoryStore<string, StoredState>({});
 
@@ -82,10 +85,20 @@ const createTestClient = async (serverOptions: MockServerOptions = {}) => {
 		}
 
 		if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
-			return jsonResponse(200, createAsMetadata());
+			return jsonResponse(
+				200,
+				isLoopback
+					? { ...createAsMetadata(), token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'] }
+					: createAsMetadata(),
+			);
 		}
 
 		if (url === `${ISSUER}/oauth/par`) {
+			if (serverOptions.onParRequest) {
+				const body = input instanceof Request ? await input.clone().text() : '';
+				serverOptions.onParRequest(new URLSearchParams(body));
+			}
+
 			return jsonResponse(200, {
 				request_uri: 'urn:ietf:params:oauth:request_uri:req-1',
 				expires_in: 60,
@@ -97,7 +110,10 @@ const createTestClient = async (serverOptions: MockServerOptions = {}) => {
 			const params = new URLSearchParams(body);
 
 			if (serverOptions.onTokenRequest) {
-				return serverOptions.onTokenRequest(params);
+				const response = await serverOptions.onTokenRequest(params);
+				if (response) {
+					return response;
+				}
 			}
 
 			tokenSeq += 1;
@@ -133,18 +149,29 @@ const createTestClient = async (serverOptions: MockServerOptions = {}) => {
 		throw new Error(`unexpected fetch to ${url}`);
 	});
 
-	const oauth = new OAuthClient({
-		metadata: {
-			client_id: 'https://app.example.com/oauth-client-metadata.json',
-			redirect_uris: ['https://app.example.com/oauth/callback'],
-			scope: 'atproto',
-		},
-		keyset: [key],
-		actorResolver,
-		stores: { sessions, states },
-		createSessionId: serverOptions.createSessionId,
-		fetch: mockFetch,
-	});
+	const oauth = isLoopback
+		? new OAuthClient({
+				metadata: {
+					redirect_uris: serverOptions.loopbackRedirectUris!,
+					scope: 'atproto',
+				},
+				actorResolver,
+				stores: { sessions, states },
+				createSessionId: serverOptions.createSessionId,
+				fetch: mockFetch,
+			})
+		: new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key!],
+				actorResolver,
+				stores: { sessions, states },
+				createSessionId: serverOptions.createSessionId,
+				fetch: mockFetch,
+			});
 
 	const completeLogin = async (userState?: unknown) => {
 		const { stateId } = await oauth.authorize({
@@ -487,6 +514,89 @@ describe('OAuthClient', () => {
 				'failed to resolve protected resource metadata',
 			);
 			expect(mockFetch).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('loopback redirect_uri matching', () => {
+		it('should allow ephemeral ports when registered loopback redirect_uri is portless', async () => {
+			const parRedirectUris: string[] = [];
+			const tokenRedirectUris: string[] = [];
+			const { oauth } = await createTestClient({
+				loopbackRedirectUris: ['http://127.0.0.1/callback', 'http://[::1]/callback'],
+				onParRequest(params) {
+					const uri = params.get('redirect_uri');
+					if (uri) {
+						parRedirectUris.push(uri);
+					}
+				},
+				onTokenRequest(params) {
+					const uri = params.get('redirect_uri');
+					if (uri) {
+						tokenRedirectUris.push(uri);
+					}
+				},
+			});
+
+			const { stateId } = await oauth.authorize({
+				target: { type: 'account', identifier: TEST_DID },
+				redirectUri: 'http://127.0.0.1:43210/callback',
+			});
+
+			expect(parRedirectUris).toEqual(['http://127.0.0.1:43210/callback']);
+
+			await oauth.callback(new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }));
+			expect(tokenRedirectUris).toEqual(['http://127.0.0.1:43210/callback']);
+
+			await oauth.authorize({
+				target: { type: 'account', identifier: TEST_DID },
+				redirectUri: 'http://[::1]:54321/callback',
+			});
+			expect(parRedirectUris).toEqual(['http://127.0.0.1:43210/callback', 'http://[::1]:54321/callback']);
+		});
+
+		it('should reject mismatched host, path, query, or port when registered URI specifies a port', async () => {
+			const { oauth: portless } = await createTestClient({
+				loopbackRedirectUris: ['http://127.0.0.1/callback'],
+			});
+
+			await expect(
+				portless.authorize({
+					target: { type: 'account', identifier: TEST_DID },
+					redirectUri: 'http://127.0.0.1:43210/other',
+				}),
+			).rejects.toThrow('specified redirect_uri not in client metadata');
+
+			await expect(
+				portless.authorize({
+					target: { type: 'account', identifier: TEST_DID },
+					redirectUri: 'http://127.0.0.1:43210/callback?foo=1',
+				}),
+			).rejects.toThrow('specified redirect_uri not in client metadata');
+
+			await expect(
+				portless.authorize({
+					target: { type: 'account', identifier: TEST_DID },
+					redirectUri: 'http://[::1]:43210/callback',
+				}),
+			).rejects.toThrow('specified redirect_uri not in client metadata');
+
+			await expect(
+				portless.authorize({
+					target: { type: 'account', identifier: TEST_DID },
+					redirectUri: 'not a url',
+				}),
+			).rejects.toThrow('specified redirect_uri not in client metadata');
+
+			const { oauth: pinned } = await createTestClient({
+				loopbackRedirectUris: ['http://127.0.0.1:8080/callback'],
+			});
+
+			await expect(
+				pinned.authorize({
+					target: { type: 'account', identifier: TEST_DID },
+					redirectUri: 'http://127.0.0.1:9090/callback',
+				}),
+			).rejects.toThrow('specified redirect_uri not in client metadata');
 		});
 	});
 });
