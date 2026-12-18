@@ -73,7 +73,7 @@ try {
 		if (utf16Len < min) {
 			return false;
 		}
-		if (min === 0 && utf16Len <= max) {
+		if ((min === 0 || min === 1) && utf16Len <= max) {
 			return true;
 		}
 

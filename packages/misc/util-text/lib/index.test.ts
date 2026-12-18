@@ -26,9 +26,15 @@ it('getGraphemeLength', () => {
 
 it('isGraphemeLengthInRange', () => {
 	expect(isGraphemeLengthInRange('hello', 0, 10)).toBe(true);
+	expect(isGraphemeLengthInRange('hello', 1, 5)).toBe(true);
+	expect(isGraphemeLengthInRange('', 1, 5)).toBe(false);
+	expect(isGraphemeLengthInRange('', 0, 0)).toBe(true);
+	expect(isGraphemeLengthInRange('', 0, -1)).toBe(false);
+	expect(isGraphemeLengthInRange('a', 1, 0)).toBe(false);
 	expect(isGraphemeLengthInRange('hello', 0, 4)).toBe(false);
 	expect(isGraphemeLengthInRange('hello', 6, 10)).toBe(false);
 	expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
+	expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
 
 	// latin-1 exercises the non-ASCII exact path (no segmentation)
 	expect(isGraphemeLengthInRange('caf\u00E9', 4, 4)).toBe(true);

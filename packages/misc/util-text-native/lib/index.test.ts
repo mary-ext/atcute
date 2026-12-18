@@ -47,9 +47,15 @@ it('getGraphemeLength', () => {
 
 it('isGraphemeLengthInRange', () => {
 	expect(isGraphemeLengthInRange('hello', 0, 10)).toBe(true);
+	expect(isGraphemeLengthInRange('hello', 1, 5)).toBe(true);
+	expect(isGraphemeLengthInRange('', 1, 5)).toBe(false);
+	expect(isGraphemeLengthInRange('', 0, 0)).toBe(true);
+	expect(isGraphemeLengthInRange('', 0, -1)).toBe(false);
+	expect(isGraphemeLengthInRange('a', 1, 0)).toBe(false);
 	expect(isGraphemeLengthInRange('hello', 0, 4)).toBe(false);
 	expect(isGraphemeLengthInRange('hello', 6, 10)).toBe(false);
 	expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
+	expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
 });
 
 describe.skipIf(!hasNative)('native', () => {
@@ -61,9 +67,15 @@ describe.skipIf(!hasNative)('native', () => {
 
 	it('isGraphemeLengthInRange', () => {
 		expect(isGraphemeLengthInRangeNode('hello', 0, 10)).toBe(true);
+		expect(isGraphemeLengthInRangeNode('hello', 1, 5)).toBe(true);
+		expect(isGraphemeLengthInRangeNode('', 1, 5)).toBe(false);
+		expect(isGraphemeLengthInRangeNode('', 0, 0)).toBe(true);
+		expect(isGraphemeLengthInRangeNode('', 0, -1)).toBe(false);
+		expect(isGraphemeLengthInRangeNode('a', 1, 0)).toBe(false);
 		expect(isGraphemeLengthInRangeNode('hello', 0, 4)).toBe(false);
 		expect(isGraphemeLengthInRangeNode('hello', 6, 10)).toBe(false);
 		expect(isGraphemeLengthInRangeNode('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
+		expect(isGraphemeLengthInRangeNode('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
 
 		// long strings exercise the native heap path past the 4096-unit stack buffer; non-ASCII and a
 		// non-trivial min/max keep the JS wrapper from short-circuiting before the native call

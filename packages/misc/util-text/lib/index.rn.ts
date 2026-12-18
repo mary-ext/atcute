@@ -32,9 +32,8 @@ export const isGraphemeLengthInRange = (text: string, min: number, max: number):
 		return false;
 	}
 
-	// if there's no minimum constraint and UTF-16 length is within max,
-	// grapheme count is definitely within max
-	if (min === 0 && utf16Len <= max) {
+	// any non-empty string has at least 1 grapheme, and grapheme count never exceeds UTF-16 length
+	if ((min === 0 || min === 1) && utf16Len <= max) {
 		return true;
 	}
 
