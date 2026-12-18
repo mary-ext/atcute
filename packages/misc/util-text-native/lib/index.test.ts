@@ -32,6 +32,13 @@ const inputs = [
 	// native path to also count latin-1 correctly
 	{ label: 'latin-1 short', text: 'caf\u00E9 r\u00E9sum\u00E9', expected: 11 },
 	{ label: 'latin-1 long (native)', text: 'caf\u00E9 '.repeat(10), expected: 50 },
+	// Latin-1 Extended_Pictographic (©, ®) joining via GB11 ZWJ
+	{ label: 'ZWJ + copyright', text: '\u{1F600}\u200D\u00A9', expected: 1 },
+	{ label: 'ZWJ + registered', text: '\u{1F600}\u200D\u00AE', expected: 1 },
+	{ label: 'copyright + ZWJ + emoji', text: '\u00A9\u200D\u{1F600}', expected: 1 },
+	// Indic conjuncts (GB9c) and Prepend (GB9b)
+	{ label: 'devanagari conjunct', text: '\u0915\u094D\u0937', expected: 1 },
+	{ label: 'prepend + ascii', text: '\u0600a', expected: 1 },
 	{ label: 'stack boundary -1', text: '\u3042'.repeat(STACK_BUF_MAX - 1), expected: STACK_BUF_MAX - 1 },
 	{ label: 'stack boundary', text: '\u3042'.repeat(STACK_BUF_MAX), expected: STACK_BUF_MAX },
 	{ label: 'stack boundary +1', text: '\u3042'.repeat(STACK_BUF_MAX + 1), expected: STACK_BUF_MAX + 1 },
@@ -76,6 +83,15 @@ describe.skipIf(!hasNative)('native', () => {
 		expect(isGraphemeLengthInRangeNode('hello', 6, 10)).toBe(false);
 		expect(isGraphemeLengthInRangeNode('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
 		expect(isGraphemeLengthInRangeNode('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
+
+		// adaptive prefix copy boundary: string exceeds initial prefix cap (max + max/2 + 32)
+		// while still being within range (single giant cluster or exact grapheme count)
+		const midCluster = 'a' + '\u0301'.repeat(200);
+		expect(isGraphemeLengthInRangeNode(midCluster, 1, 50)).toBe(true);
+		expect(isGraphemeLengthInRangeNode(midCluster, 2, 50)).toBe(false);
+		const adaptiveSplit = 'a'.repeat(104) + '\u{1F44B}\u{1F3FB}';
+		expect(isGraphemeLengthInRangeNode(adaptiveSplit, 105, 105)).toBe(true);
+		expect(isGraphemeLengthInRangeNode(adaptiveSplit, 0, 50)).toBe(false);
 
 		// long strings exercise the native heap path past the 4096-unit stack buffer; non-ASCII and a
 		// non-trivial min/max keep the JS wrapper from short-circuiting before the native call

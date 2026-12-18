@@ -1,13 +1,20 @@
 /**
- * self-contained grapheme cluster counter for NAPI.
- * break tables derived from libgrapheme (ISC license), Unicode 17.0.0.
- * includes ASCII fast path and inlined UTF-8 decoder.
+ * self-contained UAX #29 grapheme cluster counter for NAPI.
+ * minimized DFA and compact UTF-16 lookup tables generated from Unicode 17.0.0 UCD.
  */
 
 #include "napi_utils.h"
+#include "unicode/grapheme-table.h"
 #include <node_api.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #define STACK_BUF_MAX 4096
 
@@ -26,378 +33,298 @@
 #define unlikely(expr) (expr)
 #endif
 
-// #endregion
-
-// #region generated grapheme break property tables (Unicode 17.0.0)
-#include "unicode/grapheme-table.h"
-_Static_assert(NUM_CHAR_BREAK_PROPS <= 32, "bitmask tables require NUM_CHAR_BREAK_PROPS <= 32");
-
-/** looks up the grapheme break property of a codepoint through the two-stage table */
-static inline uint32_t char_break_prop(uint32_t cp) {
-	return char_break_minor[char_break_major[cp >> 8] + (cp & 0xFF)];
+/** looks up the break property of a BMP code unit (returns PROP_SURROGATE for 0xD800..0xDFFF) */
+static inline uint32_t bmp_prop(uint32_t cu) {
+	return bmp_minor[bmp_major[cu >> 6] + (cu & 63u)];
 }
-// #endregion
 
-// #region break rules (UAX #29)
+/** looks up the break property of a valid surrogate pair directly without decoding the scalar value */
+static inline uint32_t astral_prop(uint32_t hi, uint32_t lo) {
+	uint32_t s1 = astral_s1[hi & 0x3FFu];
+	uint32_t s2 = astral_s2[(s1 << 5) + ((lo >> 5) & 31u)];
+	return astral_s3[(s2 << 5) + (lo & 31u)];
+}
 
-static const uint32_t dont_break_tbl[NUM_CHAR_BREAK_PROPS] = {
-	[CHAR_BREAK_PROP_OTHER] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_ICB_CONSONANT] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_ICB_EXTEND] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_ICB_LINKER] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_CR] = (1u << CHAR_BREAK_PROP_LF),
-	[CHAR_BREAK_PROP_EXTEND] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_HANGUL_L] =
-		(1u << CHAR_BREAK_PROP_HANGUL_L) | (1u << CHAR_BREAK_PROP_HANGUL_V) |
-		(1u << CHAR_BREAK_PROP_HANGUL_LV) | (1u << CHAR_BREAK_PROP_HANGUL_LVT) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_HANGUL_V] =
-		(1u << CHAR_BREAK_PROP_HANGUL_V) | (1u << CHAR_BREAK_PROP_HANGUL_T) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_HANGUL_T] =
-		(1u << CHAR_BREAK_PROP_HANGUL_T) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_HANGUL_LV] =
-		(1u << CHAR_BREAK_PROP_HANGUL_V) | (1u << CHAR_BREAK_PROP_HANGUL_T) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_HANGUL_LVT] =
-		(1u << CHAR_BREAK_PROP_HANGUL_T) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_PREPEND] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK) |
-		(0xFFFFFFFFu & ~((1u << CHAR_BREAK_PROP_CR) | (1u << CHAR_BREAK_PROP_LF) | (1u << CHAR_BREAK_PROP_CONTROL))),
-	[CHAR_BREAK_PROP_REGIONAL_INDICATOR] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_SPACINGMARK] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_ZWJ] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-	[CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) | (1u << CHAR_BREAK_PROP_SPACINGMARK),
-};
+#if defined(__SSE2__)
+/** returns 0xFFFF per u16 lane where lo <= v <= hi, else 0x0000 (requires hi - lo < 0xFFFE) */
+static inline __m128i sse2_in_range_u16(__m128i v, uint16_t lo, uint16_t hi) {
+	const __m128i shift = _mm_set1_epi16((short)(uint16_t)(0x8000u - lo));
+	const __m128i limit = _mm_set1_epi16((short)(uint16_t)(0x8000u + (hi - lo) + 1u));
+	return _mm_cmpgt_epi16(limit, _mm_add_epi16(v, shift));
+}
+#elif defined(__aarch64__)
+/** returns 0xFFFF per u16 lane where lo <= v <= hi, else 0x0000 */
+static inline uint16x8_t neon_in_range_u16(uint16x8_t v, uint16_t lo, uint16_t hi) {
+	return vcleq_u16(vsubq_u16(v, vdupq_n_u16(lo)), vdupq_n_u16((uint16_t)(hi - lo)));
+}
+#endif
 
-static const uint32_t gb11_update[2 * NUM_CHAR_BREAK_PROPS] = {
-	[CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC] =
-		(1u << CHAR_BREAK_PROP_ZWJ) | (1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER),
-	[CHAR_BREAK_PROP_ZWJ + NUM_CHAR_BREAK_PROPS] = (1u << CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC),
-	[CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND + NUM_CHAR_BREAK_PROPS] = (1u << CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC),
-	[CHAR_BREAK_PROP_EXTEND + NUM_CHAR_BREAK_PROPS] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND),
-	[CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND + NUM_CHAR_BREAK_PROPS] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND),
-	[CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER + NUM_CHAR_BREAK_PROPS] =
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER) | (1u << CHAR_BREAK_PROP_ZWJ) |
-		(1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND),
-	[CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC + NUM_CHAR_BREAK_PROPS] =
-		(1u << CHAR_BREAK_PROP_ZWJ) | (1u << CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_EXTEND) | (1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND) |
-		(1u << CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER),
-};
-static const uint32_t gb11_dont_break[2 * NUM_CHAR_BREAK_PROPS] = {
-	[CHAR_BREAK_PROP_ZWJ + NUM_CHAR_BREAK_PROPS] = (1u << CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC),
-	[CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND + NUM_CHAR_BREAK_PROPS] = (1u << CHAR_BREAK_PROP_EXTENDED_PICTOGRAPHIC),
-};
+/**
+ * scans the longest prefix of ASCII / Latin-1 / Latin Extended-A & B code units (<= 0x02FF)
+ * containing no CR (0x0D). every code unit in such a run is its own grapheme cluster.
+ */
+static inline int scan_latin_no_cr(const char16_t *str, int len) {
+	int i = 0;
+
+#if defined(__SSE2__)
+	const __m128i max_cu = _mm_set1_epi16(0x02FF);
+	const __m128i cr_vec = _mm_set1_epi16(0x000D);
+	const __m128i zero = _mm_setzero_si128();
+
+	while (i + 8 <= len) {
+		__m128i v = _mm_loadu_si128((const __m128i *)(str + i));
+		__m128i bad = _mm_or_si128(_mm_subs_epu16(v, max_cu), _mm_cmpeq_epi16(v, cr_vec));
+		int mask = _mm_movemask_epi8(_mm_cmpeq_epi8(bad, zero));
+		if (mask != 0xFFFF) {
+			uint32_t bad_bytes = (uint32_t)(~mask & 0xFFFF);
+			return i + (__builtin_ctz(bad_bytes) >> 1);
+		}
+		i += 8;
+	}
+#elif defined(__aarch64__)
+	const uint16x8_t max_cu = vdupq_n_u16(0x02FF);
+	const uint16x8_t cr_vec = vdupq_n_u16(0x000D);
+
+	while (i + 8 <= len) {
+		uint16x8_t v = vld1q_u16((const uint16_t *)(str + i));
+		uint16x8_t ok = vbicq_u16(vcleq_u16(v, max_cu), vceqq_u16(v, cr_vec));
+		uint64_t mask = vget_lane_u64(vreinterpret_u64_u8(vmovn_u16(ok)), 0);
+		if (mask != ~0ULL) {
+			return i + (__builtin_ctzll(~mask) >> 3);
+		}
+		i += 8;
+	}
+#else
+	while (i + 4 <= len) {
+		uint16_t a = str[i], b = str[i + 1], c = str[i + 2], d = str[i + 3];
+		if (((a | b | c | d) > 0x02FFu) || a == 0x0Du || b == 0x0Du || c == 0x0Du || d == 0x0Du) {
+			break;
+		}
+		i += 4;
+	}
+#endif
+
+	while (i < len && str[i] <= 0x02FFu && str[i] != 0x0Du) {
+		i++;
+	}
+
+	return i;
+}
+
+#if defined(__SSE2__) || defined(__aarch64__)
+/**
+ * vectorized scan across mixed Latin (0x0000..0x02FF \ {CR}), CJK / Hiragana / Katakana
+ * (0x3000..0xA66E \ {0x302A..0x302F, 0x3099..0x309A}), and precomposed Hangul (0xAC00..0xD7A3).
+ * all ranges are exhaustively verified by generate.js to only contain safe-breaking properties.
+ */
+static inline int scan_cjk_hangul_latin(const char16_t *str, int len) {
+	int i = 0;
+
+#if defined(__SSE2__)
+	const __m128i cr_vec = _mm_set1_epi16(0x000D);
+
+	while (i + 8 <= len) {
+		__m128i v = _mm_loadu_si128((const __m128i *)(str + i));
+
+		__m128i is_latin = _mm_andnot_si128(_mm_cmpeq_epi16(v, cr_vec), sse2_in_range_u16(v, 0x0000, 0x02FF));
+		__m128i is_cjk = sse2_in_range_u16(v, 0x3000, 0xA66E);
+		__m128i bad_cjk = _mm_or_si128(
+			sse2_in_range_u16(v, 0x302A, 0x302F),
+			sse2_in_range_u16(v, 0x3099, 0x309A)
+		);
+		is_cjk = _mm_andnot_si128(bad_cjk, is_cjk);
+		__m128i is_hangul = sse2_in_range_u16(v, 0xAC00, 0xD7A3);
+
+		__m128i ok = _mm_or_si128(_mm_or_si128(is_latin, is_cjk), is_hangul);
+		int mask = _mm_movemask_epi8(ok);
+		if (mask != 0xFFFF) {
+			uint32_t bad_bytes = (uint32_t)(~mask & 0xFFFF);
+			return i + (__builtin_ctz(bad_bytes) >> 1);
+		}
+		i += 8;
+	}
+#elif defined(__aarch64__)
+	const uint16x8_t max_latin = vdupq_n_u16(0x02FF);
+	const uint16x8_t cr_vec = vdupq_n_u16(0x000D);
+
+	while (i + 8 <= len) {
+		uint16x8_t v = vld1q_u16((const uint16_t *)(str + i));
+
+		uint16x8_t is_latin = vbicq_u16(vcleq_u16(v, max_latin), vceqq_u16(v, cr_vec));
+		uint16x8_t is_cjk = neon_in_range_u16(v, 0x3000, 0xA66E);
+		uint16x8_t bad_cjk = vorrq_u16(
+			neon_in_range_u16(v, 0x302A, 0x302F),
+			neon_in_range_u16(v, 0x3099, 0x309A)
+		);
+		is_cjk = vbicq_u16(is_cjk, bad_cjk);
+		uint16x8_t is_hangul = neon_in_range_u16(v, 0xAC00, 0xD7A3);
+
+		uint16x8_t ok = vorrq_u16(vorrq_u16(is_latin, is_cjk), is_hangul);
+		uint64_t mask = vget_lane_u64(vreinterpret_u64_u8(vmovn_u16(ok)), 0);
+		if (mask != ~0ULL) {
+			return i + (__builtin_ctzll(~mask) >> 3);
+		}
+		i += 8;
+	}
+#endif
+
+	return i;
+}
+#endif
+
 // #endregion
 
 // #region grapheme counter
 
-static inline bool is_gb9c_extend(uint32_t p) {
-	return p == CHAR_BREAK_PROP_ICB_EXTEND ||
-	       p == CHAR_BREAK_PROP_BOTH_ZWJ_ICB_EXTEND ||
-	       p == CHAR_BREAK_PROP_BOTH_EXTEND_ICB_EXTEND;
-}
-
-static inline bool is_gb9c_linker(uint32_t p) {
-	return p == CHAR_BREAK_PROP_ICB_LINKER ||
-	       p == CHAR_BREAK_PROP_BOTH_EXTEND_ICB_LINKER;
-}
-
-/** whether cp is a precomposed Hangul syllable (U+AC00..U+D7A3); each forms its own grapheme */
-static inline bool is_hangul_syllable(uint32_t cp) {
-	return cp - 0xAC00u <= 0xD7A3u - 0xAC00u;
-}
-
-static inline int ascii_grapheme_count(const char16_t *str, int len) {
-	int count = len;
-
-	for (int i = 0; i + 1 < len; i++) {
-		if (str[i] == 0x0D && str[i+1] == 0x0A) {
-			count--;
-		}
+/** resolves the DFA state after a Latin (<= 0x02FF, != CR) char, avoiding table lookups on printable ASCII */
+static inline uint32_t latin_end_state(uint32_t cu) {
+	if (likely(cu >= 0x20u && cu <= 0x7Eu)) {
+		return DFA_OTHER_STATE;
 	}
-
-	return count;
-}
-
-static inline uint8_t advance_gb9c(uint8_t state, uint32_t prop) {
-	if (state == 0) {
-		return prop == CHAR_BREAK_PROP_ICB_CONSONANT ? 1 : 0;
-	}
-
-	if (is_gb9c_extend(prop)) {
-		return state == 3 ? 3 : 2;
-	}
-
-	if (is_gb9c_linker(prop)) {
-		return 3;
-	}
-
-	return prop == CHAR_BREAK_PROP_ICB_CONSONANT ? 1 : 0;
-}
-
-static inline bool advance_gb12_13(bool state, uint32_t p0, uint32_t p1) {
-	return !state &&
-		p0 == CHAR_BREAK_PROP_REGIONAL_INDICATOR &&
-		p1 == CHAR_BREAK_PROP_REGIONAL_INDICATOR;
-}
-
-typedef struct {
-	bool gb11;
-	bool gb12_13;
-	uint8_t gb9c;
-} grapheme_break_state;
-
-/** returns true if there is a grapheme cluster boundary between p0 and p1 */
-static inline bool is_grapheme_break(grapheme_break_state *st, uint32_t p0, uint32_t p1) {
-	uint32_t p1_mask = 1u << p1;
-	const uint32_t *gb11_update_row = gb11_update + (NUM_CHAR_BREAK_PROPS * st->gb11);
-
-	st->gb11 = (gb11_update_row[p0] & p1_mask) != 0;
-	st->gb12_13 = advance_gb12_13(st->gb12_13, p0, p1);
-	st->gb9c = advance_gb9c(st->gb9c, p0);
-	const uint32_t *gb11_dont_break_row = gb11_dont_break + (NUM_CHAR_BREAK_PROPS * st->gb11);
-
-	bool no_break =
-		(dont_break_tbl[p0] & p1_mask) ||
-		(st->gb9c == 3 && p1 == CHAR_BREAK_PROP_ICB_CONSONANT) ||
-		(gb11_dont_break_row[p0] & p1_mask) ||
-		st->gb12_13;
-
-	if (!no_break) {
-		st->gb11 = false;
-		st->gb12_13 = false;
-	}
-
-	return !no_break;
+	return grapheme_dfa[bmp_prop(cu)] & 0xFEu;
 }
 
 static int grapheme_count_impl(const char16_t *str, int len, int max_len) {
-	if (len == 0) return 0;
+	if (len == 0) {
+		return 0;
+	}
 
+	uint32_t state = DFA_SOT_STATE;
+	int count = 0;
 	int i = 0;
 
-	// fast ASCII prefix: skip in chunks of 8
-	{
-		int ascii_end = len - 7;
-		while (i < ascii_end) {
-			uint16_t m = str[i] | str[i+1] | str[i+2] | str[i+3] |
-			             str[i+4] | str[i+5] | str[i+6] | str[i+7];
-			if (m > 0x7F) break;
-			i += 8;
-		}
-		while (i < len && str[i] <= 0x7F) {
-			i++;
-		}
-		if (i == len) {
-			return ascii_grapheme_count(str, len);
-		}
-	}
-
-	// count graphemes in the ASCII prefix (adjusting for CRLF)
-	int count = i;
-	for (int j = 0; j + 1 < i; j++) {
-		if (str[j] == 0x0D && str[j+1] == 0x0A) {
-			count--;
-		}
-	}
-
-	// set up state machine from the last ASCII character (if any)
-	grapheme_break_state st = {0};
-	uint32_t p0;
-
-	if (i > 0) {
-		p0 = char_break_prop(str[i - 1]);
-	} else {
-		// string starts with non-ASCII; decode first char properly
-		uint32_t first = str[0];
-		if (first >= 0xD800 && first <= 0xDBFF && len >= 2) {
-			uint32_t second = str[1];
-			if (second >= 0xDC00 && second <= 0xDFFF) {
-				uint32_t cp = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
-				if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
-					p0 = CHAR_BREAK_PROP_REGIONAL_INDICATOR;
-				} else {
-					p0 = char_break_prop(cp);
-				}
-				i = 2;
-			} else {
-				p0 = char_break_prop(0xFFFD);
-				i = 1;
-			}
-		} else if (first >= 0xDC00 && first <= 0xDFFF) {
-			p0 = char_break_prop(0xFFFD);
-			i = 1;
-		} else {
-			p0 = char_break_prop(first);
-			i = 1;
-		}
-		count = 1;
-	}
-
-	// single pass with inline surrogate handling
 	while (i < len) {
-		uint32_t first = str[i];
+		uint32_t cu = str[i];
+		uint32_t prop;
 
-		if (likely(first < 0xD800 || first > 0xDFFF)) {
-			uint32_t p1 = char_break_prop(first);
-
-			if (p0 == CHAR_BREAK_PROP_OTHER && p1 == CHAR_BREAK_PROP_OTHER) {
-				// GB999: OTHER↔OTHER always breaks, and the break-state is already cleared.
-				// p0 stays OTHER, so opportunistically devour a printable-ASCII run (all OTHER)
-				// without further table lookups.
-				count++;
-				i++;
-				while (i < len && str[i] >= 0x20 && str[i] <= 0x7E) {
-					count++;
-					i++;
-				}
-				if (max_len >= 0 && count > max_len) {
-					return count;
-				}
-				continue;
-			}
-
-			if ((p0 == CHAR_BREAK_PROP_HANGUL_LV || p0 == CHAR_BREAK_PROP_HANGUL_LVT) &&
-			    is_hangul_syllable(first)) {
-				// GB6/GB7/GB8: precomposed Hangul syllables always break from one another, and a
-				// preceding syllable guarantees the break-state is already cleared. devour the run
-				// without the state machine, stopping before any trailing jamo or combining mark so
-				// the transition out of the run is resolved normally.
-				count++;
-				i++;
-				while (i < len && is_hangul_syllable(str[i])) {
-					count++;
-					i++;
-				}
-				if (max_len >= 0 && count > max_len) {
-					return count;
-				}
-				p0 = char_break_prop(str[i - 1]);
-				continue;
-			}
-
-			if (is_grapheme_break(&st, p0, p1)) {
-				count++;
-				if (max_len >= 0 && count > max_len) {
-					return count;
-				}
-			}
-
-			p0 = p1;
-			i++;
-		} else if (first <= 0xDBFF && i + 1 < len) {
-			uint32_t second = str[i + 1];
-			if (second >= 0xDC00 && second <= 0xDFFF) {
-				uint32_t cp = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
-				uint32_t p1;
-
-				if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
-					p1 = CHAR_BREAK_PROP_REGIONAL_INDICATOR;
-				} else {
-					p1 = char_break_prop(cp);
-				}
-
-				if (is_grapheme_break(&st, p0, p1)) {
-					count++;
-					if (max_len >= 0 && count > max_len) {
-						return count;
-					}
-				}
-
-				p0 = p1;
+		// handle surrogates before BMP fast paths to skip redundant BMP table loads on astral emojis
+		if (unlikely((cu & 0xF800u) == 0xD800u)) {
+			if (cu <= 0xDBFFu && i + 1 < len && (str[i + 1] & 0xFC00u) == 0xDC00u) {
+				prop = astral_prop(cu, str[i + 1]);
 				i += 2;
 			} else {
-				uint32_t p1 = char_break_prop(0xFFFD);
-				if (is_grapheme_break(&st, p0, p1)) count++;
-				p0 = p1;
+				// lone surrogate maps to U+FFFD (OTHER = 0)
+				prop = 0;
 				i++;
 			}
+
+			uint8_t entry = grapheme_dfa[state + prop];
+			count += entry & 1u;
+			state = entry & 0xFEu;
+
+			if (max_len >= 0 && count > max_len) {
+				return count;
+			}
+			continue;
+		}
+
+		if (likely(state < DFA_SAFE_STATE_LIMIT)) {
+			// fast path 1: vectorized Latin (0x0000..0x02FF minus CR) run.
+			// every state < DFA_SAFE_STATE_LIMIT unconditionally breaks before all non-CR chars in this
+			// range (including U+00A9/U+00AE Extended_Pictographic and U+000A LF), and adjacent chars
+			// never join, so the run length adds directly to the grapheme count.
+			if (cu <= 0x02FFu && cu != 0x0Du) {
+				int rem = len - i;
+				if (max_len >= 0 && max_len - count < rem) {
+					rem = max_len - count + 1;
+				}
+
+				if (rem >= 2 && str[i + 1] <= 0x02FFu && str[i + 1] != 0x0Du) {
+					int run = scan_latin_no_cr(str + i, rem);
+					count += run;
+					i += run;
+					if (i == len || (max_len >= 0 && count > max_len)) {
+						return count;
+					}
+					state = latin_end_state(str[i - 1]);
+				} else {
+					// isolated single Latin char (e.g. spaces between emojis): avoid SIMD setup
+					count++;
+					i++;
+					if (i == len || (max_len >= 0 && count > max_len)) {
+						return count;
+					}
+					state = latin_end_state(cu);
+				}
+				continue;
+			}
+
+#if defined(__SSE2__) || defined(__aarch64__)
+			// fast path 2: vectorized CJK / Hiragana / Katakana / Hangul (+ mixed Latin) run without
+			// table lookups.
+			if (cu >= 0x3000u && cu <= 0xD7A3u) {
+				int rem = len - i;
+				if (max_len >= 0 && max_len - count < rem) {
+					rem = max_len - count + 1;
+				}
+				if (rem >= 8) {
+					int run = scan_cjk_hangul_latin(str + i, rem);
+					if (run > 0) {
+						count += run;
+						i += run;
+						if (i == len || (max_len >= 0 && count > max_len)) {
+							return count;
+						}
+						state = grapheme_dfa[bmp_prop(str[i - 1])] & 0xFEu;
+						continue;
+					}
+				}
+			}
+#endif
+
+			// fast path 3: 4-wide parallel BMP run for simple properties (OTHER, HANGUL_LV, HANGUL_LVT,
+			// CONTROL). breaks the L1 load-to-use serial dependency chain on `state` across Cyrillic,
+			// Greek, CJK tails, etc. PROP_SURROGATE (> 3) automatically exits the loop on surrogates.
+			prop = bmp_prop(cu);
+			if (prop <= 3u) {
+				count++;
+				i++;
+				if (i == len || (max_len >= 0 && count > max_len)) {
+					return count;
+				}
+
+				uint32_t last_prop = prop;
+				int limit = len;
+				if (max_len >= 0 && max_len - count < limit - i) {
+					limit = i + (max_len - count) + 1;
+				}
+
+				while (i + 4 <= limit) {
+					uint32_t p0 = bmp_prop(str[i]);
+					uint32_t p1 = bmp_prop(str[i + 1]);
+					uint32_t p2 = bmp_prop(str[i + 2]);
+					uint32_t p3 = bmp_prop(str[i + 3]);
+					if (unlikely((p0 | p1 | p2 | p3) > 3u)) {
+						break;
+					}
+					last_prop = p3;
+					count += 4;
+					i += 4;
+				}
+
+				if (i == len || (max_len >= 0 && count > max_len)) {
+					return count;
+				}
+				state = grapheme_dfa[last_prop] & 0xFEu;
+				continue;
+			}
 		} else {
-			uint32_t p1 = char_break_prop(0xFFFD);
-			if (is_grapheme_break(&st, p0, p1)) count++;
-			p0 = p1;
-			i++;
+			prop = bmp_prop(cu);
+		}
+
+		// general branchless UAX #29 DFA step for BMP code units (surrogates handled above)
+		i++;
+
+		uint8_t entry = grapheme_dfa[state + prop];
+		count += entry & 1u;
+		state = entry & 0xFEu;
+
+		if (max_len >= 0 && count > max_len) {
+			return count;
 		}
 	}
 
 	return count;
-}
-
-static int grapheme_count(const char16_t *str, int len) {
-	return grapheme_count_impl(str, len, -1);
-}
-
-static bool grapheme_count_in_range(const char16_t *str, int len, int min_len, int max_len) {
-	if (len == 0) return min_len <= 0 && max_len >= 0;
-	int count = grapheme_count_impl(str, len, max_len);
-	if (count > max_len) {
-		return false;
-	}
-	return count >= min_len;
 }
 
 // #endregion
@@ -451,9 +378,11 @@ static napi_value napi_get_grapheme_length(napi_env env, napi_callback_info info
 		"invalid argument: expected string"
 	);
 
-	int result_count = grapheme_count(buf, (int)utf16_len);
+	int result_count = grapheme_count_impl(buf, (int)utf16_len, -1);
 
-	if (buf != stack_buf) free(buf);
+	if (buf != stack_buf) {
+		free(buf);
+	}
 
 	napi_value result;
 	NAPI_CALL(env, napi_create_int32(env, result_count, &result));
@@ -464,18 +393,6 @@ static napi_value napi_is_grapheme_length_in_range(napi_env env, napi_callback_i
 	NAPI_GET_ARGS(env, info, 3);
 
 	int32_t min_len, max_len;
-	char16_t stack_buf[STACK_BUF_MAX];
-	char16_t *buf = stack_buf;
-	size_t utf16_len;
-
-	NAPI_CALL_TYPE_ERROR_ON_STATUS(
-		env,
-		napi_get_value_string_utf16(env, argv[0], stack_buf, STACK_BUF_MAX, &utf16_len),
-		napi_string_expected,
-		ERR_INVALID_ARG,
-		"invalid 1st argument: expected string"
-	);
-
 	NAPI_CALL_TYPE_ERROR_ON_STATUS(
 		env,
 		napi_get_value_int32(env, argv[1], &min_len),
@@ -483,7 +400,6 @@ static napi_value napi_is_grapheme_length_in_range(napi_env env, napi_callback_i
 		ERR_INVALID_ARG,
 		"invalid 2nd argument: expected number"
 	);
-
 	NAPI_CALL_TYPE_ERROR_ON_STATUS(
 		env,
 		napi_get_value_int32(env, argv[2], &max_len),
@@ -492,30 +408,74 @@ static napi_value napi_is_grapheme_length_in_range(napi_env env, napi_callback_i
 		"invalid 3rd argument: expected number"
 	);
 
-	// a full buffer means the string may have been truncated; re-query its exact length to be sure
-	if (utf16_len == STACK_BUF_MAX - 1) {
+	// size the initial copy to a bounded prefix proportional to max_len so overflowing strings can be
+	// rejected without copying the tail across NAPI. in-range strings still complete in one call.
+	size_t first_cap = STACK_BUF_MAX;
+	if (max_len >= 0 && max_len < STACK_BUF_MAX) {
+		size_t est = (size_t)max_len + ((size_t)max_len >> 1) + 32;
+		if (est < 64) {
+			est = 64;
+		}
+		if (est < first_cap) {
+			first_cap = est;
+		}
+	}
+
+	char16_t stack_buf[STACK_BUF_MAX];
+	char16_t *buf = stack_buf;
+	size_t utf16_len;
+
+	if (max_len < 0) {
+		// still validate argv[0] is a string before returning false
+		NAPI_CALL_TYPE_ERROR_ON_STATUS(
+			env,
+			napi_get_value_string_utf16(env, argv[0], NULL, 0, &utf16_len),
+			napi_string_expected,
+			ERR_INVALID_ARG,
+			"invalid 1st argument: expected string"
+		);
+
+		napi_value r;
+		NAPI_CALL(env, napi_get_boolean(env, false, &r));
+		return r;
+	}
+
+	NAPI_CALL_TYPE_ERROR_ON_STATUS(
+		env,
+		napi_get_value_string_utf16(env, argv[0], stack_buf, first_cap, &utf16_len),
+		napi_string_expected,
+		ERR_INVALID_ARG,
+		"invalid 1st argument: expected string"
+	);
+
+	// a full prefix buffer means the string may have been truncated. grapheme count is monotonic with
+	// codepoint-aligned prefixes, so if the prefix alone already exceeds max_len we can reject without
+	// querying or copying the rest of the string.
+	if (utf16_len == first_cap - 1) {
+		int prefix_len = (int)utf16_len;
+		// drop a trailing high surrogate so a surrogate pair split at the boundary can't over-count
+		if (prefix_len > 0 && stack_buf[prefix_len - 1] >= 0xD800u && stack_buf[prefix_len - 1] <= 0xDBFFu) {
+			prefix_len--;
+		}
+		if (grapheme_count_impl(stack_buf, prefix_len, max_len) > max_len) {
+			napi_value r;
+			NAPI_CALL(env, napi_get_boolean(env, false, &r));
+			return r;
+		}
+
 		size_t full_len;
 		NAPI_CALL(env, napi_get_value_string_utf16(env, argv[0], NULL, 0, &full_len));
-		if (full_len >= STACK_BUF_MAX) {
-			// the string overflows the buffer. grapheme count only grows with length, so if the prefix
-			// already loaded exceeds max the whole string does too — reject without copying the rest.
-			// drop a trailing high surrogate first so a pair split at the boundary can't over-count.
-			int prefix_len = STACK_BUF_MAX - 1;
-			if (stack_buf[prefix_len - 1] >= 0xD800 && stack_buf[prefix_len - 1] <= 0xDBFF) {
-				prefix_len--;
-			}
-			if (grapheme_count_impl(stack_buf, prefix_len, max_len) > max_len) {
-				napi_value r;
-				NAPI_CALL(env, napi_get_boolean(env, false, &r));
-				return r;
-			}
+		if (full_len >= first_cap) {
+			if (full_len < STACK_BUF_MAX) {
+				NAPI_CALL(env, napi_get_value_string_utf16(env, argv[0], stack_buf, full_len + 1, &full_len));
+			} else {
+				buf = (char16_t *)malloc((full_len + 1) * sizeof(char16_t));
+				NAPI_CHECK_ALLOC(env, buf);
 
-			buf = (char16_t *)malloc((full_len + 1) * sizeof(char16_t));
-			NAPI_CHECK_ALLOC(env, buf);
-
-			NAPI_CALL_CLEANUP(env, napi_get_value_string_utf16(env, argv[0], buf, full_len + 1, &full_len), {
-				free(buf);
-			});
+				NAPI_CALL_CLEANUP(env, napi_get_value_string_utf16(env, argv[0], buf, full_len + 1, &full_len), {
+					free(buf);
+				});
+			}
 			utf16_len = full_len;
 		}
 	}
@@ -523,13 +483,16 @@ static napi_value napi_is_grapheme_length_in_range(napi_env env, napi_callback_i
 	bool in_range;
 	if ((int32_t)utf16_len < min_len) {
 		in_range = false;
-	} else if (min_len == 0 && (int32_t)utf16_len <= max_len) {
+	} else if (min_len <= 1 && (int32_t)utf16_len <= max_len) {
 		in_range = true;
 	} else {
-		in_range = grapheme_count_in_range(buf, (int)utf16_len, min_len, max_len);
+		int count = grapheme_count_impl(buf, (int)utf16_len, max_len);
+		in_range = count <= max_len && count >= min_len;
 	}
 
-	if (buf != stack_buf) free(buf);
+	if (buf != stack_buf) {
+		free(buf);
+	}
 
 	napi_value r;
 	NAPI_CALL(env, napi_get_boolean(env, in_range, &r));
