@@ -15,8 +15,18 @@ type GraphemeBinding = {
 
 const getPrebuildDir = (): string => {
 	if (platform === 'linux') {
-		const ldd = readFileSync('/usr/bin/ldd', 'utf-8');
-		const libc = ldd.includes('musl') ? 'musl' : ldd.includes('GNU C Library') ? 'glibc' : null;
+		let libc: 'musl' | 'glibc' | null = null;
+		try {
+			const maps = readFileSync('/proc/self/maps', 'utf-8');
+			if (maps.includes('ld-musl-') || maps.includes('libc.musl-')) {
+				libc = 'musl';
+			} else if (maps.includes('libc.so') || maps.includes('libc-')) {
+				libc = 'glibc';
+			}
+		} catch {
+			const ldd = readFileSync('/usr/bin/ldd', 'utf-8');
+			libc = ldd.includes('musl') ? 'musl' : ldd.includes('GNU C Library') ? 'glibc' : null;
+		}
 		if (libc === null) {
 			throw new Error(`unable to detect libc`);
 		}
