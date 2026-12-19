@@ -10,8 +10,10 @@ describe('uri validation', () => {
 			'dns:example.com',
 			'at://handle.example.com/nsid/rkey',
 			'did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N',
-			// 'content-type:text/plan',
-			// 'microsoft.windows.camera:thing',
+			// schemes may contain `+`, `-`, and `.` (RFC 3986 §3.1)
+			'content-type:text/plan',
+			'microsoft.windows.camera:thing',
+			'git+ssh://example.com/repo',
 			'go://?Mercedes%20Benz',
 
 			// long (but not too long)
@@ -29,6 +31,10 @@ describe('uri validation', () => {
 			'http:',
 			'.http://example.com',
 			'-http://example.com',
+			// schemes start with a letter and can't contain `_`
+			'1http://example.com',
+			'_http://example.com',
+			'foo_bar:baz',
 			'12345',
 			'127.0.0.1',
 			'https://example.com/path gap',

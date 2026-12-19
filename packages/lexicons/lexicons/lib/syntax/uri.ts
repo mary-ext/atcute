@@ -3,7 +3,7 @@ import { isUtf8LengthInRange } from '@atcute/uint8array';
 /** represents a generic URI */
 export type GenericUri = `${string}:${string}`;
 
-const URI_RE = /^\w+:(?:\/\/)?[^\s/][^\s]*$/;
+const URI_RE = /^[A-Za-z][A-Za-z0-9+.-]*:(?:\/\/)?[^\s/][^\s]*$/;
 
 // #__NO_SIDE_EFFECTS__
 export const isGenericUri = (input: unknown): input is GenericUri => {
