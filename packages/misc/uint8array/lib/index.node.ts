@@ -81,7 +81,14 @@ export const encodeUtf8 = (str: string): Uint8Array<ArrayBuffer> => {
 	return toUint8Array(_from(str, 'utf8'));
 };
 
-export const encodeUtf8Into = (to: Uint8Array, str: string, offset?: number, length?: number): number => {
+export const encodeUtf8Into = (
+	to: Uint8Array,
+	str: string,
+	offset: number = 0,
+	// workerd's `nodejs_compat` Buffer takes a missing length to be the whole buffer rather than
+	// what's left past the offset, then throws a RangeError
+	length: number = to.length - offset,
+): number => {
 	return _utf8Write.call(to, str, offset, length);
 };
 
