@@ -23,6 +23,12 @@ describe('language code validation', () => {
 			// https://github.com/sebinsua/ietf-language-tag-regex/blob/master/test.js
 			'de-CH-1901',
 			'qaa-Qaaa-QM-x-southern',
+
+			// private-use singletons are case-insensitive (RFC 5646 §2.1.1); from atproto's interop tests
+			'X-fr-CH',
+			'de-X-foo',
+			// as are extension singletons
+			'en-R-extended',
 		];
 		for (const case_ of validCases) {
 			expect(isLanguageCode(case_), case_).toBe(true);
