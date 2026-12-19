@@ -54,7 +54,7 @@
 		"vitest": "^5.1.2"
 	},
 	"peerDependencies": {
-		"@atcute/cbor": "^2.0.0",
+		"@atcute/cbor": "^2.2.7",
 		"@atcute/cid": "^2.5.0",
 		"@atcute/crypto": "^3.0.0"
 	}
