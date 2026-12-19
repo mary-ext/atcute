@@ -24,6 +24,12 @@ describe('resourceUri validation', () => {
 			// long fragment: the structural part is bounded, but the fragment may run up to the 8 KB overall limit
 			'at://did:plc:asdf123/com.atproto.feed.post/record#/' + 'o'.repeat(4000),
 
+			// fragments may carry percent-escapes that decode to UTF-8
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%20ment',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/caf%C3%A9',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/%f0%9f%98%80',
+			'at:space/did:plc:asdf123/com.example.group/default#/caf%C3%A9',
+
 			// enforces no trailing slashes
 			'at://did:plc:asdf123',
 			'at://user.bsky.social',
@@ -83,6 +89,21 @@ describe('resourceUri validation', () => {
 			'at://did:plc:asdf123/com.atproto.feed.post#/ ',
 			'at://did:plc:asdf123/com.atproto.feed.post#/frag ',
 			'at://did:plc:asdf123/com.atproto.feed.post#fr ag',
+			// fragments are JSON pointers that @atproto/syntax and @atproto/lexicon percent-decode; a backslash
+			// isn't a URI character, and an escape that fails to decode is rejected
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/f\\ag',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%zz',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%2',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%FF',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%C3',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%C3x%A9',
+			// overlong, surrogate, past U+10FFFF
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/%C0%AF',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/%ED%A0%80',
+			'at://did:plc:asdf123/com.atproto.feed.post/record#/%F4%90%80%80',
+			'at:space/did:plc:asdf123/com.example.group/default#/f\\ag',
+			'at:space/did:plc:asdf123/com.example.group/default#/frag%zz',
 			'//did:plc:asdf123',
 			'at://name',
 			'at://name.0',

@@ -15,7 +15,6 @@ const isFragmentChar = (c: number): boolean => {
 		c === 0x21 || // !
 		c === 0x24 || // $
 		c === 0x26 || // &
-		c === 0x25 || // %
 		c === 0x27 || // '
 		c === 0x29 || // )
 		c === 0x28 || // (
@@ -27,9 +26,21 @@ const isFragmentChar = (c: number): boolean => {
 		c === 0x2d || // -
 		c === 0x5b || // [
 		c === 0x5d || // ]
-		c === 0x2f || // /
-		c === 0x5c // \
+		c === 0x2f // /
 	);
+};
+
+const hexValue = (c: number): number => {
+	if (c >= 0x30 && c <= 0x39) {
+		return c - 0x30;
+	}
+
+	const lower = c | 0x20;
+	if (lower >= 0x61 && lower <= 0x66) {
+		return lower - 0x57;
+	}
+
+	return -1;
 };
 
 // #__NO_SIDE_EFFECTS__
@@ -40,11 +51,67 @@ export const isValidAtUriFragment = (input: string, hash: number): boolean => {
 		return false;
 	}
 
+	// the fragment is a JSON pointer that gets percent-decoded, so its escapes must be well-formed and
+	// decode to UTF-8, as `decodeURIComponent` requires. escaped bytes are checked against Unicode's table
+	// of well-formed UTF-8 sequences: no overlong forms, surrogates, or code points past U+10FFFF
+	let pending = 0;
+	let min = 0x80;
+	let max = 0xbf;
+
 	for (let idx = fragmentStart; idx < len; idx++) {
-		if (!isFragmentChar(input.charCodeAt(idx))) {
+		const c = input.charCodeAt(idx);
+
+		if (c !== 0x25) {
+			if (pending !== 0 || !isFragmentChar(c)) {
+				return false;
+			}
+
+			continue;
+		}
+
+		const hi = hexValue(input.charCodeAt(idx + 1));
+		const lo = hexValue(input.charCodeAt(idx + 2));
+		if (hi === -1 || lo === -1) {
 			return false;
+		}
+
+		const byte = (hi << 4) | lo;
+		idx += 2;
+
+		if (pending !== 0) {
+			if (byte < min || byte > max) {
+				return false;
+			}
+
+			pending--;
+			min = 0x80;
+			max = 0xbf;
+		} else if (byte >= 0x80) {
+			if (byte < 0xc2 || byte > 0xf4) {
+				return false;
+			}
+
+			if (byte < 0xe0) {
+				pending = 1;
+			} else if (byte < 0xf0) {
+				pending = 2;
+
+				if (byte === 0xe0) {
+					min = 0xa0;
+				} else if (byte === 0xed) {
+					max = 0x9f;
+				}
+			} else {
+				pending = 3;
+
+				if (byte === 0xf0) {
+					min = 0x90;
+				} else if (byte === 0xf4) {
+					max = 0x8f;
+				}
+			}
 		}
 	}
 
-	return true;
+	return pending === 0;
 };
