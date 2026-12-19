@@ -8,7 +8,11 @@ import {
 	isSpaceResourceUri,
 	parseSpaceResourceUri,
 } from './space-uri.ts';
-import { AT_URI_MAX_LENGTH, isValidAtUriFragment } from './utils/at-uri-fragment.ts';
+import {
+	AT_URI_MAX_LENGTH,
+	isValidAtUriFragment,
+	isValidAtUriFragmentEscapes,
+} from './utils/at-uri-fragment.ts';
 
 /**
  * represents a public AT Protocol URI, addressing an entire repository, a specific collection within a
@@ -66,9 +70,9 @@ const CANONICAL_AT_URI_MAX_LENGTH = 5 + 2048 + 1 + 317 + 1 + 512;
 // repo: [a-zA-Z0-9._:%-]
 // collection: [a-zA-Z0-9.-]
 // rkey: [a-zA-Z0-9._~:@!$&%')(*+,;=-]
-// fragment: /[a-zA-Z0-9._~:@!$&%')(*+,;=\-[\]/\\]*
+// fragment: /[a-zA-Z0-9._~:@!$&%')(*+,;=\-[\]/]*
 const ATURI_RE =
-	/^at:\/\/([a-zA-Z0-9._:%-]+)(?:\/([a-zA-Z0-9-.]+)(?:\/([a-zA-Z0-9._~:@!$&%')(*+,;=-]+))?)?(?:#(\/[a-zA-Z0-9._~:@!$&%')(*+,;=\-[\]/\\]*))?$/;
+	/^at:\/\/([a-zA-Z0-9._:%-]+)(?:\/([a-zA-Z0-9-.]+)(?:\/([a-zA-Z0-9._~:@!$&%')(*+,;=-]+))?)?(?:#(\/[a-zA-Z0-9._~:@!$&%')(*+,;=\-[\]/]*))?$/;
 
 /**
  * checks if a value is a valid {@link PublicResourceUri} (`at://...`).
@@ -171,6 +175,10 @@ export const parsePublicResourceUri = (input: string): ParsedPublicResourceUri =
 	const c = match[2];
 	const k = match[3];
 	const f = match[4];
+
+	if (f !== undefined && !isValidAtUriFragmentEscapes(f)) {
+		throw new SyntaxError(`invalid fragment in at-uri: ${input}`);
+	}
 
 	if (!isActorIdentifier(r)) {
 		throw new SyntaxError(`invalid repo in at-uri: ${r}`);
