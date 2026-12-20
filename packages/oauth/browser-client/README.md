@@ -177,6 +177,11 @@ your public keys.
 
 ## local development with Vite
 
+the browser client also requires a [secure context][secure-contexts] because PKCE and DPoP use the
+Web Crypto API (`crypto.subtle`). `https://` pages and loopback addresses such as `http://127.0.0.1`
+qualify, but a plain `http://` LAN address such as `http://192.168.1.10` does not, and
+`createAuthorizationUrl` throws there.
+
 AT Protocol OAuth forbids `localhost` - use `127.0.0.1` instead:
 
 ```ts
@@ -230,5 +235,6 @@ configureOAuth({
 - **limited testing**: works in personal projects but consider the [reference
   implementation][oauth-atproto-lib] for production
 
+[secure-contexts]: https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts
 [dpop-spec]: https://datatracker.ietf.org/doc/html/rfc9449#section-2-4
 [oauth-atproto-lib]: https://npm.im/@atproto/oauth-client-browser
