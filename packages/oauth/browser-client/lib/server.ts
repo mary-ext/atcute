@@ -83,6 +83,10 @@ const postAuthServerJson = async (
 	const json = await response.json();
 
 	if (response.ok) {
+		if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+			throw new FetchResponseError(response, `invalid json response`);
+		}
+
 		return { response, json };
 	}
 
@@ -95,6 +99,9 @@ const processTokenResponse = (response: Response, res: TokenResponse, previous?:
 	}
 	if (!res.scope) {
 		throw new FetchResponseError(response, `missing scope field in token response`);
+	}
+	if (!res.access_token) {
+		throw new FetchResponseError(response, `missing access_token field in token response`);
 	}
 	if (res.token_type !== 'DPoP') {
 		throw new FetchResponseError(response, `token response returned a non-dpop token`);
@@ -198,7 +205,10 @@ export const exchangeCode = async (
 		};
 	} catch (err) {
 		// the state is already consumed and the tokens won't be returned, so clean up the orphaned grant
-		await revokeToken(server, dpopKey, json.refresh_token ?? json.access_token);
+		const tokenToRevoke = json.refresh_token ?? json.access_token;
+		if (tokenToRevoke) {
+			await revokeToken(server, dpopKey, tokenToRevoke);
+		}
 		throw err;
 	}
 };

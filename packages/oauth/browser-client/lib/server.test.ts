@@ -181,6 +181,21 @@ describe('server', () => {
 			await expect(exchangeCode(SERVER, dpopKey, 'code-1', 'verifier-1')).rejects.toThrow(LoginError);
 			expect(revokedTokens).toEqual(['access-only-tok']);
 		});
+
+		it('does not send a revocation request when malformed token response has neither token', async () => {
+			const dpopKey = await generateDpopKey();
+
+			env.mockFetch.mockResolvedValueOnce(
+				Response.json({
+					sub: TEST_DID,
+					scope: 'atproto',
+					token_type: 'DPoP',
+				}),
+			);
+
+			await expect(exchangeCode(SERVER, dpopKey, 'code-1', 'verifier-1')).rejects.toThrow(FetchResponseError);
+			expect(env.mockFetch).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe('refreshTokens', () => {
@@ -346,8 +361,24 @@ describe('server', () => {
 		});
 
 		it.each([
+			['null JSON', null],
+			['array JSON', []],
+			['primitive JSON', 'ok'],
+		])('throws FetchResponseError on 200 %s', async (_, body) => {
+			const dpopKey = await generateDpopKey();
+
+			env.mockFetch.mockResolvedValueOnce(Response.json(body));
+			const err = await pushAuthorizationRequest(makeAsMetadata(), dpopKey, { scope: 'atproto' }).catch(
+				(e) => e,
+			);
+			expect(err).toBeInstanceOf(FetchResponseError);
+			expect(err.status).toBe(200);
+		});
+
+		it.each([
 			['missing sub', { access_token: 't', token_type: 'DPoP', scope: 'atproto' }],
 			['missing scope', { access_token: 't', token_type: 'DPoP', sub: TEST_DID }],
+			['missing access_token', { token_type: 'DPoP', scope: 'atproto', sub: TEST_DID }],
 			['non-DPoP token_type', { access_token: 't', token_type: 'Bearer', scope: 'atproto', sub: TEST_DID }],
 		])('throws FetchResponseError on malformed token response: %s', async (_, body) => {
 			const dpopKey = await generateDpopKey();
