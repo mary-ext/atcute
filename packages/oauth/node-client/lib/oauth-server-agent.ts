@@ -1,5 +1,5 @@
 import type { Did } from '@atcute/lexicons';
-import { type DpopNonceCache, type DpopPrivateJwk, createDpopFetch } from '@atcute/oauth-crypto';
+import { type DpopNonceCache, type DpopPrivateJwk, createDpopProofSigner } from '@atcute/oauth-crypto';
 import type { Keyset } from '@atcute/oauth-keyset';
 import {
 	type AtprotoAuthorizationServerMetadata,
@@ -71,7 +71,8 @@ export class OAuthServerAgent {
 	readonly keyset: Keyset | undefined;
 	readonly dpopNonces: DpopNonceCache;
 
-	private readonly dpopFetch: typeof globalThis.fetch;
+	private readonly signDpop: ReturnType<typeof createDpopProofSigner>;
+	private readonly fetch: typeof globalThis.fetch;
 	private readonly clientCredentialsFactory: ClientCredentialsFactory;
 
 	constructor(options: OAuthServerAgentOptions) {
@@ -82,6 +83,14 @@ export class OAuthServerAgent {
 		this.oauthResolver = options.oauthResolver;
 		this.keyset = options.keyset;
 		this.dpopNonces = options.dpopNonces;
+		this.fetch = options.fetch ?? globalThis.fetch;
+
+		const supportedAlgs = options.serverMetadata.dpop_signing_alg_values_supported;
+		if (supportedAlgs?.length && !supportedAlgs.includes(options.dpopKey.alg)) {
+			throw new Error(
+				`DPoP key algorithm ${options.dpopKey.alg} not supported by server: ${supportedAlgs.join(', ')}`,
+			);
+		}
 
 		this.clientCredentialsFactory = createClientAssertionFactory({
 			authMethod: options.authMethod,
@@ -90,13 +99,7 @@ export class OAuthServerAgent {
 			keyset: options.keyset,
 		});
 
-		this.dpopFetch = createDpopFetch({
-			key: options.dpopKey,
-			nonces: options.dpopNonces,
-			supportedAlgs: options.serverMetadata.dpop_signing_alg_values_supported,
-			isAuthServer: true,
-			fetch: options.fetch,
-		});
+		this.signDpop = createDpopProofSigner(options.dpopKey);
 	}
 
 	get issuer(): string {
@@ -115,7 +118,8 @@ export class OAuthServerAgent {
 		}
 
 		try {
-			await this.request(endpoint, { token });
+			const response = await this.request(endpoint, { token });
+			await response.body?.cancel();
 		} catch {
 			// ignore revocation errors
 		}
@@ -244,12 +248,11 @@ export class OAuthServerAgent {
 		return json;
 	}
 
-	/** sends an authenticated request; throws on non-2xx responses. */
-	private async request(endpoint: string, params: Record<string, string | undefined>): Promise<Response> {
+	/** builds a form-encoded body with fresh client credentials for each attempt. */
+	private async buildRequestBody(params: Record<string, string | undefined>): Promise<string> {
 		const credentials = await this.clientCredentialsFactory();
 
 		const body = new URLSearchParams();
-		// add request params
 		for (const [key, value] of Object.entries(params)) {
 			if (value !== undefined) {
 				body.set(key, value);
@@ -265,33 +268,119 @@ export class OAuthServerAgent {
 			body.set('client_assertion', credentials.client_assertion);
 		}
 
-		const response = await this.dpopFetch(endpoint, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-			body: body.toString(),
-			// the DPoP proof is bound to this endpoint, so a redirect target could never accept it
-			redirect: 'manual',
-		});
+		return body.toString();
+	}
 
-		if (!response.ok) {
-			let error = 'unknown_error';
-			let errorDescription: string | undefined;
+	/** sends an authenticated request; throws on non-2xx responses. */
+	private async request(endpoint: string, params: Record<string, string | undefined>): Promise<Response> {
+		const { origin } = new URL(endpoint);
+		const htu = buildHtu(endpoint);
 
-			try {
-				// cloned so that the body stays readable from `OAuthResponseError.response`
-				const { text } = await readErrorResponse(response.clone());
-				const json = JSON.parse(text);
-				if (typeof json === 'object' && json !== null) {
-					error = json.error ?? error;
-					errorDescription = json.error_description;
-				}
-			} catch {
-				// ignore parse errors
-			}
-
-			throw new OAuthResponseError(response, error, errorDescription);
+		let nonce: string | undefined;
+		try {
+			nonce = await this.dpopNonces.get(origin);
+		} catch {
+			// ignore cache errors
 		}
 
-		return response;
+		const send = async (dpopNonce: string | undefined): Promise<Response> => {
+			// mint fresh client_assertion (jti) and DPoP proof per attempt so use_dpop_nonce retries don't replay jti
+			const [body, proof] = await Promise.all([
+				this.buildRequestBody(params),
+				this.signDpop('POST', htu, dpopNonce),
+			]);
+
+			const request = new Request(endpoint, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/x-www-form-urlencoded',
+					DPoP: proof,
+				},
+				body,
+				// the DPoP proof is bound to this endpoint, so a redirect target could never accept it
+				redirect: 'manual',
+			});
+
+			return (0, this.fetch)(request);
+		};
+
+		let response = await send(nonce);
+
+		const nextNonce = response.headers.get('DPoP-Nonce');
+		if (nextNonce && nextNonce !== nonce) {
+			try {
+				await this.dpopNonces.set(origin, nextNonce);
+			} catch {
+				// ignore cache errors
+			}
+		}
+
+		if (response.ok) {
+			return response;
+		}
+
+		let parsedError = await parseOAuthError(response);
+
+		// retry once on use_dpop_nonce when the server provided a fresh nonce
+		if (
+			response.status === 400 &&
+			parsedError.error === 'use_dpop_nonce' &&
+			nextNonce &&
+			nextNonce !== nonce
+		) {
+			await response.body?.cancel();
+
+			response = await send(nextNonce);
+
+			const retryNonce = response.headers.get('DPoP-Nonce');
+			if (retryNonce && retryNonce !== nextNonce) {
+				try {
+					await this.dpopNonces.set(origin, retryNonce);
+				} catch {
+					// ignore cache errors
+				}
+			}
+
+			if (response.ok) {
+				return response;
+			}
+
+			parsedError = await parseOAuthError(response);
+		}
+
+		throw new OAuthResponseError(response, parsedError.error, parsedError.errorDescription);
 	}
 }
+
+const buildHtu = (url: string): string => {
+	const fragmentIdx = url.indexOf('#');
+	const queryIdx = url.indexOf('?');
+	const end = fragmentIdx === -1 ? queryIdx : queryIdx === -1 ? fragmentIdx : Math.min(fragmentIdx, queryIdx);
+
+	return end === -1 ? url : url.slice(0, end);
+};
+
+const parseOAuthError = async (response: Response): Promise<{ error: string; errorDescription?: string }> => {
+	let error = 'unknown_error';
+	let errorDescription: string | undefined;
+
+	try {
+		// cloned so that the body stays readable from `OAuthResponseError.response`
+		const { text } = await readErrorResponse(response.clone());
+		const json = JSON.parse(text);
+		if (typeof json === 'object' && json !== null) {
+			if (typeof json.error === 'string') {
+				error = json.error;
+			}
+			if (typeof json.error_description === 'string') {
+				errorDescription = json.error_description;
+			} else if (typeof json.message === 'string') {
+				errorDescription = json.message;
+			}
+		}
+	} catch {
+		// ignore parse errors
+	}
+
+	return { error, errorDescription };
+};

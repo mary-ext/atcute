@@ -510,6 +510,58 @@ describe('OAuthServerAgent', () => {
 			expect(pulls).toBeLessThan(20);
 		});
 
+		it('should fall back to message field when error_description is absent', async () => {
+			const mockFetch = vi
+				.fn()
+				.mockResolvedValue(
+					createMockResponse(400, { error: 'InvalidRequest', message: 'pds error message' }),
+				);
+			const agent = await createServerAgent({ mockFetch });
+
+			const error = await agent.pushAuthorizationRequest({}).catch((err: unknown) => err);
+
+			assert(error instanceof OAuthResponseError);
+			expect(error.error).toBe('InvalidRequest');
+			expect(error.errorDescription).toBe('pds error message');
+		});
+
+		it('should mint a fresh client_assertion jti when retrying use_dpop_nonce', async () => {
+			const jtis: string[] = [];
+
+			const mockFetch = vi.fn(async (input: string | URL | Request) => {
+				assert(input instanceof Request);
+				const body = new URLSearchParams(await input.clone().text());
+				const assertion = body.get('client_assertion');
+				assert(assertion !== null);
+				const payloadPart = assertion.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/');
+				const payload: unknown = JSON.parse(atob(payloadPart));
+				assert(
+					typeof payload === 'object' &&
+						payload !== null &&
+						'jti' in payload &&
+						typeof payload.jti === 'string',
+				);
+				jtis.push(payload.jti);
+
+				if (jtis.length === 1) {
+					return createMockResponse(400, { error: 'use_dpop_nonce' }, { 'DPoP-Nonce': 'nonce-1' });
+				}
+
+				return createMockResponse(200, {
+					request_uri: 'urn:ietf:params:oauth:request_uri:abc123',
+					expires_in: 60,
+				});
+			});
+
+			const agent = await createServerAgent({ mockFetch });
+			const result = await agent.pushAuthorizationRequest({ response_type: 'code' });
+
+			expect(result.request_uri).toBe('urn:ietf:params:oauth:request_uri:abc123');
+			expect(mockFetch).toHaveBeenCalledTimes(2);
+			expect(jtis).toHaveLength(2);
+			expect(jtis[0]).not.toBe(jtis[1]);
+		});
+
 		it('should throw AuthMethodUnsatisfiableError when key is missing or auth method dropped', async () => {
 			const key = await generateClientAssertionKey('other-key', 'ES256');
 			const dpopKey = await generateDpopKey();
