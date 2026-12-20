@@ -5,17 +5,27 @@ import type {
 	AppBskyEmbedGallery,
 	AppBskyEmbedImages,
 	AppBskyEmbedRecord,
+	AppBskyEmbedRecordWithMedia,
 	AppBskyEmbedVideo,
 	AppBskyFeedDefs,
 	AppBskyFeedPost,
 	AppBskyGraphDefs,
 	AppBskyNotificationListNotifications,
 } from '@atcute/bluesky';
-import type { $type, Did, GenericUri, Handle, ResourceUri } from '@atcute/lexicons';
+import type { $type, Blob, Did, GenericUri, Handle, ResourceUri } from '@atcute/lexicons';
 
 export const FAKE_CID = 'bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq';
 export const FAKE_TIMESTAMP = '2026-01-01T00:00:00.000Z';
 export const FAKE_LABELER_DID: Did = 'did:web:labeler.test';
+
+export const fakeBlob = (mimeType = 'image/jpeg'): Blob => {
+	return {
+		$type: 'blob',
+		ref: { $link: FAKE_CID },
+		mimeType,
+		size: 1024,
+	};
+};
 
 export const strongRef = ({ uri }: { uri: ResourceUri }): ComAtprotoRepoStrongRef.Main => {
 	return { uri, cid: FAKE_CID };
@@ -132,6 +142,116 @@ export const embedRecordBlockedView = ({
 				viewer,
 			},
 		},
+	};
+};
+
+export const embedRecordDetachedView = ({
+	uri,
+}: {
+	uri: ResourceUri;
+}): $type.enforce<AppBskyEmbedRecord.View> => {
+	return {
+		$type: 'app.bsky.embed.record#view',
+		record: {
+			$type: 'app.bsky.embed.record#viewDetached',
+			uri,
+			detached: true,
+		},
+	};
+};
+
+export const embedRecordNotFoundView = ({
+	uri,
+}: {
+	uri: ResourceUri;
+}): $type.enforce<AppBskyEmbedRecord.View> => {
+	return {
+		$type: 'app.bsky.embed.record#view',
+		record: {
+			$type: 'app.bsky.embed.record#viewNotFound',
+			uri,
+			notFound: true,
+		},
+	};
+};
+
+export const embedRecordWithMediaView = ({
+	record,
+	media,
+}: {
+	record: $type.enforce<AppBskyEmbedRecord.View>;
+	media: AppBskyEmbedRecordWithMedia.View['media'];
+}): $type.enforce<AppBskyEmbedRecordWithMedia.View> => {
+	return {
+		$type: 'app.bsky.embed.recordWithMedia#view',
+		record,
+		media,
+	};
+};
+
+export const rawExternalEmbed = ({
+	uri = 'https://example.com',
+	title,
+	description = '',
+}: {
+	uri?: AppBskyEmbedExternal.External['uri'];
+	title: string;
+	description?: string;
+}): $type.enforce<AppBskyEmbedExternal.Main> => {
+	return {
+		$type: 'app.bsky.embed.external',
+		external: {
+			uri,
+			title,
+			description,
+		},
+	};
+};
+
+export const rawImagesEmbed = ({ alts }: { alts: string[] }): $type.enforce<AppBskyEmbedImages.Main> => {
+	return {
+		$type: 'app.bsky.embed.images',
+		images: alts.map((alt) => ({
+			image: fakeBlob(),
+			alt,
+		})),
+	};
+};
+
+export const rawGalleryEmbed = ({ alts }: { alts: string[] }): $type.enforce<AppBskyEmbedGallery.Main> => {
+	return {
+		$type: 'app.bsky.embed.gallery',
+		items: alts.map((alt) => ({
+			$type: 'app.bsky.embed.gallery#image',
+			image: fakeBlob(),
+			alt,
+			aspectRatio: { width: 1, height: 1 },
+		})),
+	};
+};
+
+export const rawVideoEmbed = ({ alt }: { alt?: string }): $type.enforce<AppBskyEmbedVideo.Main> => {
+	return {
+		$type: 'app.bsky.embed.video',
+		video: fakeBlob('video/mp4'),
+		alt,
+	};
+};
+
+export const rawRecordWithMediaEmbed = ({
+	uri,
+	media,
+}: {
+	uri: ResourceUri;
+	media: AppBskyEmbedRecordWithMedia.Main['media'];
+}): $type.enforce<AppBskyEmbedRecordWithMedia.Main> => {
+	return {
+		$type: 'app.bsky.embed.recordWithMedia',
+		record: {
+			$type: 'app.bsky.embed.record',
+			record: strongRef({ uri }),
+		},
+		media,
 	};
 };
 
@@ -343,6 +463,35 @@ export const starterPackViewBasic = ({
 	};
 };
 
+export const starterPackView = ({
+	uri,
+	creator,
+	name,
+	description,
+	labels,
+}: {
+	uri?: ResourceUri;
+	creator: AppBskyActorDefs.ProfileViewBasic;
+	name: string;
+	description?: string;
+	labels?: ComAtprotoLabelDefs.Label[];
+}): AppBskyGraphDefs.StarterPackView => {
+	return {
+		uri: uri ?? `at://${creator.did}/app.bsky.graph.starterpack/fake`,
+		cid: FAKE_CID,
+		creator,
+		record: {
+			$type: 'app.bsky.graph.starterpack',
+			name,
+			description,
+			list: `at://${creator.did}/app.bsky.graph.list/fake`,
+			createdAt: FAKE_TIMESTAMP,
+		},
+		labels,
+		indexedAt: FAKE_TIMESTAMP,
+	};
+};
+
 export const replyNotification = ({
 	author,
 	record,
@@ -369,15 +518,23 @@ export const label = ({
 	val,
 	uri,
 	src = FAKE_LABELER_DID,
+	cts = FAKE_TIMESTAMP,
+	exp,
+	neg,
 }: {
 	val: string;
 	uri: GenericUri;
 	src?: Did;
+	cts?: string;
+	exp?: string;
+	neg?: boolean;
 }): ComAtprotoLabelDefs.Label => {
 	return {
 		src,
 		uri,
 		val,
-		cts: FAKE_TIMESTAMP,
+		cts,
+		exp,
+		neg,
 	};
 };
