@@ -4,6 +4,7 @@ export { exportPkcs8PrivateKey } from './keys.ts';
 export type {
 	EcPrivateJwk,
 	EcPublicJwk,
+	JwkRevoked,
 	PrivateJwk,
 	PublicJwk,
 	RsaPrivateJwk,

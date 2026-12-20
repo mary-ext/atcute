@@ -10,6 +10,14 @@ export type SigningAlgorithm =
 	| 'RS384'
 	| 'RS512';
 
+/** revocation metadata for a JWK (Federation Historical Keys Response). */
+export interface JwkRevoked {
+	/** unix timestamp (seconds) when the key was revoked */
+	revoked_at: number;
+	/** optional revocation reason */
+	reason?: string;
+}
+
 export interface EcPublicJwk {
 	kty: 'EC';
 	crv: 'P-256' | 'P-384' | 'P-521';
@@ -18,6 +26,12 @@ export interface EcPublicJwk {
 	alg?: SigningAlgorithm;
 	use?: 'sig';
 	kid?: string;
+	/** not before unix timestamp (seconds) */
+	nbf?: number;
+	/** expiration unix timestamp (seconds) */
+	exp?: number;
+	/** revocation metadata */
+	revoked?: JwkRevoked;
 }
 
 export interface RsaPublicJwk {
@@ -27,6 +41,12 @@ export interface RsaPublicJwk {
 	alg?: SigningAlgorithm;
 	use?: 'sig';
 	kid?: string;
+	/** not before unix timestamp (seconds) */
+	nbf?: number;
+	/** expiration unix timestamp (seconds) */
+	exp?: number;
+	/** revocation metadata */
+	revoked?: JwkRevoked;
 }
 
 export type PublicJwk = EcPublicJwk | RsaPublicJwk;

@@ -69,13 +69,13 @@ export const resolveSigningAlgorithm = (
 
 export const derivePublicJwk = (privateJwk: PrivateJwk, kid?: string, alg?: SigningAlgorithm): PublicJwk => {
 	if (privateJwk.kty === 'EC') {
-		const { crv, x, y } = privateJwk;
-		return { kty: 'EC', crv, x, y, kid, alg, use: 'sig' };
+		const { crv, x, y, nbf, exp, revoked } = privateJwk;
+		return { kty: 'EC', crv, x, y, kid, alg, use: 'sig', nbf, exp, revoked };
 	}
 
 	if (privateJwk.kty === 'RSA') {
-		const { n, e } = privateJwk;
-		return { kty: 'RSA', n, e, kid, alg, use: 'sig' };
+		const { n, e, nbf, exp, revoked } = privateJwk;
+		return { kty: 'RSA', n, e, kid, alg, use: 'sig', nbf, exp, revoked };
 	}
 
 	throw new Error(`unsupported key type`);
