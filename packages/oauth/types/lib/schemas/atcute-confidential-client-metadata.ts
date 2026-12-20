@@ -29,6 +29,9 @@ export const confidentialClientMetadataSchema = v.pipe(
 
 		scope: scopeSchema,
 
+		/** application type - defaults to 'web' */
+		application_type: v.optional(v.picklist(['web', 'native'])),
+
 		/** optional client homepage */
 		client_uri: v.optional(webUriSchema),
 		/** optional display name */

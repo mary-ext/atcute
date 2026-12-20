@@ -39,7 +39,7 @@ export const buildClientMetadata = (
 		redirect_uris: conf.redirect_uris,
 		scope: Array.isArray(conf.scope) ? conf.scope.join(' ') : conf.scope,
 
-		application_type: 'web',
+		application_type: conf.application_type ?? 'web',
 		subject_type: 'public',
 		response_types: ['code'],
 		grant_types: ['authorization_code', 'refresh_token'],
