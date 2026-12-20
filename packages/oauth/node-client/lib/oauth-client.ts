@@ -49,6 +49,8 @@ import type { LockFunction } from './utils/lock.ts';
 import { MemoryStore } from './utils/memory-store.ts';
 import { swallowStoreErrors } from './utils/store.ts';
 
+const DEFAULT_STATE_TTL_MS = 10 * 60 * 1000;
+
 export interface OAuthClientStores {
 	/** session store, keyed by session ID (defaults to DID) */
 	sessions: SessionStore;
@@ -75,6 +77,8 @@ export interface ConfidentialOAuthClientOptions {
 
 	/** OAuth response mode for authorization responses */
 	responseMode?: OAuthResponseMode;
+	/** authorization state lifetime in milliseconds (defaults to 10 minutes) */
+	stateTtl?: number;
 	/** custom session ID generator for multi-session support (defaults to user's DID) */
 	createSessionId?: SessionIdGenerator;
 	/** lock function for coordinating token refresh, defaults to in-memory */
@@ -97,6 +101,8 @@ export interface PublicOAuthClientOptions {
 
 	/** OAuth response mode for authorization responses */
 	responseMode?: OAuthResponseMode;
+	/** authorization state lifetime in milliseconds (defaults to 10 minutes) */
+	stateTtl?: number;
 	/** custom session ID generator for multi-session support (defaults to user's DID) */
 	createSessionId?: SessionIdGenerator;
 	/** lock function for coordinating token refresh, defaults to in-memory */
@@ -185,6 +191,7 @@ export class OAuthClient implements Disposable {
 	readonly keyset: Keyset | undefined;
 
 	private readonly responseMode: OAuthResponseMode;
+	private readonly stateTtl: number;
 	private readonly createSessionId: SessionIdGenerator | undefined;
 	private readonly resolver: OAuthResolver;
 	private readonly serverFactory: OAuthServerFactory;
@@ -212,6 +219,13 @@ export class OAuthClient implements Disposable {
 		this.metadata = metadata;
 		this.keyset = keyset;
 		this.responseMode = options.responseMode ?? 'query';
+
+		const stateTtl = options.stateTtl ?? DEFAULT_STATE_TTL_MS;
+		if (!Number.isFinite(stateTtl) || stateTtl <= 0) {
+			throw new RangeError(`stateTtl must be a positive finite number`);
+		}
+		this.stateTtl = stateTtl;
+
 		this.createSessionId = options.createSessionId;
 		this.fetch = options.fetch ?? globalThis.fetch;
 
@@ -397,7 +411,7 @@ export class OAuthClient implements Disposable {
 			redirectUri,
 			sub: identity?.did,
 			userState,
-			expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
+			expiresAt: Date.now() + this.stateTtl,
 		};
 
 		await this.stateStore.set(stateId, storedState);
