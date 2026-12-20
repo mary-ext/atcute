@@ -34,6 +34,54 @@ describe('buildClientMetadata', () => {
 		expect(buildClientMetadata({ ...base, application_type: 'native' }, keyset).application_type).toBe(
 			'native',
 		);
+	});
+
+	it('allows revoked historical keys alongside an active ES256 key and rejects all-revoked keysets', () => {
+		const mixed = new Keyset([
+			makeEcKey('old', { revoked: { revoked_at: 1_700_000_000 } }),
+			makeEcKey('new'),
+		]);
+		const metadata = buildClientMetadata(base, mixed);
+		expect(metadata.jwks?.keys).toHaveLength(2);
+
+		const allRevoked = new Keyset([makeEcKey('old', { revoked: { revoked_at: 1_700_000_000 } })]);
+		expect(() => buildClientMetadata(base, allRevoked)).toThrow('requires at least one "ES256" signing key');
+	});
+});
+
+describe('Keyset lifecycle filtering', () => {
+	const now = new Date(1_700_000_000 * 1_000);
+
+	it('skips revoked, expired, and not-yet-valid keys by default', () => {
+		const keyset = new Keyset([
+			makeEcKey('revoked', { revoked: { revoked_at: 1_699_999_000 } }),
+			makeEcKey('expired', { exp: 1_699_999_900 }),
+			makeEcKey('future', { nbf: 1_700_000_100 }),
+			makeEcKey('active', { nbf: 1_699_999_000, exp: 1_700_001_000 }),
+		]);
+
+		expect(Array.from(keyset.list({ currentDate: now }), (k) => k.kid)).toEqual(['active']);
+		expect(keyset.find({ currentDate: now })?.kid).toBe('active');
+	});
+
+	it('honors allowRevoked and clockTolerance options', () => {
+		const keyset = new Keyset([
+			makeEcKey('revoked', { revoked: { revoked_at: 1_699_999_000 } }),
+			makeEcKey('soon', { nbf: 1_700_000_030 }),
+			makeEcKey('just-expired', { exp: 1_699_999_970 }),
+		]);
+
+		expect(Array.from(keyset.list({ currentDate: now, clockTolerance: 60 }), (k) => k.kid)).toEqual([
+			'soon',
+			'just-expired',
+		]);
+		expect(Array.from(keyset.list({ allowRevoked: true, clockTolerance: Infinity }), (k) => k.kid)).toEqual([
+			'revoked',
+			'soon',
+			'just-expired',
+		]);
+	});
+});
 
 describe('buildPublicClientMetadata', () => {
 	it('encodes spaces in loopback client_id as %20 instead of +', () => {

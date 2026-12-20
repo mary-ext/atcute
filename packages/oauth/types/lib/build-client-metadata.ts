@@ -53,13 +53,13 @@ export const buildClientMetadata = (
 		jwks: conf.jwks_uri ? undefined : (keyset.publicJwks as OAuthClientMetadata['jwks']),
 	};
 
-	// ensure at least one key supports the fallback algorithm
-	const signingKeys = Array.from(keyset);
+	// ensure at least one non-revoked key supports the fallback algorithm
+	const signingKeys = Array.from(keyset.list({ clockTolerance: Infinity }));
 	if (!signingKeys.some((key) => key.alg === FALLBACK_ALG)) {
 		throw new TypeError(`"private_key_jwt" requires at least one "${FALLBACK_ALG}" signing key`);
 	}
 
-	// if jwks provided inline, ensure ALL signing keys are present
+	// if jwks provided inline, ensure all active signing keys are present
 	if (metadata.jwks) {
 		const jwksKids = new Set(
 			metadata.jwks.keys
