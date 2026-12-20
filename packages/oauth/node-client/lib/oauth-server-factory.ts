@@ -45,17 +45,17 @@ export class OAuthServerFactory {
 	 * @param issuer authorization server issuer
 	 * @param authMethod client authentication method from stored session
 	 * @param dpopKey DPoP key from stored session
-	 * @param options fetch options
+	 * @param options fetch and client override options
 	 * @returns configured OAuthServerAgent
 	 */
 	async fromIssuer(
 		issuer: string,
 		authMethod: ClientAuthMethod,
 		dpopKey: DpopPrivateJwk,
-		options?: { signal?: AbortSignal; noCache?: boolean },
+		options?: { signal?: AbortSignal; noCache?: boolean; clientId?: string },
 	): Promise<OAuthServerAgent> {
 		const serverMetadata = await this.resolver.authorizationServerResolver.resolve(issuer, options);
-		return this.fromMetadata(serverMetadata, authMethod, dpopKey);
+		return this.fromMetadata(serverMetadata, authMethod, dpopKey, options?.clientId);
 	}
 
 	/**
@@ -64,18 +64,27 @@ export class OAuthServerFactory {
 	 * @param serverMetadata authorization server metadata
 	 * @param authMethod client authentication method
 	 * @param dpopKey DPoP private key
+	 * @param clientId optional loopback client_id override from stored session
 	 * @returns configured OAuthServerAgent
 	 */
 	fromMetadata(
 		serverMetadata: AtprotoAuthorizationServerMetadata,
 		authMethod: ClientAuthMethod,
 		dpopKey: DpopPrivateJwk,
+		clientId?: string,
 	): OAuthServerAgent {
+		// only allow overriding client_id for loopback public sessions
+		const resolvedClientId =
+			authMethod.method === 'none' && clientId !== undefined && clientId.startsWith('http://localhost')
+				? clientId
+				: undefined;
+
 		return new OAuthServerAgent({
 			authMethod,
 			dpopKey,
 			serverMetadata,
 			clientMetadata: this.clientMetadata,
+			clientId: resolvedClientId,
 			dpopNonces: this.dpopNonces,
 			oauthResolver: this.resolver,
 			keyset: this.keyset,

@@ -100,7 +100,7 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 					});
 				}
 
-				const { dpopKey, authMethod, tokenSet } = storedSession;
+				const { dpopKey, authMethod, tokenSet, clientId } = storedSession;
 
 				if (!tokenSet.refresh_token) {
 					throw new TokenRefreshError(tokenSet.sub, 'no refresh token available', { sessionId });
@@ -108,6 +108,7 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 
 				const server = await serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
 					signal: opts.signal,
+					clientId,
 				});
 
 				// don't abort after this point - refresh tokens are single-use
@@ -126,6 +127,7 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 						dpopKey,
 						authMethod: server.authMethod,
 						tokenSet: newTokenSet,
+						clientId,
 					};
 
 					// re-check storage before persisting so we never resurrect a signed-out session or clobber a re-login
@@ -205,12 +207,14 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 					return tokenSet.expires_at < Date.now() + buffer;
 				},
 				async onStoreError(err, sessionId, session) {
-					const { tokenSet, dpopKey, authMethod } = session;
+					const { tokenSet, dpopKey, authMethod, clientId } = session;
 					const errors: unknown[] = [err];
 
 					if (!(err instanceof AuthMethodUnsatisfiableError)) {
 						try {
-							const server = await serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey);
+							const server = await serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
+								clientId,
+							});
 							await server.revoke(tokenSet.refresh_token ?? tokenSet.access_token);
 						} catch (revokeErr) {
 							errors.push(revokeErr);

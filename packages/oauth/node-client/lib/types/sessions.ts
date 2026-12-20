@@ -13,6 +13,8 @@ export interface StoredSession {
 	authMethod: ClientAuthMethod;
 	/** token data (includes iss, aud, sub, scope, tokens) */
 	tokenSet: TokenSet;
+	/** loopback client_id used when this session was created, preserved across scope changes */
+	clientId?: string;
 }
 
 /** session store, keyed by session ID (defaults to user's DID) */

@@ -47,6 +47,8 @@ export interface OAuthServerAgentOptions {
 	serverMetadata: AtprotoAuthorizationServerMetadata;
 	/** client metadata */
 	clientMetadata: OAuthClientMetadata;
+	/** override client_id (used to preserve a loopback session's original client_id across scope changes) */
+	clientId?: string;
 	/** DPoP nonce cache, keyed by origin */
 	dpopNonces: DpopNonceCache;
 	/** OAuth resolver for identity verification */
@@ -71,6 +73,7 @@ export class OAuthServerAgent {
 	readonly keyset: Keyset | undefined;
 	readonly dpopNonces: DpopNonceCache;
 
+	private readonly clientId: string;
 	private readonly signDpop: ReturnType<typeof createDpopProofSigner>;
 	private readonly fetch: typeof globalThis.fetch;
 	private readonly clientCredentialsFactory: ClientCredentialsFactory;
@@ -80,6 +83,7 @@ export class OAuthServerAgent {
 		this.dpopKey = options.dpopKey;
 		this.serverMetadata = options.serverMetadata;
 		this.clientMetadata = options.clientMetadata;
+		this.clientId = options.clientId ?? options.clientMetadata.client_id!;
 		this.oauthResolver = options.oauthResolver;
 		this.keyset = options.keyset;
 		this.dpopNonces = options.dpopNonces;
@@ -95,7 +99,7 @@ export class OAuthServerAgent {
 		this.clientCredentialsFactory = createClientAssertionFactory({
 			authMethod: options.authMethod,
 			serverMetadata: options.serverMetadata,
-			clientId: options.clientMetadata.client_id!,
+			clientId: this.clientId,
 			keyset: options.keyset,
 		});
 
@@ -263,7 +267,7 @@ export class OAuthServerAgent {
 		}
 
 		// always add client_id
-		body.set('client_id', this.clientMetadata.client_id!);
+		body.set('client_id', this.clientId);
 
 		// add client credentials for confidential clients
 		if (credentials) {

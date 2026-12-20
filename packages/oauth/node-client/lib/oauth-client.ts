@@ -594,6 +594,11 @@ export class OAuthClient implements Disposable {
 			throw new OAuthCallbackError('invalid_request', 'sub mismatch', stateParam);
 		}
 
+		// preserve loopback client_id so subsequent restores survive scope changes
+		const storedClientId = this.metadata.client_id?.startsWith('http://localhost')
+			? this.metadata.client_id
+			: undefined;
+
 		// resolve session ID and store session
 		let sessionId: string;
 		let previousSession: StoredSession | undefined;
@@ -612,6 +617,7 @@ export class OAuthClient implements Disposable {
 				dpopKey: storedState.dpopKey,
 				authMethod: server.authMethod,
 				tokenSet,
+				clientId: storedClientId,
 			});
 		} catch (err) {
 			await server.revoke(tokenSet.refresh_token ?? tokenSet.access_token);
@@ -628,6 +634,7 @@ export class OAuthClient implements Disposable {
 						previousSession.tokenSet.iss,
 						previousSession.authMethod,
 						previousSession.dpopKey,
+						{ clientId: previousSession.clientId },
 					);
 					await prevServer.revoke(prevToken);
 				} catch {
@@ -651,12 +658,13 @@ export class OAuthClient implements Disposable {
 	async restore(sessionId: string, options?: RestoreOptions): Promise<OAuthSession> {
 		const refresh = options?.refresh ?? 'auto';
 
-		const { dpopKey, authMethod, tokenSet } = await this.sessionGetter.getSession(sessionId, refresh);
+		const { dpopKey, authMethod, tokenSet, clientId } = await this.sessionGetter.getSession(sessionId, refresh);
 
 		let server: OAuthServerAgent;
 		try {
 			server = await this.serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
 				noCache: refresh === true,
+				clientId,
 			});
 		} catch (err) {
 			if (err instanceof AuthMethodUnsatisfiableError) {
@@ -700,6 +708,7 @@ export class OAuthClient implements Disposable {
 				session.tokenSet.iss,
 				session.authMethod,
 				session.dpopKey,
+				{ clientId: session.clientId },
 			);
 			await server.revoke(session.tokenSet.refresh_token ?? session.tokenSet.access_token);
 		} catch {
