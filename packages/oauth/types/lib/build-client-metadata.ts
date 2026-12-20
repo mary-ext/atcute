@@ -99,7 +99,8 @@ const buildLoopbackClientId = (redirectUris: readonly string[], scope: string): 
 	}
 
 	if (params.size > 0) {
-		return `http://localhost?${params.toString()}`;
+		// use %20 rather than + for spaces; some authorization servers don't decode form-style + in client_id URLs
+		return `http://localhost?${params.toString().replaceAll('+', '%20')}`;
 	}
 
 	return 'http://localhost';
