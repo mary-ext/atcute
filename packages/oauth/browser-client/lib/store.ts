@@ -226,17 +226,13 @@ export const deleteSessionRecord = (sub: Did): void => {
 };
 
 export const listSessionKeys = (): Did[] => {
-	const now = Date.now();
-	const subs: Did[] = [];
+	const candidates: Did[] = [];
 	const seen = new Set<string>();
 
 	for (const [sub, entry] of observedSessions) {
-		if (!entry.unpersisted || !isDid(sub)) {
-			continue;
-		}
-		seen.add(sub);
-		if (!isExpired(entry.envelope.expiresAt, now)) {
-			subs.push(sub);
+		if (entry.unpersisted && isDid(sub)) {
+			seen.add(sub);
+			candidates.push(sub);
 		}
 	}
 
@@ -248,17 +244,21 @@ export const listSessionKeys = (): Did[] => {
 			}
 
 			const sub = key.slice(sessionPrefix.length);
-			if (seen.has(sub) || !isDid(sub)) {
-				continue;
-			}
-			seen.add(sub);
-
-			if (readSessionRecord(sub) !== undefined) {
-				subs.push(sub);
+			if (!seen.has(sub) && isDid(sub)) {
+				seen.add(sub);
+				candidates.push(sub);
 			}
 		}
 	} catch {
 		// ignore read errors
+	}
+
+	const subs: Did[] = [];
+	for (let idx = 0, len = candidates.length; idx < len; idx++) {
+		const sub = candidates[idx]!;
+		if (readSessionRecord(sub) !== undefined) {
+			subs.push(sub);
+		}
 	}
 
 	return subs;

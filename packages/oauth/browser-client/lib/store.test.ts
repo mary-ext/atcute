@@ -118,6 +118,34 @@ describe('store: sessions', () => {
 		expect(listSessionKeys()).toEqual([TEST_DID]);
 	});
 
+	it('does not skip valid sessions in listSessionKeys when an expired session precedes them in storage', async () => {
+		const expired = await makeSession({ refresh: undefined, expires_at: Date.now() - 1_000 });
+		const valid = await makeSession({ access: 'still-valid' }, { sub: OTHER_DID });
+
+		// write directly to storage so the expired entry sits at index 0 before the valid entry at index 1
+		env.localStore.setItem(
+			`${env.storagePrefix}:sessions:${TEST_DID}`,
+			JSON.stringify({ value: expired, expiresAt: Date.now() - 1_000, revision: 1 }),
+		);
+		env.localStore.setItem(
+			`${env.storagePrefix}:sessions:${OTHER_DID}`,
+			JSON.stringify({ value: valid, expiresAt: null, revision: 2 }),
+		);
+
+		expect(listSessionKeys()).toEqual([OTHER_DID]);
+		expect(env.localStore.getItem(`${env.storagePrefix}:sessions:${TEST_DID}`)).toBeNull();
+	});
+
+	it('prunes expired unpersisted sessions in listSessionKeys', async () => {
+		const expired = await makeSession({ refresh: undefined, expires_at: Date.now() - 1_000 });
+		env.localStore.failWrites = true;
+		expect(() => writeSessionRecord(TEST_DID, expired)).toThrow();
+		env.localStore.failWrites = false;
+
+		expect(listSessionKeys()).toEqual([]);
+		expect(readSessionRecord(TEST_DID)).toBeUndefined();
+	});
+
 	it('returns empty list when localStorage reads throw', () => {
 		env.localStore.failReads = true;
 		expect(listSessionKeys()).toEqual([]);
