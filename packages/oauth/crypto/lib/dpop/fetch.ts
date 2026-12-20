@@ -1,4 +1,4 @@
-import { readResponseAsText } from '@atcute/util-fetch';
+import { FetchResponseError, readResponseAsText } from '@atcute/util-fetch';
 
 import { sha256Base64Url } from '../hash/sha256.ts';
 
@@ -137,8 +137,12 @@ const isUseDpopNonceError = async (response: Response, isAuthServer?: boolean): 
 				const { text } = await readErrorResponse(response.clone());
 				const json = JSON.parse(text);
 				return typeof json === 'object' && json?.error === 'use_dpop_nonce';
-			} catch {
-				return false;
+			} catch (err) {
+				if (err instanceof FetchResponseError || err instanceof SyntaxError) {
+					return false;
+				}
+
+				throw err;
 			}
 		}
 	}

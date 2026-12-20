@@ -173,6 +173,29 @@ describe('createDpopFetch', () => {
 			expect(mockFetch).toHaveBeenCalledTimes(2);
 			expect(response.status).toBe(200);
 		});
+
+		it('should propagate unexpected body stream errors during use_dpop_nonce detection', async () => {
+			const key = await generateDpopKey();
+			const streamError = new Error('boom');
+			const body = new ReadableStream<Uint8Array>({
+				pull() {
+					throw streamError;
+				},
+			});
+
+			const mockFetch = vi
+				.fn()
+				.mockResolvedValue(new Response(body, { status: 400, headers: { 'DPoP-Nonce': 'new-nonce' } }));
+
+			const dpopFetch = createDpopFetch({
+				key,
+				nonces: createMemoryNonceCache(),
+				isAuthServer: true,
+				fetch: mockFetch,
+			});
+
+			await expect(dpopFetch('https://auth.example.com/token', { method: 'POST' })).rejects.toThrow('boom');
+		});
 	});
 
 	describe('access token hash (ath)', () => {
