@@ -4,6 +4,12 @@ import * as v from '@atcute/lexicons/validations';
 
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.formatPatch', {
 	params: /*#__PURE__*/ v.object({
+		/**
+		 * Return one diff of the whole range from the merge base instead of one patch per commit
+		 *
+		 * @default false
+		 */
+		combined: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
 		/** Revision the series starts after (exclusive) */
 		from: /*#__PURE__*/ v.string(),
 		/** DID of the repository */

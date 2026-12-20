@@ -8,7 +8,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
 	actor: /*#__PURE__*/ v.didString(),
 	cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.graph.vouch record */
+	/** Embedded org.tangled.graph.vouch record */
 	value: /*#__PURE__*/ v.unknown(),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.graph.listNetworkVouches', {

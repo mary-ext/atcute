@@ -5,7 +5,7 @@ import * as v from '@atcute/lexicons/validations';
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.getRepos', {
 	params: /*#__PURE__*/ v.object({
 		/**
-		 * AT-URIs of the sh.tangled.repo records to fetch. At most 50 per request.
+		 * AT-URIs of the org.tangled.repo.manifest records to fetch. At most 50 per request.
 		 *
 		 * @minLength 1
 		 * @maxLength 50
@@ -27,7 +27,7 @@ const _recordViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.repo.getRepos#recordView')),
 	cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.repo record. */
+	/** Embedded org.tangled.repo.manifest record. */
 	value: /*#__PURE__*/ v.unknown(),
 });
 

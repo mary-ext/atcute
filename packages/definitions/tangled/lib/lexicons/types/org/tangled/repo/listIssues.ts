@@ -11,7 +11,7 @@ const _issueListItemSchema = /*#__PURE__*/ v.object({
 	author: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
 	cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	/**
-	 * Count of sh.tangled.repo.issue.comment records targeting this issue.
+	 * Count of org.tangled.feed.comment records targeting this issue.
 	 *
 	 * @minimum 0
 	 */
@@ -21,7 +21,7 @@ const _issueListItemSchema = /*#__PURE__*/ v.object({
 	/** TID-derived timestamp of the latest state record. */
 	stateUpdatedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.repo.issue record */
+	/** Embedded org.tangled.track.ticket record */
 	value: /*#__PURE__*/ v.unknown(),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.listIssues', {

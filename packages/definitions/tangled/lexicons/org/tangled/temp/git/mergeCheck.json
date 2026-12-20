@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.git.temp2.mergeCheck",
+	"id": "org.tangled.temp.git.mergeCheck",
 	"defs": {
 		"main": {
 			"type": "query",
@@ -43,21 +43,23 @@
 			},
 			"parameters": {
 				"type": "params",
-				"required": ["sourceCommit", "sourceRepo", "targetCommit", "targetRepo"],
+				"required": ["repos", "source", "target"],
 				"properties": {
-					"sourceRepo": {
-						"type": "string",
-						"format": "did"
+					"repos": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "did"
+						},
+						"maxLength": 2,
+						"minLength": 1,
+						"description": "DIDs of the repositories to read objects from"
 					},
-					"targetRepo": {
-						"type": "string",
-						"format": "did"
-					},
-					"sourceCommit": {
+					"source": {
 						"type": "string",
 						"description": "Source commit to merge (theirs)"
 					},
-					"targetCommit": {
+					"target": {
 						"type": "string",
 						"description": "Target branch tip to merge into (ours)"
 					}

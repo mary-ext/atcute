@@ -2,7 +2,7 @@ import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
-const _mainSchema = /*#__PURE__*/ v.procedure('sh.tangled.identity.resolveCommitters', {
+const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.temp.identity.resolveCommitters', {
 	params: null,
 	input: {
 		type: 'lex',
@@ -33,6 +33,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCProcedures {
-		'sh.tangled.identity.resolveCommitters': mainSchema;
+		'org.tangled.temp.identity.resolveCommitters': mainSchema;
 	}
 }

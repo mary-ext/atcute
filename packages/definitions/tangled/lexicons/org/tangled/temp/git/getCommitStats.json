@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.git.temp2.getCommitStats",
+	"id": "org.tangled.temp.git.getCommitStats",
 	"defs": {
 		"main": {
 			"type": "query",
@@ -72,9 +72,9 @@
 		},
 		"commit": {
 			"type": "object",
-			"required": ["authoredAt", "sha", "subject"],
+			"required": ["authoredAt", "oid", "subject"],
 			"properties": {
-				"sha": {
+				"oid": {
 					"type": "string"
 				},
 				"subject": {

@@ -3,20 +3,27 @@ import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
 const _conflictSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp2.mergeCheck#conflict')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.mergeCheck#conflict')),
 	/** Path of the conflicted file */
 	filename: /*#__PURE__*/ v.string(),
 	/** Short classification of the conflict */
 	reason: /*#__PURE__*/ v.string(),
 });
-const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp2.mergeCheck', {
+const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.mergeCheck', {
 	params: /*#__PURE__*/ v.object({
+		/**
+		 * DIDs of the repositories to read objects from
+		 *
+		 * @minLength 1
+		 * @maxLength 2
+		 */
+		repos: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()), [
+			/*#__PURE__*/ v.arrayLength(1, 2),
+		]),
 		/** Source commit to merge (theirs) */
-		sourceCommit: /*#__PURE__*/ v.string(),
-		sourceRepo: /*#__PURE__*/ v.didString(),
+		source: /*#__PURE__*/ v.string(),
 		/** Target branch tip to merge into (ours) */
-		targetCommit: /*#__PURE__*/ v.string(),
-		targetRepo: /*#__PURE__*/ v.didString(),
+		target: /*#__PURE__*/ v.string(),
 	}),
 	output: {
 		type: 'lex',
@@ -48,6 +55,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCQueries {
-		'sh.tangled.git.temp2.mergeCheck': mainSchema;
+		'org.tangled.temp.git.mergeCheck': mainSchema;
 	}
 }

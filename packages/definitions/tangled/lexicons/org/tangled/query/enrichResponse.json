@@ -104,6 +104,7 @@
 					"description": "NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type].",
 					"knownValues": [
 						"blue.microcosm.identity.resolveMiniDoc",
+						"org.tangled.feed.defs#commentView",
 						"org.tangled.query.enrichResponse#count",
 						"org.tangled.query.enrichResponse#distinctAuthors",
 						"org.tangled.query.enrichResponse#labels",

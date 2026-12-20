@@ -7,8 +7,14 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.space.notifySpaceDele
 	input: {
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
-			/** Deleted repo DID. */
+			/** Deleted private repo DID. */
 			space: /*#__PURE__*/ v.didString(),
+			/**
+			 * Knot-wide lease version of the deletion.
+			 *
+			 * @minimum 1
+			 */
+			version: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(1)]),
 		}),
 	},
 	output: null,

@@ -31,7 +31,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.listPulls', {
 		 */
 		order: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'asc' | 'desc' | (string & {})>(), 'desc'),
 		/** Restrict to pulls whose latest derived status matches. */
-		status: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'closed' | 'merged' | 'open' | (string & {})>()),
+		status: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.string<'closed' | 'completed' | 'open' | (string & {})>(),
+		),
 		/** Repo DID to list pulls for */
 		subject: /*#__PURE__*/ v.didString(),
 	}),
@@ -56,17 +58,17 @@ const _pullListItemSchema = /*#__PURE__*/ v.object({
 	author: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
 	cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	/**
-	 * Count of sh.tangled.repo.pull.comment records targeting this pull.
+	 * Count of org.tangled.feed.comment records targeting this pull.
 	 *
 	 * @minimum 0
 	 */
 	commentCount: /*#__PURE__*/ v.integer(),
 	/** Latest derived state. */
-	state: /*#__PURE__*/ v.string<'closed' | 'merged' | 'open' | (string & {})>(),
+	state: /*#__PURE__*/ v.string<'closed' | 'completed' | 'open' | (string & {})>(),
 	/** TID-derived timestamp of the latest pull status record. */
 	stateUpdatedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.repo.pull record */
+	/** Embedded org.tangled.track.ticket record */
 	value: /*#__PURE__*/ v.unknown(),
 });
 

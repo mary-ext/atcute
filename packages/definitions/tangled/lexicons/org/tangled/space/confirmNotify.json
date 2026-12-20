@@ -33,7 +33,7 @@
 				},
 				"encoding": "application/json"
 			},
-			"description": "Confirm this instance issued the token to the caller. Service auth from the knot or mirror, addressed to the indexer."
+			"description": "Called by the knot or mirror on an endpoint being registered, to check the indexer behind it issued the token. Answer with the same challenge to confirm. Service auth from the knot or mirror, addressed to the indexer."
 		}
 	},
 	"lexicon": 1

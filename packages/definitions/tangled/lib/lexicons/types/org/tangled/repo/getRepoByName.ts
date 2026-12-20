@@ -19,7 +19,7 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.getRepoByName', {
 			 */
 			knot: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 			uri: /*#__PURE__*/ v.resourceUriString(),
-			/** Embedded sh.tangled.repo record. */
+			/** Embedded org.tangled.repo.manifest record. */
 			value: /*#__PURE__*/ v.unknown(),
 		}),
 	},

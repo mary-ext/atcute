@@ -4,7 +4,7 @@ import * as v from '@atcute/lexicons/validations';
 
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.getRepo', {
 	params: /*#__PURE__*/ v.object({
-		/** AT-URI of the sh.tangled.repo record to fetch. */
+		/** AT-URI of the org.tangled.repo.manifest record to fetch. */
 		repo: /*#__PURE__*/ v.resourceUriString(),
 	}),
 	output: {
@@ -17,7 +17,7 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.getRepo', {
 			 */
 			knot: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 			uri: /*#__PURE__*/ v.resourceUriString(),
-			/** Embedded sh.tangled.repo record. */
+			/** Embedded org.tangled.repo.manifest record. */
 			value: /*#__PURE__*/ v.unknown(),
 		}),
 	},

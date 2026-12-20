@@ -6,7 +6,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.publicKey.listKeys#listItem')),
 	cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.publicKey record */
+	/** Embedded org.tangled.key.sshKey record */
 	value: /*#__PURE__*/ v.unknown(),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.publicKey.listKeys', {

@@ -3,13 +3,13 @@ import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
 const _languageSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp.listLanguages#language')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.listLanguages#language')),
 	/** Programming language name */
 	name: /*#__PURE__*/ v.string(),
 	/** Total size of files in this language (bytes) */
 	size: /*#__PURE__*/ v.integer(),
 });
-const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp.listLanguages', {
+const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.listLanguages', {
 	params: /*#__PURE__*/ v.object({
 		/**
 		 * Only serve stored languages, failing with NotIndexed rather than analyzing the commit on demand
@@ -17,14 +17,14 @@ const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp.listLanguages', {
 		 * @default false
 		 */
 		indexedOnly: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
+		/** DID of the repository */
+		repo: /*#__PURE__*/ v.didString(),
 		/**
-		 * Git reference (branch, tag, or commit SHA)
+		 * Revision (branch, tag, or commit id)
 		 *
 		 * @default 'HEAD'
 		 */
-		ref: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string(), 'HEAD'),
-		/** DID of the repository */
-		repo: /*#__PURE__*/ v.didString(),
+		rev: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string(), 'HEAD'),
 	}),
 	output: {
 		type: 'lex',
@@ -32,8 +32,6 @@ const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp.listLanguages', {
 			get languages() {
 				return /*#__PURE__*/ v.array(languageSchema);
 			},
-			/** The git reference used */
-			ref: /*#__PURE__*/ v.string(),
 			/** Total size of all analyzed files in bytes */
 			total: /*#__PURE__*/ v.integer(),
 		}),
@@ -56,6 +54,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCQueries {
-		'sh.tangled.git.temp.listLanguages': mainSchema;
+		'org.tangled.temp.git.listLanguages': mainSchema;
 	}
 }

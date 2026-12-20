@@ -1,0 +1,94 @@
+{
+	"id": "org.tangled.temp.repo.getPrivateLeases",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "AuthenticationRequired"
+				},
+				{
+					"name": "InvalidRequest"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["origin", "spaces"],
+					"properties": {
+						"origin": {
+							"type": "string",
+							"format": "uri",
+							"description": "Knot the mirror asked."
+						},
+						"spaces": {
+							"type": "array",
+							"items": {
+								"ref": "#lease",
+								"type": "ref"
+							}
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["knot", "spaces"],
+				"properties": {
+					"knot": {
+						"type": "string",
+						"format": "did"
+					},
+					"fresh": {
+						"type": "boolean",
+						"default": false,
+						"description": "Require an answer the mirror got from the knot after this request started. Use it after a restart or a gap in notices."
+					},
+					"spaces": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "did"
+						},
+						"maxLength": 100,
+						"minLength": 1,
+						"description": "Private repo DID, repeated for each, without duplicates."
+					}
+				}
+			},
+			"description": "Lease state of private repos as the mirror knows it. Service auth from a service configured with this method. Only `lapsed` proves there is no lease. `unknown` means the mirror couldn't find out."
+		},
+		"lease": {
+			"type": "object",
+			"required": ["state", "uri", "version"],
+			"properties": {
+				"rev": {
+					"type": "string",
+					"format": "tid",
+					"description": "Replay the roster through at least this revision before serving."
+				},
+				"uri": {
+					"type": "string",
+					"format": "did"
+				},
+				"state": {
+					"type": "string",
+					"description": "`live` holds for `leaseSeconds`. `lapsed` means there is no lease. `unknown` means serve nothing and delete nothing.",
+					"knownValues": ["lapsed", "live", "unknown"]
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Knot lease version for this private repo. Zero when the state is `unknown`, but zero alone doesn't mean unknown."
+				},
+				"leaseSeconds": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Whole seconds left on the lease, counted from when the caller sent this request."
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

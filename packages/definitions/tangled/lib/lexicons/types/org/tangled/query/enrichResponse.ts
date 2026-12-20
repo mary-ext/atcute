@@ -28,6 +28,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
 	 */
 	type: /*#__PURE__*/ v.string<
 		| 'blue.microcosm.identity.resolveMiniDoc'
+		| 'org.tangled.feed.defs#commentView'
 		| 'org.tangled.query.enrichResponse#count'
 		| 'org.tangled.query.enrichResponse#distinctAuthors'
 		| 'org.tangled.query.enrichResponse#labels'

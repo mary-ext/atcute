@@ -6,7 +6,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.feed.listStars#listItem')),
 	cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.feed.star record */
+	/** Embedded org.tangled.feed.star record */
 	value: /*#__PURE__*/ v.unknown(),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.feed.listStars', {

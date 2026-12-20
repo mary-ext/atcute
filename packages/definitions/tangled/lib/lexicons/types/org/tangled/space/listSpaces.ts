@@ -6,15 +6,27 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.space.listSpaces', {
 	params: /*#__PURE__*/ v.object({
 		cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 		/**
-		 * Maximum number of spaces to return.
+		 * Maximum number of private repos to return.
 		 *
 		 * @default 50
 		 * @minimum 1
-		 * @maximum 100
+		 * @maximum 1000
 		 */
 		limit: /*#__PURE__*/ v.optional(
-			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(1, 100)]),
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(1, 1000)]),
 			50,
+		),
+		/**
+		 * Up to 100 private repo DIDs to check in one response, repeating the parameter for each. Don't combine
+		 * it with limit or cursor. A requested private repo left out of the response isn't in the caller's
+		 * listing as of the response version.
+		 *
+		 * @maxLength 100
+		 */
+		spaces: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()), [
+				/*#__PURE__*/ v.arrayLength(0, 100),
+			]),
 		),
 	}),
 	output: {
@@ -24,19 +36,32 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.space.listSpaces', {
 			get spaces() {
 				return /*#__PURE__*/ v.array(spaceViewSchema);
 			},
+			/**
+			 * Knot-wide lease version when this page was read, so a private repo missing from it is missing as of
+			 * this version. Only indexers listed on a private repo on this knot get it. Across several pages, use
+			 * the lowest version.
+			 *
+			 * @minimum 0
+			 */
+			version: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 		}),
 	},
 });
 const _spaceViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.space.listSpaces#spaceView')),
-	/** When the indexer's lease expires unless refreshed. Omitted for users. */
+	/** When the indexer's lease ends unless refreshed. Omitted for users. */
 	expiresAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/**
-	 * Whole seconds left on the lease when the knot prepares the response, rounded down. Omitted for users.
+	 * Whole seconds left on the lease when the knot builds the response, rounded down. Omitted for users.
 	 *
 	 * @minimum 0
 	 */
 	leaseSeconds: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	/**
+	 * Current revision of the private repo, in the same format as listRepoOps and notifyWrite. Omitted if it
+	 * has no commits.
+	 */
+	rev: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.tidString()),
 	/** Private repo DID. */
 	uri: /*#__PURE__*/ v.didString(),
 });

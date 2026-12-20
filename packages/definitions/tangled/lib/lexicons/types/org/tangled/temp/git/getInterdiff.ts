@@ -2,22 +2,29 @@ import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
-import * as ShTangledGitDefs from '../defs.ts';
+import * as OrgTangledGitDefs from '../../git/defs.ts';
 
-const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp2.getInterdiff', {
+const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.getInterdiff', {
 	params: /*#__PURE__*/ v.object({
-		baseCommit1: /*#__PURE__*/ v.string(),
-		baseCommit2: /*#__PURE__*/ v.string(),
-		baseRepo: /*#__PURE__*/ v.didString(),
-		headCommit1: /*#__PURE__*/ v.string(),
-		headCommit2: /*#__PURE__*/ v.string(),
-		headRepo: /*#__PURE__*/ v.didString(),
+		newBase: /*#__PURE__*/ v.string(),
+		newHead: /*#__PURE__*/ v.string(),
+		oldBase: /*#__PURE__*/ v.string(),
+		oldHead: /*#__PURE__*/ v.string(),
+		/**
+		 * DIDs of the repositories to read objects from
+		 *
+		 * @minLength 1
+		 * @maxLength 2
+		 */
+		repos: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()), [
+			/*#__PURE__*/ v.arrayLength(1, 2),
+		]),
 	}),
 	output: {
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
 			get diffs() {
-				return /*#__PURE__*/ v.array(ShTangledGitDefs.fileDiffSchema);
+				return /*#__PURE__*/ v.array(OrgTangledGitDefs.fileDiffSchema);
 			},
 		}),
 	},
@@ -34,6 +41,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCQueries {
-		'sh.tangled.git.temp2.getInterdiff': mainSchema;
+		'org.tangled.temp.git.getInterdiff': mainSchema;
 	}
 }

@@ -73,7 +73,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.graph.follow record"
+					"description": "Embedded org.tangled.graph.follow record"
 				},
 				"subject": {
 					"type": "string",

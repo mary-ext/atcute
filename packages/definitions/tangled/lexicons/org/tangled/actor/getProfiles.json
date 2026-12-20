@@ -30,7 +30,7 @@
 							"format": "at-uri"
 						},
 						"maxLength": 50,
-						"description": "AT-URIs of the sh.tangled.actor.profile records to fetch. At most 50 per request."
+						"description": "AT-URIs of the org.tangled.actor.profile records to fetch. At most 50 per request."
 					}
 				}
 			}
@@ -49,7 +49,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.actor.profile record."
+					"description": "Embedded org.tangled.actor.profile record."
 				}
 			}
 		}

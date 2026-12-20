@@ -2,9 +2,9 @@ import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
-import * as ShTangledGitTempListLanguages from './listLanguages.ts';
+import * as OrgTangledTempGitListLanguages from './listLanguages.ts';
 
-const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp.listIndexedLanguages', {
+const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.listIndexedLanguages', {
 	params: /*#__PURE__*/ v.object({
 		/** Pagination cursor */
 		cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
@@ -32,13 +32,13 @@ const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp.listIndexedLangua
 });
 const _repoLanguagesSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
-		/*#__PURE__*/ v.literal('sh.tangled.git.temp.listIndexedLanguages#repoLanguages'),
+		/*#__PURE__*/ v.literal('org.tangled.temp.git.listIndexedLanguages#repoLanguages'),
 	),
 	/** Default-branch commit the languages were indexed from */
 	commit: /*#__PURE__*/ v.string(),
 	/** Languages ordered by size, largest first */
 	get languages() {
-		return /*#__PURE__*/ v.array(ShTangledGitTempListLanguages.languageSchema);
+		return /*#__PURE__*/ v.array(OrgTangledTempGitListLanguages.languageSchema);
 	},
 	/** DID of the repository */
 	repo: /*#__PURE__*/ v.didString(),
@@ -60,6 +60,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCQueries {
-		'sh.tangled.git.temp.listIndexedLanguages': mainSchema;
+		'org.tangled.temp.git.listIndexedLanguages': mainSchema;
 	}
 }

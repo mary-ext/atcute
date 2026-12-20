@@ -22,7 +22,7 @@
 						},
 						"value": {
 							"type": "unknown",
-							"description": "Embedded sh.tangled.repo record."
+							"description": "Embedded org.tangled.repo.manifest record."
 						}
 					}
 				},
@@ -35,7 +35,7 @@
 					"repo": {
 						"type": "string",
 						"format": "at-uri",
-						"description": "AT-URI of the sh.tangled.repo record to fetch."
+						"description": "AT-URI of the org.tangled.repo.manifest record to fetch."
 					}
 				}
 			}

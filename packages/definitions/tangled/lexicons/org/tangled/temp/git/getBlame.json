@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.git.temp2.getBlame",
+	"id": "org.tangled.temp.git.getBlame",
 	"defs": {
 		"run": {
 			"type": "object",
@@ -29,8 +29,8 @@
 					"description": "Repository not found or access denied"
 				},
 				{
-					"name": "RefNotFound",
-					"description": "Git reference not found"
+					"name": "RevisionNotFound",
+					"description": "Revision not found"
 				},
 				{
 					"name": "FileNotFound",
@@ -80,11 +80,11 @@
 			},
 			"parameters": {
 				"type": "params",
-				"required": ["path", "ref", "repo"],
+				"required": ["path", "repo", "rev"],
 				"properties": {
-					"ref": {
+					"rev": {
 						"type": "string",
-						"description": "Revspec to blame at: a branch, tag, or commit sha"
+						"description": "Revspec to blame at: a branch, tag, or commit id"
 					},
 					"path": {
 						"type": "string",
@@ -106,7 +106,7 @@
 					"type": "string"
 				},
 				"author": {
-					"ref": "sh.tangled.git.defs#signature",
+					"ref": "org.tangled.git.defs#signature",
 					"type": "ref"
 				},
 				"message": {

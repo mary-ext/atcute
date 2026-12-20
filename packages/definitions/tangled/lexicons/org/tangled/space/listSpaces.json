@@ -17,6 +17,11 @@
 								"ref": "#spaceView",
 								"type": "ref"
 							}
+						},
+						"version": {
+							"type": "integer",
+							"minimum": 0,
+							"description": "Knot-wide lease version when this page was read, so a private repo missing from it is missing as of this version. Only indexers listed on a private repo on this knot get it. Across several pages, use the lowest version."
 						}
 					}
 				},
@@ -28,21 +33,35 @@
 					"limit": {
 						"type": "integer",
 						"default": 50,
-						"maximum": 100,
+						"maximum": 1000,
 						"minimum": 1,
-						"description": "Maximum number of spaces to return."
+						"description": "Maximum number of private repos to return."
 					},
 					"cursor": {
 						"type": "string"
+					},
+					"spaces": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "did"
+						},
+						"maxLength": 100,
+						"description": "Up to 100 private repo DIDs to check in one response, repeating the parameter for each. Don't combine it with limit or cursor. A requested private repo left out of the response isn't in the caller's listing as of the response version."
 					}
 				}
 			},
-			"description": "Private repos the caller can read. An indexer gets the repos where it holds a live lease, with its remaining lease duration and `expiresAt`. Anyone else gets the private repos they're a member of."
+			"description": "Private repos the caller can read. An indexer gets the private repos where it holds a live lease, with the time left on each. Anyone else gets the private repos they're a member of."
 		},
 		"spaceView": {
 			"type": "object",
 			"required": ["uri"],
 			"properties": {
+				"rev": {
+					"type": "string",
+					"format": "tid",
+					"description": "Current revision of the private repo, in the same format as listRepoOps and notifyWrite. Omitted if it has no commits."
+				},
 				"uri": {
 					"type": "string",
 					"format": "did",
@@ -51,12 +70,12 @@
 				"expiresAt": {
 					"type": "string",
 					"format": "datetime",
-					"description": "When the indexer's lease expires unless refreshed. Omitted for users."
+					"description": "When the indexer's lease ends unless refreshed. Omitted for users."
 				},
 				"leaseSeconds": {
 					"type": "integer",
 					"minimum": 0,
-					"description": "Whole seconds left on the lease when the knot prepares the response, rounded down. Omitted for users."
+					"description": "Whole seconds left on the lease when the knot builds the response, rounded down. Omitted for users."
 				}
 			}
 		}

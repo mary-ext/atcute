@@ -2,7 +2,7 @@ import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
-const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.knot.notifyLeaseLapsed', {
+const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.knot.notifyLeaseChanged', {
 	params: null,
 	input: {
 		type: 'lex',
@@ -15,6 +15,12 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.knot.notifyLeaseLapse
 			spaces: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()), [
 				/*#__PURE__*/ v.arrayLength(0, 1000),
 			]),
+			/**
+			 * Knot-wide lease version of the change.
+			 *
+			 * @minimum 1
+			 */
+			version: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(1)]),
 		}),
 	},
 	output: null,
@@ -31,6 +37,6 @@ export interface $input extends v.InferXRPCBodyInput<mainSchema['input']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCProcedures {
-		'org.tangled.knot.notifyLeaseLapsed': mainSchema;
+		'org.tangled.knot.notifyLeaseChanged': mainSchema;
 	}
 }

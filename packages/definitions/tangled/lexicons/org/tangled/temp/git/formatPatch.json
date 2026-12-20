@@ -41,6 +41,11 @@
 						"type": "string",
 						"format": "did",
 						"description": "DID of the repository"
+					},
+					"combined": {
+						"type": "boolean",
+						"default": false,
+						"description": "Return one diff of the whole range from the merge base instead of one patch per commit"
 					}
 				}
 			},

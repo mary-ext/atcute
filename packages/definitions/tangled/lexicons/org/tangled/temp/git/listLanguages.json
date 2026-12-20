@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.git.temp.listLanguages",
+	"id": "org.tangled.temp.git.listLanguages",
 	"defs": {
 		"main": {
 			"type": "query",
@@ -9,8 +9,8 @@
 					"description": "Repository not found or access denied"
 				},
 				{
-					"name": "RefNotFound",
-					"description": "Git reference not found"
+					"name": "RevisionNotFound",
+					"description": "Revision not found"
 				},
 				{
 					"name": "NotIndexed",
@@ -24,12 +24,8 @@
 			"output": {
 				"schema": {
 					"type": "object",
-					"required": ["languages", "ref", "total"],
+					"required": ["languages", "total"],
 					"properties": {
-						"ref": {
-							"type": "string",
-							"description": "The git reference used"
-						},
 						"total": {
 							"type": "integer",
 							"description": "Total size of all analyzed files in bytes"
@@ -49,10 +45,10 @@
 				"type": "params",
 				"required": ["repo"],
 				"properties": {
-					"ref": {
+					"rev": {
 						"type": "string",
 						"default": "HEAD",
-						"description": "Git reference (branch, tag, or commit SHA)"
+						"description": "Revision (branch, tag, or commit id)"
 					},
 					"repo": {
 						"type": "string",

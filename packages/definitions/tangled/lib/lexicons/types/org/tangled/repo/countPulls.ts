@@ -7,7 +7,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.countPulls', {
 		/** Restrict to pulls authored by this user DID. */
 		author: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
 		/** Restrict to pulls whose latest derived status matches. */
-		status: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'closed' | 'merged' | 'open' | (string & {})>()),
+		status: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.string<'closed' | 'completed' | 'open' | (string & {})>(),
+		),
 		/** Repo DID to list pulls for */
 		subject: /*#__PURE__*/ v.didString(),
 	}),

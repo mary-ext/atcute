@@ -1,0 +1,184 @@
+{
+	"id": "org.tangled.temp.track.listTicketEvents",
+	"defs": {
+		"main": {
+			"type": "query",
+			"errors": [
+				{
+					"name": "TicketNotFound",
+					"description": "Ticket or repository is not found."
+				},
+				{
+					"name": "InvalidRequest",
+					"description": "Invalid request parameters"
+				}
+			],
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["events"],
+					"properties": {
+						"cursor": {
+							"type": "string",
+							"description": "Cursor for the next page, absent when the last page is reached"
+						},
+						"events": {
+							"type": "array",
+							"items": {
+								"refs": [
+									"#eventAssigned",
+									"#eventLabeled",
+									"#eventMentioned",
+									"#eventStateChanged",
+									"#eventTitleChanged"
+								],
+								"type": "union"
+							},
+							"maxLength": 1000
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["ticket"],
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"default": 100,
+						"maximum": 1000,
+						"minimum": 1,
+						"description": "Maximum number of events to return in this page"
+					},
+					"cursor": {
+						"type": "string",
+						"description": "Pagination cursor"
+					},
+					"ticket": {
+						"type": "string",
+						"format": "at-uri",
+						"description": "AT-URI of ticket."
+					}
+				}
+			},
+			"description": "List ticket changelog"
+		},
+		"eventLabeled": {
+			"type": "object",
+			"required": ["actor", "createdAt"],
+			"properties": {
+				"actor": {
+					"type": "string",
+					"format": "did"
+				},
+				"added": {
+					"type": "array",
+					"items": {
+						"ref": "org.tangled.label.defs#labelToken",
+						"type": "ref"
+					}
+				},
+				"removed": {
+					"type": "array",
+					"items": {
+						"ref": "org.tangled.label.defs#labelToken",
+						"type": "ref"
+					}
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		},
+		"eventAssigned": {
+			"type": "object",
+			"required": ["actor", "createdAt"],
+			"properties": {
+				"actor": {
+					"type": "string",
+					"format": "did"
+				},
+				"added": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "did"
+					}
+				},
+				"removed": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"format": "did"
+					}
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		},
+		"eventMentioned": {
+			"type": "object",
+			"required": ["actor", "createdAt", "subject"],
+			"properties": {
+				"actor": {
+					"type": "string",
+					"format": "did"
+				},
+				"subject": {
+					"ref": "com.atproto.repo.strongRef",
+					"type": "ref",
+					"description": "The record that mentions this ticket."
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		},
+		"eventStateChanged": {
+			"type": "object",
+			"required": ["actor", "createdAt", "state"],
+			"properties": {
+				"actor": {
+					"type": "string",
+					"format": "did"
+				},
+				"state": {
+					"ref": "org.tangled.track.defs#ticketState",
+					"type": "ref"
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		},
+		"eventTitleChanged": {
+			"type": "object",
+			"required": ["actor", "createdAt", "from", "to"],
+			"properties": {
+				"to": {
+					"ref": "org.tangled.markup.markdown#inline",
+					"type": "ref"
+				},
+				"from": {
+					"ref": "org.tangled.markup.markdown#inline",
+					"type": "ref"
+				},
+				"actor": {
+					"type": "string",
+					"format": "did"
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

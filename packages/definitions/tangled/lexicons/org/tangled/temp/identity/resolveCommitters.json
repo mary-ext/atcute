@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.identity.resolveCommitters",
+	"id": "org.tangled.temp.identity.resolveCommitters",
 	"defs": {
 		"main": {
 			"type": "procedure",

@@ -8,7 +8,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.space.notifyWrite', {
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
 			/**
-			 * CAR bytes holding the commit and added blocks. If the notice has no blocks, recover the commit via
+			 * CAR bytes holding the commit and added blocks. Without them, recover the commit with
 			 * `org.tangled.space.listRepoOps`.
 			 */
 			blocks: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.bytes()),
@@ -33,8 +33,8 @@ const _opSchema = /*#__PURE__*/ v.object({
 	prev: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
 	rkey: /*#__PURE__*/ v.recordKeyString(),
 	/**
-	 * Optional record value for creates and updates. If the notice doesn't have enough data to apply the op,
-	 * recover it via `org.tangled.space.listRepoOps`.
+	 * Record value for creates and updates. It can be left out, so recover the op with
+	 * `org.tangled.space.listRepoOps` when the notice can't be applied on its own.
 	 */
 	value: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
 });

@@ -73,7 +73,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.publicKey record"
+					"description": "Embedded org.tangled.key.sshKey record"
 				}
 			}
 		}

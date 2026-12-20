@@ -88,7 +88,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.repo.issue record"
+					"description": "Embedded org.tangled.track.ticket record"
 				},
 				"author": {
 					"type": "string",
@@ -98,7 +98,7 @@
 				"commentCount": {
 					"type": "integer",
 					"minimum": 0,
-					"description": "Count of sh.tangled.repo.issue.comment records targeting this issue."
+					"description": "Count of org.tangled.feed.comment records targeting this issue."
 				},
 				"stateUpdatedAt": {
 					"type": "string",

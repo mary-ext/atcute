@@ -6,11 +6,11 @@
 			"errors": [
 				{
 					"name": "SpaceNotFound",
-					"description": "No such repo, or the caller can't read it"
+					"description": "No such private repo, or the caller can't read it."
 				},
 				{
 					"name": "SinceTooOld",
-					"description": "Operations back to `since` are unavailable. Call `com.atproto.sync.getRepo` instead."
+					"description": "Operations back to `since` are unavailable. An authorized indexer can fetch `com.atproto.sync.getRepo`. The spindle must refresh from current records."
 				}
 			],
 			"output": {
@@ -52,7 +52,7 @@
 					"space": {
 						"type": "string",
 						"format": "did",
-						"description": "Repo DID."
+						"description": "Private repo DID."
 					},
 					"cursor": {
 						"type": "string",
@@ -60,7 +60,7 @@
 					}
 				}
 			},
-			"description": "Operations on a private repo since a revision, oldest first, without record values. Fetch record values via `com.atproto.sync.getRecord` or `getBlocks`, or fall back to `com.atproto.sync.getRepo` on `SinceTooOld`. Service auth from an indexer the repo allows."
+			"description": "List retained operations across all collections of a private repo, oldest first, without record values. Service auth from an allowed indexer or the current spindle. The spindle can read history from before it was selected and fetch current records with `com.atproto.repo.getRecord`, but not `com.atproto.sync.getRepo`."
 		},
 		"opEntry": {
 			"type": "object",

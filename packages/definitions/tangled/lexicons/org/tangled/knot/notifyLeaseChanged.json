@@ -1,0 +1,33 @@
+{
+	"id": "org.tangled.knot.notifyLeaseChanged",
+	"defs": {
+		"main": {
+			"type": "procedure",
+			"input": {
+				"schema": {
+					"type": "object",
+					"required": ["spaces", "version"],
+					"properties": {
+						"spaces": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"format": "did"
+							},
+							"maxLength": 1000,
+							"description": "Private repo DIDs."
+						},
+						"version": {
+							"type": "integer",
+							"minimum": 1,
+							"description": "Knot-wide lease version of the change."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"description": "Sent by the knot after a lease on one or more private repos changes. The indexer stops serving them until listSpaces returns a version at least this new. Service auth from the knot, addressed to the indexer. A 2xx response means the indexer takes responsibility for every private repo in the request."
+		}
+	},
+	"lexicon": 1
+}

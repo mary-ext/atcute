@@ -49,7 +49,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "sh.tangled.repo record"
+					"description": "org.tangled.repo.manifest record"
 				}
 			}
 		}

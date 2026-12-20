@@ -11,7 +11,7 @@
 						"token": {
 							"type": "string",
 							"maxLength": 128,
-							"description": "Random bytes encoded as unpadded base64url."
+							"description": "At least 16 random bytes as unpadded base64url. The knot or mirror sends it back through confirmNotify to check the endpoint is yours. Registering again with the same token changes nothing."
 						},
 						"endpoint": {
 							"type": "string",

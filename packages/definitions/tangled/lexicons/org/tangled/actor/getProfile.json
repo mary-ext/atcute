@@ -18,7 +18,7 @@
 						},
 						"value": {
 							"type": "unknown",
-							"description": "Embedded sh.tangled.actor.profile record."
+							"description": "Embedded org.tangled.actor.profile record."
 						}
 					}
 				},
@@ -31,7 +31,7 @@
 					"actor": {
 						"type": "string",
 						"format": "at-uri",
-						"description": "AT-URI of the sh.tangled.actor.profile record to fetch."
+						"description": "AT-URI of the org.tangled.actor.profile record to fetch."
 					}
 				}
 			}

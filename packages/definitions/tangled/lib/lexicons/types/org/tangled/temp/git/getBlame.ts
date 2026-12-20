@@ -2,25 +2,25 @@ import type {} from '@atcute/lexicons';
 import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
-import * as ShTangledGitDefs from '../defs.ts';
+import * as OrgTangledGitDefs from '../../git/defs.ts';
 
 const _commitSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp2.getBlame#commit')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.getBlame#commit')),
 	get author() {
-		return ShTangledGitDefs.signatureSchema;
+		return OrgTangledGitDefs.signatureSchema;
 	},
 	/** Full commit message */
 	message: /*#__PURE__*/ v.string(),
 	oid: /*#__PURE__*/ v.string(),
 });
-const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp2.getBlame', {
+const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.getBlame', {
 	params: /*#__PURE__*/ v.object({
 		/** Path to the file within the repository */
 		path: /*#__PURE__*/ v.string(),
-		/** Revspec to blame at: a branch, tag, or commit sha */
-		ref: /*#__PURE__*/ v.string(),
 		/** DID of the repository */
 		repo: /*#__PURE__*/ v.didString(),
+		/** Revspec to blame at: a branch, tag, or commit id */
+		rev: /*#__PURE__*/ v.string(),
 	}),
 	output: {
 		type: 'lex',
@@ -39,7 +39,7 @@ const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp2.getBlame', {
 	},
 });
 const _runSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp2.getBlame#run')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.getBlame#run')),
 	/** oid of a commit in the output commits array */
 	commit: /*#__PURE__*/ v.string(),
 	/**
@@ -76,6 +76,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCQueries {
-		'sh.tangled.git.temp2.getBlame': mainSchema;
+		'org.tangled.temp.git.getBlame': mainSchema;
 	}
 }

@@ -72,7 +72,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.feed.star record"
+					"description": "Embedded org.tangled.feed.star record"
 				}
 			}
 		}

@@ -31,7 +31,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.listPullsBy', {
 		 */
 		order: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'asc' | 'desc' | (string & {})>(), 'desc'),
 		/** Restrict to pulls whose latest derived status matches. */
-		status: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'closed' | 'merged' | 'open' | (string & {})>()),
+		status: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.string<'closed' | 'completed' | 'open' | (string & {})>(),
+		),
 		/** Actor DID whose pull authorings to list */
 		subject: /*#__PURE__*/ v.didString(),
 	}),

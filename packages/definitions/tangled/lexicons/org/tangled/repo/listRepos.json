@@ -73,7 +73,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.repo record"
+					"description": "Embedded org.tangled.repo.manifest record"
 				}
 			}
 		}

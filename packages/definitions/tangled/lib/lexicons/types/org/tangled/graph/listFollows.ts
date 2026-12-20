@@ -8,7 +8,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
 	/** The followed account, which the record only names by its rkey */
 	subject: /*#__PURE__*/ v.didString(),
 	uri: /*#__PURE__*/ v.resourceUriString(),
-	/** Embedded sh.tangled.graph.follow record */
+	/** Embedded org.tangled.graph.follow record */
 	value: /*#__PURE__*/ v.unknown(),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.graph.listFollows', {

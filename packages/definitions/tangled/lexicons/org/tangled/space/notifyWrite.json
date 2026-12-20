@@ -19,7 +19,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Optional record value for creates and updates. If the notice doesn't have enough data to apply the op, recover it via `org.tangled.space.listRepoOps`."
+					"description": "Record value for creates and updates. It can be left out, so recover the op with `org.tangled.space.listRepoOps` when the notice can't be applied on its own."
 				},
 				"action": {
 					"type": "string",
@@ -58,7 +58,7 @@
 						},
 						"blocks": {
 							"type": "bytes",
-							"description": "CAR bytes holding the commit and added blocks. If the notice has no blocks, recover the commit via `org.tangled.space.listRepoOps`."
+							"description": "CAR bytes holding the commit and added blocks. Without them, recover the commit with `org.tangled.space.listRepoOps`."
 						},
 						"prevRev": {
 							"type": "string",
@@ -72,10 +72,10 @@
 			"errors": [
 				{
 					"name": "SpaceNotFound",
-					"description": "The indexer doesn't follow this repo"
+					"description": "The indexer doesn't follow this private repo."
 				}
 			],
-			"description": "Deliver a private repo commit to an indexer, best effort. Recover gaps in `prevRev` via `org.tangled.space.listRepoOps`. Service auth from the knot, addressed to the indexer."
+			"description": "Sent by the knot for each private repo commit, to allowed indexers and the current spindle. Delivery can fail, so recover gaps in `prevRev` with `org.tangled.space.listRepoOps`. Service auth from the knot, addressed to the recipient. The spindle gets operation metadata without record values or blocks."
 		}
 	},
 	"lexicon": 1

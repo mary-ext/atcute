@@ -6,7 +6,7 @@
 			"errors": [
 				{
 					"name": "AuthenticationRequired",
-					"description": "Missing auth, or caller isn't configured on this mirror for this method."
+					"description": "Missing auth, or the caller isn't configured on this mirror for this method."
 				}
 			],
 			"output": {
@@ -44,7 +44,7 @@
 					}
 				}
 			},
-			"description": "Private repos this mirror holds a lease on. Requires service auth from a configured service with this method in its `lxm`."
+			"description": "Private repos this mirror holds a lease on. It's only a discovery hint, so being listed grants nothing and being left out proves nothing. Service auth from a service configured with this method in its `lxm`."
 		}
 	},
 	"lexicon": 1

@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.git.temp.listIndexedLanguages",
+	"id": "org.tangled.temp.git.listIndexedLanguages",
 	"defs": {
 		"main": {
 			"type": "query",
@@ -62,7 +62,7 @@
 				"languages": {
 					"type": "array",
 					"items": {
-						"ref": "sh.tangled.git.temp.listLanguages#language",
+						"ref": "org.tangled.temp.git.listLanguages#language",
 						"type": "ref"
 					},
 					"description": "Languages ordered by size, largest first"

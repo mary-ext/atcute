@@ -34,7 +34,7 @@
 					"status": {
 						"type": "string",
 						"description": "Restrict to pulls whose latest derived status matches.",
-						"knownValues": ["closed", "merged", "open"]
+						"knownValues": ["closed", "completed", "open"]
 					},
 					"subject": {
 						"type": "string",

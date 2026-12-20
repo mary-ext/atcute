@@ -1,5 +1,5 @@
 {
-	"id": "sh.tangled.git.temp2.getInterdiff",
+	"id": "org.tangled.temp.git.getDiff",
 	"defs": {
 		"main": {
 			"type": "query",
@@ -29,37 +29,34 @@
 						"diffs": {
 							"type": "array",
 							"items": {
-								"ref": "sh.tangled.git.defs#fileDiff",
+								"ref": "org.tangled.git.defs#fileDiff",
 								"type": "ref"
 							}
 						}
 					}
 				},
-				"encoding": "application/json"
+				"encoding": "application/json",
+				"description": "TBD"
 			},
 			"parameters": {
 				"type": "params",
-				"required": ["baseCommit1", "baseCommit2", "baseRepo", "headCommit1", "headCommit2", "headRepo"],
+				"required": ["base", "head", "repos"],
 				"properties": {
-					"baseRepo": {
-						"type": "string",
-						"format": "did"
-					},
-					"headRepo": {
-						"type": "string",
-						"format": "did"
-					},
-					"baseCommit1": {
+					"base": {
 						"type": "string"
 					},
-					"baseCommit2": {
+					"head": {
 						"type": "string"
 					},
-					"headCommit1": {
-						"type": "string"
-					},
-					"headCommit2": {
-						"type": "string"
+					"repos": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "did"
+						},
+						"maxLength": 2,
+						"minLength": 1,
+						"description": "DIDs of the repositories to read objects from"
 					}
 				}
 			}

@@ -6,18 +6,23 @@
 			"input": {
 				"schema": {
 					"type": "object",
-					"required": ["space"],
+					"required": ["space", "version"],
 					"properties": {
 						"space": {
 							"type": "string",
 							"format": "did",
-							"description": "Deleted repo DID."
+							"description": "Deleted private repo DID."
+						},
+						"version": {
+							"type": "integer",
+							"minimum": 1,
+							"description": "Knot-wide lease version of the deletion."
 						}
 					}
 				},
 				"encoding": "application/json"
 			},
-			"description": "Notify an indexer that a private repo was deleted and it should drop its copies. Best effort. Service auth from the knot, addressed to the indexer."
+			"description": "Sent by the knot when a private repo is deleted, to indexers that may hold it and to the spindle selected at deletion. Recipients ignore listSpaces responses older than this version. Service auth from the knot, addressed to the recipient. A 2xx response means the recipient takes responsibility for the deletion."
 		}
 	},
 	"lexicon": 1

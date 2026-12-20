@@ -42,7 +42,7 @@
 					}
 				}
 			},
-			"description": "Collaboration offers an actor DID has waiting for them. The inverse of sh.tangled.repo.listCollaboratorInvites, which knots serve only for their own repo."
+			"description": "Collaboration offers an actor DID has waiting for them."
 		},
 		"inviteItem": {
 			"type": "object",

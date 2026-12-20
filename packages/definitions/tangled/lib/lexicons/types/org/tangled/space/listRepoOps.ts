@@ -19,7 +19,7 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.space.listRepoOps', {
 		),
 		/** Return operations after this revision. Use `cursor` for pagination. */
 		since: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.tidString()),
-		/** Repo DID. */
+		/** Private repo DID. */
 		space: /*#__PURE__*/ v.didString(),
 	}),
 	output: {

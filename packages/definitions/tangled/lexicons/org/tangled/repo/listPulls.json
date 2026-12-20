@@ -59,7 +59,7 @@
 					"status": {
 						"type": "string",
 						"description": "Restrict to pulls whose latest derived status matches.",
-						"knownValues": ["closed", "merged", "open"]
+						"knownValues": ["closed", "completed", "open"]
 					},
 					"subject": {
 						"type": "string",
@@ -84,11 +84,11 @@
 				"state": {
 					"type": "string",
 					"description": "Latest derived state.",
-					"knownValues": ["closed", "merged", "open"]
+					"knownValues": ["closed", "completed", "open"]
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.repo.pull record"
+					"description": "Embedded org.tangled.track.ticket record"
 				},
 				"author": {
 					"type": "string",
@@ -98,7 +98,7 @@
 				"commentCount": {
 					"type": "integer",
 					"minimum": 0,
-					"description": "Count of sh.tangled.repo.pull.comment records targeting this pull."
+					"description": "Count of org.tangled.feed.comment records targeting this pull."
 				},
 				"stateUpdatedAt": {
 					"type": "string",

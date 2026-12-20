@@ -3,14 +3,14 @@ import type {} from '@atcute/lexicons/ambient';
 import * as v from '@atcute/lexicons/validations';
 
 const _commitSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp2.getCommitStats#commit')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.getCommitStats#commit')),
 	authoredAt: /*#__PURE__*/ v.datetimeString(),
-	sha: /*#__PURE__*/ v.string(),
+	oid: /*#__PURE__*/ v.string(),
 	/** @maxLength 1000 */
 	subject: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 1000)]),
 });
 const _commitGroupSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp2.getCommitStats#commitGroup')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.getCommitStats#commitGroup')),
 	/** @minimum 0 */
 	commits: /*#__PURE__*/ v.integer(),
 	/** Most recent of these commits. */
@@ -26,7 +26,7 @@ const _commitGroupSchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.arrayLength(1),
 	]),
 });
-const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp2.getCommitStats', {
+const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.getCommitStats', {
 	params: /*#__PURE__*/ v.object({
 		/** Actor whose commits to count. */
 		actor: /*#__PURE__*/ v.didString(),
@@ -53,7 +53,7 @@ const _mainSchema = /*#__PURE__*/ v.query('sh.tangled.git.temp2.getCommitStats',
 	},
 });
 const _monthSchema = /*#__PURE__*/ v.object({
-	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('sh.tangled.git.temp2.getCommitStats#month')),
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.getCommitStats#month')),
 	/**
 	 * Commits attributed to the actor during this month.
 	 *
@@ -98,6 +98,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface XRPCQueries {
-		'sh.tangled.git.temp2.getCommitStats': mainSchema;
+		'org.tangled.temp.git.getCommitStats': mainSchema;
 	}
 }

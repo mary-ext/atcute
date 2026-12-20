@@ -17,7 +17,8 @@ const _mainSchema = /*#__PURE__*/ v.record(
 			/*#__PURE__*/ v.arrayLength(1),
 		]),
 		/**
-		 * Seconds a lease lasts after a refresh. Absent means the knot's default.
+		 * Seconds a lease lasts after a refresh. The knot rejects values outside its range, 1 to 30 days by
+		 * default. Absent means the knot's default.
 		 *
 		 * @minimum 1
 		 */

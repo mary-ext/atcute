@@ -16,7 +16,8 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.space.registerNotify'
 				/*#__PURE__*/ v.stringLength(0, 2048),
 			]),
 			/**
-			 * Random bytes encoded as unpadded base64url.
+			 * At least 16 random bytes as unpadded base64url. The knot or mirror sends it back through
+			 * confirmNotify to check the endpoint is yours. Registering again with the same token changes nothing.
 			 *
 			 * @maxLength 128
 			 */

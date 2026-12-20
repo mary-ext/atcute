@@ -4,11 +4,11 @@ import * as v from '@atcute/lexicons/validations';
 
 const _leaseSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.space.refreshLease#lease')),
-	/** When this lease expires unless refreshed. */
+	/** When this lease ends unless refreshed. */
 	expiresAt: /*#__PURE__*/ v.datetimeString(),
 	indexer: /*#__PURE__*/ v.didString(),
 	/**
-	 * Whole seconds left on the lease when the knot prepares the response, rounded down.
+	 * Whole seconds left on the lease when the knot builds the response, rounded down.
 	 *
 	 * @minimum 0
 	 */
@@ -19,7 +19,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.space.refreshLease', 
 	input: {
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
-			/** Allowed indexer DID to refresh. Refreshes all allowed, unblocked indexers when omitted. */
+			/** Allowed indexer DID to refresh. Without it, every allowed, unblocked indexer is refreshed. */
 			indexer: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
 			/** Private repo DID. */
 			repo: /*#__PURE__*/ v.didString(),

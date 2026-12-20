@@ -70,7 +70,7 @@
 				},
 				"value": {
 					"type": "unknown",
-					"description": "Embedded sh.tangled.graph.vouch record"
+					"description": "Embedded org.tangled.graph.vouch record"
 				}
 			}
 		}
