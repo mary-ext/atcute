@@ -4,7 +4,7 @@ import type { AtprotoAuthorizationServerMetadata } from '@atcute/oauth-types';
 
 import { assert, describe, expect, it, vi } from 'vitest';
 
-import { OAuthResponseError, TokenRefreshError } from './errors.ts';
+import { AuthMethodUnsatisfiableError, OAuthResponseError, TokenRefreshError } from './errors.ts';
 import { OAuthServerAgent, type OAuthServerAgentOptions } from './oauth-server-agent.ts';
 import type { OAuthResolver } from './resolvers/index.ts';
 import { MemoryStore } from './utils/memory-store.ts';
@@ -84,7 +84,10 @@ const createPublicServerAgent = async (
 	return new OAuthServerAgent({
 		authMethod: { method: 'none' },
 		dpopKey,
-		serverMetadata: options?.serverMetadata ?? createMockMetadata(),
+		serverMetadata: options?.serverMetadata ?? {
+			...createMockMetadata(),
+			token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+		},
 		clientMetadata: {
 			client_id: 'http://localhost?redirect_uri=http://127.0.0.1/callback&scope=atproto',
 			client_name: 'Test CLI',
@@ -505,6 +508,34 @@ describe('OAuthServerAgent', () => {
 			assert(error instanceof OAuthResponseError);
 			expect(error.error).toBe('unknown_error');
 			expect(pulls).toBeLessThan(20);
+		});
+
+		it('should throw AuthMethodUnsatisfiableError when key is missing or auth method dropped', async () => {
+			const key = await generateClientAssertionKey('other-key', 'ES256');
+			const dpopKey = await generateDpopKey();
+
+			expect(
+				() =>
+					new OAuthServerAgent({
+						authMethod: { method: 'private_key_jwt', kid: 'missing-key' },
+						dpopKey,
+						serverMetadata: createMockMetadata(),
+						clientMetadata: {
+							client_id: 'https://app.example.com/client-metadata.json',
+							redirect_uris: ['https://app.example.com/callback'],
+							grant_types: ['authorization_code', 'refresh_token'],
+							response_types: ['code'],
+							scope: 'atproto',
+							application_type: 'web',
+							dpop_bound_access_tokens: true,
+							token_endpoint_auth_method: 'private_key_jwt',
+							token_endpoint_auth_signing_alg: 'ES256',
+						},
+						dpopNonces: new MemoryStore({}),
+						oauthResolver: createMockOAuthResolver(),
+						keyset: new Keyset([key]),
+					}),
+			).toThrow(AuthMethodUnsatisfiableError);
 		});
 	});
 });

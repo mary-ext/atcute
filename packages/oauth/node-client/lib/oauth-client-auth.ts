@@ -6,6 +6,8 @@ import {
 	type OAuthAuthorizationServerMetadata,
 } from '@atcute/oauth-types';
 
+import { AuthMethodUnsatisfiableError } from './errors.ts';
+
 /** client authentication method for confidential clients using `private_key_jwt`. */
 export interface ConfidentialClientAuthMethod {
 	method: 'private_key_jwt';
@@ -57,7 +59,7 @@ export const negotiateClientAuth = (
 	// public client - no keyset
 	if (keyset === undefined) {
 		if (supportedMethods && !supportedMethods.includes('none')) {
-			throw new Error(
+			throw new AuthMethodUnsatisfiableError(
 				`server does not support "none" authentication for public clients. ` +
 					`supported methods: ${supportedMethods.join(', ')}`,
 			);
@@ -67,7 +69,7 @@ export const negotiateClientAuth = (
 
 	// confidential client - verify server supports private_key_jwt
 	if (supportedMethods && !supportedMethods.includes('private_key_jwt')) {
-		throw new Error(
+		throw new AuthMethodUnsatisfiableError(
 			`server does not support "private_key_jwt" authentication. ` +
 				`supported methods: ${supportedMethods.join(', ')}`,
 		);
@@ -79,7 +81,9 @@ export const negotiateClientAuth = (
 	// find a compatible key
 	const key = keyset.find({ alg: supportedAlgs });
 	if (!key) {
-		throw new Error(`no key found compatible with server's signing algorithms: ${supportedAlgs.join(', ')}`);
+		throw new AuthMethodUnsatisfiableError(
+			`no key found compatible with server's signing algorithms: ${supportedAlgs.join(', ')}`,
+		);
 	}
 
 	return { method: 'private_key_jwt', kid: key.kid };
@@ -110,14 +114,25 @@ export const createClientAssertionFactory = (
 ): ClientCredentialsFactory => {
 	const { authMethod, serverMetadata, clientId, keyset } = options;
 
+	const supportedMethods = serverMetadata.token_endpoint_auth_methods_supported;
+
 	// public client - no credentials
 	if (authMethod.method === 'none') {
+		if (supportedMethods && !supportedMethods.includes('none')) {
+			throw new AuthMethodUnsatisfiableError(
+				`server no longer supports "none" authentication for public clients`,
+			);
+		}
 		return async () => undefined;
 	}
 
-	// confidential client - keyset is required
+	// confidential client - verify server still supports private_key_jwt and keyset is present
+	if (supportedMethods && !supportedMethods.includes('private_key_jwt')) {
+		throw new AuthMethodUnsatisfiableError(`server no longer supports "private_key_jwt" authentication`);
+	}
+
 	if (keyset === undefined) {
-		throw new Error('keyset is required for confidential clients');
+		throw new AuthMethodUnsatisfiableError(`keyset is required for confidential clients`);
 	}
 
 	// get server's supported signing algorithms
@@ -126,7 +141,7 @@ export const createClientAssertionFactory = (
 	// find the key matching our negotiated auth method
 	const key = keyset.find({ kid: authMethod.kid, alg: supportedAlgs });
 	if (!key) {
-		throw new Error(`key "${authMethod.kid}" no longer available or compatible`);
+		throw new AuthMethodUnsatisfiableError(`key "${authMethod.kid}" no longer available or compatible`);
 	}
 
 	return () => createClientCredentials(key, clientId, serverMetadata.issuer);

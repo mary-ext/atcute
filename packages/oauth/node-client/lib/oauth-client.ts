@@ -23,7 +23,11 @@ import {
 
 import { nanoid } from 'nanoid';
 
-import { OAuthCallbackError, TokenRevokedError } from './errors.ts';
+import {
+	AuthMethodUnsatisfiableError,
+	OAuthCallbackError,
+	TokenRevokedError,
+} from './errors.ts';
 import type { OAuthServerAgent } from './oauth-server-agent.ts';
 import { OAuthServerFactory } from './oauth-server-factory.ts';
 import { OAuthSession } from './oauth-session.ts';
@@ -520,9 +524,17 @@ export class OAuthClient implements Disposable {
 
 		const { dpopKey, authMethod, tokenSet } = await this.sessionGetter.getSession(sessionId, refresh);
 
-		const server = await this.serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
-			noCache: refresh === true,
-		});
+		let server: OAuthServerAgent;
+		try {
+			server = await this.serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
+				noCache: refresh === true,
+			});
+		} catch (err) {
+			if (err instanceof AuthMethodUnsatisfiableError) {
+				await this.sessionGetter.deleteStored(sessionId, err, tokenSet.sub);
+			}
+			throw err;
+		}
 
 		return this.createSession(server, tokenSet.sub, sessionId);
 	}
