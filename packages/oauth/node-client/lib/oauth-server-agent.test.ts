@@ -204,6 +204,33 @@ describe('OAuthServerAgent', () => {
 			expect(result.refresh_token).toBe('new-refresh-123');
 		});
 
+		it('should retain previous refresh_token if AS omits refresh_token in response', async () => {
+			const mockFetch = vi.fn().mockResolvedValue(
+				createMockResponse(200, {
+					access_token: 'new-access-123',
+					token_type: 'DPoP',
+					expires_in: 3600,
+					scope: 'atproto',
+					sub: TEST_DID,
+				}),
+			);
+
+			const agent = await createServerAgent({ mockFetch });
+
+			const result = await agent.refresh({
+				iss: 'https://auth.example.com',
+				sub: TEST_DID,
+				aud: 'https://pds.example.com',
+				scope: 'atproto',
+				access_token: 'old-access',
+				refresh_token: 'kept-refresh',
+				token_type: 'DPoP',
+			});
+
+			expect(result.access_token).toBe('new-access-123');
+			expect(result.refresh_token).toBe('kept-refresh');
+		});
+
 		it('should throw TokenRefreshError if no refresh token', async () => {
 			const agent = await createServerAgent({ mockFetch: vi.fn() });
 
