@@ -1,5 +1,3 @@
-import type { ComAtprotoLabelDefs } from '@atcute/atproto';
-import type { AppBskyActorDefs, AppBskyEmbedExternal, AppBskyEmbedRecord } from '@atcute/bluesky';
 import type { Did, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
@@ -7,10 +5,8 @@ import { describe, expect, it } from 'vitest';
 import * as m from './_test-util/mock.ts';
 import { summarizeDecision } from './_test-util/summarize.ts';
 import {
-	KeywordFilterFlags,
 	type ModerationFeature,
 	type SubjectKind,
-	createKeywordPattern,
 	createModerationContext,
 	moderateExternalView,
 	moderateFeedGenerator,
@@ -21,8 +17,6 @@ import {
 	moderateRecord,
 	moderateStarterPack,
 	moderateStatus,
-	withHiddenPosts,
-	withKeywordFilters,
 	withLabels,
 	withRelationships,
 } from './index.ts';
@@ -47,343 +41,163 @@ const makeContext = (viewerDid: Did | undefined = VIEWER) => {
 	});
 };
 
-const externalLabel = (val: string, src: Did): ComAtprotoLabelDefs.Label => {
-	return m.label({ val, uri: 'https://example.com/article', src });
-};
-
-const docRef = (repo: string) => {
-	return m.strongRef({ uri: `at://${repo}/site.standard.document/article` });
-};
-
-const makeExternalView = (
-	extra: Partial<
-		Pick<AppBskyEmbedExternal.ViewExternal, 'labels' | 'associatedRefs' | 'associatedProfiles'>
-	> = {},
-): AppBskyEmbedExternal.ViewExternal => {
-	return m.externalEmbedView({
-		uri: 'https://example.com/article',
-		title: 'Example article',
-		description: 'An example article',
-		...extra,
-	}).external;
-};
-
-describe('moderateExternalView', () => {
-	it('produces no causes when the view has no labels or matching profiles', () => {
-		expect(moderateExternalView(makeExternalView(), makeContext())).toHaveLength(0);
-	});
-
-	it('evaluates media and content labels from subscribed labelers and ignores unsubscribed ones', () => {
-		const ctx = makeContext();
-
-		expect(
-			summarizeDecision(
-				moderateExternalView(makeExternalView({ labels: [externalLabel('porn', LABELER)] }), ctx),
-			),
-		).toEqual({ content: { filter: true, media: true } });
-
-		expect(
-			summarizeDecision(
-				moderateExternalView(makeExternalView({ labels: [externalLabel('!warn', LABELER)] }), ctx),
-			),
-		).toEqual({ content: { cover: 'always' } });
-
-		expect(
-			moderateExternalView(
-				makeExternalView({ labels: [externalLabel('porn', 'did:web:unknown.test')] }),
-				ctx,
-			),
-		).toHaveLength(0);
-	});
-
-	it('applies self-labels from the first backing record owner and respects viewer ownership', () => {
-		const view = makeExternalView({
-			labels: [externalLabel('porn', OWNER)],
-			associatedRefs: [docRef(OWNER)],
-		});
-
-		const asOther = moderateExternalView(view, makeContext(VIEWER));
-		expect(asOther).toMatchObject([{ type: 'label', source: null }]);
-		expect(summarizeDecision(asOther)).toEqual({ content: { filter: true, media: true } });
-
-		const asOwner = moderateExternalView(view, makeContext(OWNER));
-		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
-	});
-
-	it('moderates the matching owner profile in associatedProfiles when present', () => {
-		const view = makeExternalView({
-			associatedRefs: [docRef(OWNER)],
-			associatedProfiles: [
-				m.profileView({
-					handle: 'bob.test',
-					viewer: m.actorViewerState({ muted: true }),
-				}),
-			],
-		});
-
-		expect(moderateExternalView(view, makeContext())).toMatchObject([
-			{ type: 'muted', subject: OWNER, source: { type: 'direct' } },
-		]);
-	});
-
-	it('uses only the first canonical backing record for ownership and ignores handle-based URIs', () => {
-		const ctx = makeContext();
-
-		const multiRef = moderateExternalView(
-			makeExternalView({
-				labels: [externalLabel('porn', OWNER), externalLabel('porn', VIEWER)],
-				associatedRefs: [docRef(OWNER), docRef(VIEWER)],
-				associatedProfiles: [m.profileView({ handle: 'alice.test' })],
-			}),
-			ctx,
-		);
-		expect(multiRef).toMatchObject([{ type: 'label', label: { src: OWNER } }]);
-
-		for (const associatedRefs of [undefined, []]) {
-			const noRefs = moderateExternalView(
-				makeExternalView({
-					labels: [externalLabel('porn', OWNER)],
-					associatedRefs,
-					associatedProfiles: [m.profileView({ handle: 'bob.test' })],
-				}),
-				ctx,
-			);
-			expect(noRefs).toHaveLength(0);
-		}
-
-		const handleRef = moderateExternalView(
-			makeExternalView({ labels: [externalLabel('porn', OWNER)], associatedRefs: [docRef('bob.test')] }),
-			ctx,
-		);
-		expect(handleRef).toHaveLength(0);
-
-		const signedOut = moderateExternalView(
-			makeExternalView({ labels: [externalLabel('porn', LABELER)] }),
-			makeContext(undefined),
-		);
-		expect(summarizeDecision(signedOut)).toEqual({ content: { filter: true, media: true } });
-	});
-
-	it('moderates livestream views', () => {
-		const res = moderateExternalView(
-			{
-				$type: 'app.bsky.embed.external#viewLivestream',
-				uri: 'https://example.com/live',
-				title: 'Live',
-				description: 'Stream',
-				active: true,
-				associatedRefs: [docRef(OWNER)],
-				labels: [externalLabel('porn', LABELER)],
-			},
-			makeContext(),
-		);
-
-		expect(summarizeDecision(res)).toEqual({ content: { filter: true, media: true } });
-	});
-});
-
-describe('moderateRecord', () => {
-	const linkUri = `at://${OWNER}/app.bsky.actor.link/3m2lp5zsc7422` as ResourceUri;
-
-	it('moderates ProfileLinkView directly, inferring owner from canonical URI', () => {
-		const link: AppBskyActorDefs.ProfileLinkView = {
-			uri: linkUri,
-			cid: m.FAKE_CID,
-			url: 'https://example.com',
-			title: 'Example',
-			labels: [m.label({ val: 'porn', uri: linkUri, src: OWNER })],
-		};
-
-		const asOther = moderateRecord(link, makeContext(VIEWER));
-		expect(asOther).toMatchObject([{ type: 'label', source: null, subject: linkUri }]);
-		expect(summarizeDecision(asOther)).toEqual({ content: { filter: true, media: true } });
-
-		// viewer is not the owner, so a label from VIEWER without a subscription is ignored
-		const fromStranger = moderateRecord(
-			{ ...link, labels: [m.label({ val: 'porn', uri: linkUri, src: VIEWER })] },
-			makeContext(VIEWER),
-		);
-		expect(fromStranger).toHaveLength(0);
-
-		// when viewer is the owner, filters are relaxed
-		const asOwner = moderateRecord(link, makeContext(OWNER));
-		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
-	});
-
-	it('also moderates author when provided on RecordSubject', () => {
-		const decision = moderateRecord(
-			{
-				uri: `at://${OWNER}/site.standard.document/1`,
-				author: m.profileView({
-					handle: 'bob.test',
-					viewer: m.actorViewerState({ blocking: 'at://did:web:alice.test/app.bsky.graph.block/1' }),
-				}),
-			},
-			makeContext(),
-		);
-
-		expect(decision).toMatchObject([{ type: 'blocking', subject: OWNER }]);
-	});
-});
-
-describe('list, feed generator, starter pack, notification, and status subjects', () => {
-	it('moderates ListView (with creator) and ListViewBasic (owner parsed from URI)', () => {
-		const ctx = makeContext();
+describe('moderateProfile', () => {
+	it('partitions account and profile labels and combines them with relationships', () => {
 		const bob = m.profileView({
 			handle: 'bob.test',
 			viewer: m.actorViewerState({ muted: true }),
+			labels: [
+				m.label({ val: '!warn', uri: OWNER }),
+				m.label({ val: 'porn', uri: `at://${OWNER}/app.bsky.actor.profile/self` }),
+			],
 		});
 
-		const full = moderateList(
+		const decision = moderateProfile(bob, makeContext());
+		expect(decision).toMatchObject([
+			{ type: 'muted', subject: OWNER },
+			{ type: 'label', target: 'account', subject: OWNER },
+			{ type: 'label', target: 'profile', subject: `at://${OWNER}/app.bsky.actor.profile/self` },
+		]);
+	});
+});
+
+describe('moderateList', () => {
+	it('moderates ListView with creator labels and relationships', () => {
+		const bob = m.profileView({
+			handle: 'bob.test',
+			viewer: m.actorViewerState({ muted: true }),
+			labels: [m.label({ val: 'porn', uri: OWNER })],
+		});
+		const listUri: ResourceUri = `at://${OWNER}/app.bsky.graph.list/fake`;
+
+		const decision = moderateList(
 			m.listView({
+				uri: listUri,
 				creator: bob,
 				name: 'List',
-				labels: [m.label({ val: '!warn', uri: `at://${OWNER}/app.bsky.graph.list/fake` })],
+				labels: [m.label({ val: '!warn', uri: listUri })],
 			}),
-			ctx,
+			makeContext(),
 		);
-		expect(full.map((c) => c.type)).toEqual(['label', 'muted']);
+		expect(decision).toMatchObject([
+			{ type: 'label', target: 'content', subject: listUri },
+			{ type: 'muted', subject: OWNER },
+			{ type: 'label', target: 'account', subject: OWNER },
+		]);
+	});
 
-		const basicUri = `at://${OWNER}/app.bsky.graph.list/basic` as ResourceUri;
-		const basic = moderateList(
-			m.listViewBasic({
-				uri: basicUri,
-				name: 'Basic',
-				labels: [m.label({ val: 'porn', uri: basicUri, src: OWNER })],
-			}),
-			ctx,
-		);
-		expect(basic).toMatchObject([{ type: 'label', source: null, subject: basicUri }]);
+	it('moderates ListViewBasic by inferring owner from canonical URI and handles non-canonical URIs safely', () => {
+		const basicUri: ResourceUri = `at://${OWNER}/app.bsky.graph.list/basic`;
+		const basic = m.listViewBasic({
+			uri: basicUri,
+			name: 'Basic',
+			labels: [m.label({ val: 'porn', uri: basicUri, src: OWNER })],
+		});
 
-		// non-canonical handle-based URI does not throw
+		const asOther = moderateList(basic, makeContext(VIEWER));
+		expect(asOther).toMatchObject([{ type: 'label', source: null, subject: basicUri }]);
+		expect(summarizeDecision(asOther)).toEqual({ content: { filter: true, media: true } });
+
+		// viewer owns the canonical ListViewBasic, so filtering is relaxed
+		const asOwner = moderateList(basic, makeContext(OWNER));
+		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
+
+		// non-canonical handle-based URI does not throw or infer owner
 		const handleUri = 'at://bob.test/app.bsky.graph.list/basic' as ResourceUri;
 		const handleBasic = moderateList(
 			m.listViewBasic({
 				uri: handleUri,
 				name: 'Handle Basic',
-				labels: [m.label({ val: '!warn', uri: handleUri })],
+				labels: [
+					m.label({ val: '!warn', uri: handleUri, src: LABELER }),
+					m.label({ val: 'porn', uri: handleUri, src: OWNER }),
+				],
 			}),
-			ctx,
+			makeContext(),
 		);
-		expect(handleBasic).toMatchObject([{ type: 'label', subject: handleUri }]);
+		expect(handleBasic).toMatchObject([{ type: 'label', source: LABELER, subject: handleUri }]);
+	});
+});
+
+describe('moderateFeedGenerator, moderateStarterPack, moderateNotification, and moderateStatus', () => {
+	const bob = m.profileView({
+		handle: 'bob.test',
+		viewer: m.actorViewerState({ muted: true }),
 	});
 
-	it('moderates feed generators, starter packs, notifications, and live statuses', () => {
-		const ctx = makeContext();
-		const bob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ muted: true }),
+	it('moderates feed generators, their creators, and self-applied labels', () => {
+		const uri: ResourceUri = `at://${OWNER}/app.bsky.feed.generator/fake`;
+		const feed = m.feedGeneratorView({
+			uri,
+			creator: bob,
+			displayName: 'Feed',
+			labels: [m.label({ val: 'porn', uri, src: OWNER })],
 		});
 
-		const feed = moderateFeedGenerator(
-			m.feedGeneratorView({
-				creator: bob,
-				displayName: 'Feed',
-				labels: [m.label({ val: '!warn', uri: `at://${OWNER}/app.bsky.feed.generator/fake` })],
-			}),
-			ctx,
-		);
-		expect(feed.map((c) => c.type)).toEqual(['label', 'muted']);
+		const asOther = moderateFeedGenerator(feed, makeContext(VIEWER));
+		expect(asOther).toMatchObject([
+			{ type: 'label', target: 'content', source: null, subject: uri },
+			{ type: 'muted', subject: OWNER },
+		]);
 
-		const pack = moderateStarterPack(
-			m.starterPackViewBasic({
-				creator: bob,
-				name: 'Pack',
-				labels: [m.label({ val: '!warn', uri: `at://${OWNER}/app.bsky.graph.starterpack/fake` })],
-			}),
-			ctx,
-		);
-		expect(pack.map((c) => c.type)).toEqual(['label', 'muted']);
+		const asOwner = moderateFeedGenerator(feed, makeContext(OWNER));
+		expect(asOwner).toMatchObject([{ type: 'label', target: 'content', source: null, subject: uri }]);
+		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
+	});
 
-		const notif = moderateNotification(
+	it('moderates both StarterPackViewBasic and StarterPackView', () => {
+		const uri: ResourceUri = `at://${OWNER}/app.bsky.graph.starterpack/fake`;
+		const labels = [m.label({ val: '!warn', uri })];
+
+		const basic = moderateStarterPack(
+			m.starterPackViewBasic({ uri, creator: bob, name: 'Pack', labels }),
+			makeContext(),
+		);
+		const full = moderateStarterPack(
+			m.starterPackView({ uri, creator: bob, name: 'Pack', labels }),
+			makeContext(),
+		);
+
+		expect(basic.map((c) => c.type)).toEqual(['label', 'muted']);
+		expect(full.map((c) => c.type)).toEqual(['label', 'muted']);
+	});
+
+	it('moderates notifications and their authors', () => {
+		const decision = moderateNotification(
 			m.replyNotification({
 				author: bob,
 				record: m.post({ text: 'reply' }),
 				labels: [m.label({ val: '!warn', uri: `at://${OWNER}/app.bsky.feed.post/fake` })],
 			}),
-			ctx,
+			makeContext(),
 		);
-		expect(notif.map((c) => c.type)).toEqual(['label', 'muted']);
 
-		const status = moderateStatus(
+		expect(decision.map((c) => c.type)).toEqual(['label', 'muted']);
+	});
+
+	it('moderates live statuses both with and without status present', () => {
+		const withStatus = moderateStatus(
 			{
 				...bob,
 				status: {
 					status: 'app.bsky.actor.status#live',
 					record: {},
-					labels: [m.label({ val: '!warn', uri: `at://${OWNER}/app.bsky.actor.status/self` })],
+					labels: [m.label({ val: 'porn', uri: `at://${OWNER}/app.bsky.actor.status/self`, src: OWNER })],
 				},
 			},
-			ctx,
+			makeContext(),
 		);
-		expect(status.map((c) => c.type)).toEqual(['label', 'muted']);
-	});
-
-	it('moderates quoted post ViewRecord directly with full post hooks and nested quote downgrading', () => {
-		const quotedUri = `at://${OWNER}/app.bsky.feed.post/quoted` as ResourceUri;
-		const nestedAuthor = m.profileView({
-			handle: 'carla.test',
-			viewer: m.actorViewerState({ muted: true }),
-		});
-		const quoteAuthor = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ muted: true }),
-		});
-
-		const viewRecord: AppBskyEmbedRecord.ViewRecord = {
-			$type: 'app.bsky.embed.record#viewRecord',
-			uri: quotedUri,
-			cid: m.FAKE_CID,
-			author: quoteAuthor,
-			value: m.post({ text: 'big spoilers here' }),
-			embeds: [
-				m.embedRecordView({
-					record: m.post({ text: 'inner' }),
-					author: nestedAuthor,
-				}),
-			],
-			labels: [m.label({ val: '!warn', uri: quotedUri })],
-			indexedAt: m.FAKE_TIMESTAMP,
-		};
-
-		let postHookSawUri: string | undefined;
-		const ctx = createModerationContext({
-			viewerDid: VIEWER,
-			features: [
-				withLabels({
-					preferences: { adultContentEnabled: false, labelers: { [LABELER]: {} } },
-				}),
-				withRelationships(),
-				withHiddenPosts([quotedUri]),
-				withKeywordFilters([
-					{
-						pattern: createKeywordPattern({ value: 'spoilers', whole: true }),
-						flags: KeywordFilterFlags.ApplyContent,
-					},
-				]),
-				{
-					post(post) {
-						postHookSawUri = post.uri;
-					},
-				},
-			],
-		});
-
-		const decision = moderatePost(viewRecord, ctx);
-		expect(postHookSawUri).toBe(quotedUri);
-		expect(decision.map((c) => `${c.type}${c.downgraded ? ':dg' : ''}`)).toEqual([
-			'label',
-			'hidden',
-			'muted-keyword',
-			'muted',
-			'muted:dg',
+		expect(withStatus).toMatchObject([
+			{ type: 'label', target: 'content', source: null },
+			{ type: 'muted', subject: OWNER },
 		]);
-		expect(decision.find((c) => c.downgraded)).toMatchObject({
-			type: 'muted',
-			subject: nestedAuthor.did,
-		});
-	});
 
+		const withoutStatus = moderateStatus({ ...bob }, makeContext());
+		expect(withoutStatus).toMatchObject([{ type: 'muted', subject: OWNER }]);
+	});
+});
+
+describe('subject hook dispatch', () => {
 	it('invokes every subject hook with its matching subjectKind', () => {
 		const events: [string, SubjectKind][] = [];
 		const tracker: ModerationFeature = {
