@@ -212,7 +212,9 @@ describe('sessions', () => {
 
 			const stale = await makeSession({ expires_at: Date.now() - 1_000 });
 			storeSession(TEST_DID, stale);
-			await expect(getSession(TEST_DID)).rejects.toThrow('web locks api is unavailable');
+			await expect(getSession(TEST_DID)).rejects.toThrow(
+				'Web Locks API is unavailable, a secure context is required',
+			);
 		});
 
 		it('throws TokenRefreshError when session is missing or deleted while waiting on lock', async () => {

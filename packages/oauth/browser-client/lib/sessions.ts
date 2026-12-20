@@ -30,7 +30,7 @@ const RECONCILE_TIMEOUT = 2_000;
 const getLockManager = (): LockManager => {
 	const locks = globalThis.navigator?.locks as LockManager | undefined;
 	if (locks === undefined) {
-		throw new Error(`web locks api is unavailable, a secure context is required`);
+		throw new Error(`Web Locks API is unavailable, a secure context is required`);
 	}
 
 	return locks;
