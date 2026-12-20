@@ -11,23 +11,21 @@ import {
 import { NodeDnsHandleResolver } from '@atcute/identity-resolver-node';
 import { isActorIdentifier } from '@atcute/lexicons/syntax';
 import {
-	AuthMethodUnsatisfiableError,
 	type AuthorizeTarget,
 	type ClientAssertionPrivateJwk,
 	MemoryStore,
 	OAuthCallbackError,
 	OAuthClient,
 	type StoredState,
-	TokenInvalidError,
-	TokenRefreshError,
-	TokenRevokedError,
+	isSessionInvalidError,
 } from '@atcute/oauth-node-client';
 
 import { type Context, Hono } from 'hono';
-import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import { nanoid } from 'nanoid';
 
 const SESSION_COOKIE = 'atcute_oauth_sid';
+const STATE_COOKIE = 'atcute_oauth_state';
 
 const ONE_MINUTE_MS = 60_000;
 const TEN_MINUTES_MS = 10 * ONE_MINUTE_MS;
@@ -172,15 +170,6 @@ const setSessionId = async (c: Context, sessionId: string, secure: boolean): Pro
 	});
 };
 
-const isSessionInvalidError = (err: unknown): boolean => {
-	return (
-		err instanceof TokenRefreshError ||
-		err instanceof TokenRevokedError ||
-		err instanceof TokenInvalidError ||
-		err instanceof AuthMethodUnsatisfiableError
-	);
-};
-
 const clearSessionId = (c: Context, secure: boolean): void => {
 	deleteCookie(c, SESSION_COOKIE, {
 		httpOnly: true,
@@ -280,10 +269,18 @@ app.post('/oauth/login', async (c) => {
 			);
 		}
 
-		const { url } = await oauth.authorize({
+		const { url, stateId } = await oauth.authorize({
 			target,
 			scope: 'atproto',
 			state: { startedAt: Date.now() },
+		});
+
+		setCookie(c, STATE_COOKIE, stateId, {
+			httpOnly: true,
+			secure: publicUrl.protocol === 'https:',
+			sameSite: 'Lax',
+			maxAge: 600,
+			path: '/oauth/callback',
 		});
 
 		return c.redirect(url.href, 302);
@@ -294,10 +291,21 @@ app.post('/oauth/login', async (c) => {
 
 app.get('/oauth/callback', async (c) => {
 	try {
+		const secure = publicUrl.protocol === 'https:';
+		const expectedState = getCookie(c, STATE_COOKIE);
+		deleteCookie(c, STATE_COOKIE, {
+			httpOnly: true,
+			secure,
+			sameSite: 'Lax',
+			path: '/oauth/callback',
+		});
+
 		const params = new URL(c.req.url).searchParams;
 
-		const { session } = await oauth.callback(params);
-		await setSessionId(c, session.sessionId, publicUrl.protocol === 'https:');
+		const { session } = await oauth.callback(params, {
+			expectedState: expectedState ?? '',
+		});
+		await setSessionId(c, session.sessionId, secure);
 
 		return c.redirect('/protected', 302);
 	} catch (err) {

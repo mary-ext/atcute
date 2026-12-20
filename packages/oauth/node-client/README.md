@@ -193,11 +193,22 @@ app.get('/jwks.json', (c) => c.json(oauth.jwks));
 
 ### start authorization
 
+bind the returned `stateId` to the browser in a short-lived `HttpOnly` cookie so `/oauth/callback`
+can guard against login CSRF:
+
 ```ts
 app.get('/login', async (c) => {
-	const { url } = await oauth.authorize({
+	const { url, stateId } = await oauth.authorize({
 		target: { type: 'account', identifier: 'mary.my.id' },
 		state: { returnTo: '/protected' },
+	});
+
+	setCookie(c, 'oauth_state', stateId, {
+		httpOnly: true,
+		secure: true,
+		sameSite: 'Lax',
+		maxAge: 600,
+		path: '/oauth/callback',
 	});
 
 	return c.redirect(url.toString());
@@ -206,13 +217,19 @@ app.get('/login', async (c) => {
 
 ### handle the callback
 
-pass the callback query params to `callback()`. if your framework only gives you a path, combine it
-with your public origin (the same origin used in your `redirect_uri`):
+pass the callback query params and the cookie's `expectedState` to `callback()`. if your framework
+only gives you a path, combine it with your public origin (the same origin used in your
+`redirect_uri`):
 
 ```ts
 app.get('/oauth/callback', async (c) => {
+	const expectedState = getCookie(c, 'oauth_state');
+	deleteCookie(c, 'oauth_state', { path: '/oauth/callback' });
+
 	const callbackUrl = new URL(c.req.url);
-	const { session, state } = await oauth.callback(callbackUrl.searchParams);
+	const { session, state } = await oauth.callback(callbackUrl.searchParams, {
+		expectedState: expectedState ?? '',
+	});
 
 	// store session.did in your own cookie/session so you know who is signed in.
 	// oauth tokens are stored in your session store - don't store them elsewhere.
