@@ -16,6 +16,8 @@ export {
 	type ConfidentialClientMetadata,
 	type DiscoverablePublicClientMetadata,
 	type LoopbackClientMetadata,
+	type OAuthAuthorizationDetail,
+	type OAuthAuthorizationDetails,
 	type OAuthAuthorizationServerMetadata,
 	type OAuthClientMetadata,
 	type OAuthProtectedResourceMetadata,

@@ -13,6 +13,7 @@ import {
 	type AtprotoProtectedResourceMetadata,
 	type ConfidentialClientMetadata,
 	FALLBACK_ALG,
+	type OAuthAuthorizationDetails,
 	type OAuthClientMetadata,
 	type OAuthPrompt,
 	type OAuthResponseMode,
@@ -139,6 +140,14 @@ export interface AuthorizeOptions {
 	state?: unknown;
 	/** oidc prompt parameter (string or fallback list) */
 	prompt?: OAuthPromptInput | readonly OAuthPromptInput[];
+	/** oidc display parameter */
+	display?: 'page' | 'popup' | 'touch' | 'wap';
+	/** oidc ui_locales parameter (space-separated BCP 47 language tags) */
+	uiLocales?: string;
+	/** oidc max_age parameter (maximum authentication age in seconds) */
+	maxAge?: number;
+	/** RFC 9396 rich authorization details */
+	authorizationDetails?: OAuthAuthorizationDetails;
 	/** abort signal */
 	signal?: AbortSignal;
 }
@@ -335,7 +344,22 @@ export class OAuthClient implements Disposable {
 	 * @returns URL to redirect user to and state ID
 	 */
 	async authorize(options: AuthorizeOptions): Promise<AuthorizationResult> {
-		let { target, scope, state: userState, redirectUri, prompt, signal } = options;
+		let {
+			target,
+			scope,
+			state: userState,
+			redirectUri,
+			prompt,
+			display,
+			uiLocales,
+			maxAge,
+			authorizationDetails,
+			signal,
+		} = options;
+
+		if (maxAge !== undefined && (!Number.isInteger(maxAge) || maxAge < 0)) {
+			throw new RangeError(`maxAge must be a non-negative integer`);
+		}
 
 		if (scope !== undefined) {
 			scope = validateRequestedScope(scope, this.metadata.scope!);
@@ -397,6 +421,18 @@ export class OAuthClient implements Disposable {
 		}
 		if (resolvedPrompt) {
 			parParams.prompt = resolvedPrompt;
+		}
+		if (display !== undefined) {
+			parParams.display = display;
+		}
+		if (uiLocales !== undefined) {
+			parParams.ui_locales = uiLocales;
+		}
+		if (maxAge !== undefined) {
+			parParams.max_age = String(maxAge);
+		}
+		if (authorizationDetails !== undefined) {
+			parParams.authorization_details = JSON.stringify(authorizationDetails);
 		}
 
 		// push authorization request before writing state so a failed PAR leaves no orphaned state entry
