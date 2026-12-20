@@ -29,7 +29,7 @@ const FLAG_NO_SELF = 4;
 const FLAG_ADULT_ONLY = 8;
 const FLAG_UNAUTHENTICATED_ONLY = 16;
 
-/** bitmask flags for a moderation label definition */
+/** bitmask flags for a label definition */
 export const LabelFlags = {
 	/** no flags */
 	None: FLAG_NONE,
@@ -38,9 +38,9 @@ export const LabelFlags = {
 	NoOverride: FLAG_NO_OVERRIDE,
 	/** preference cannot be changed by the viewer */
 	NoConfigurable: FLAG_NO_CONFIGURABLE,
-	/** cannot be self-applied by the author */
+	/** ignored when self-applied by the author */
 	NoSelf: FLAG_NO_SELF,
-	/** requires adult content to be enabled */
+	/** requires adult content to be enabled; forced to hide otherwise */
 	AdultOnly: FLAG_ADULT_ONLY,
 	/** only applies when signed out */
 	UnauthenticatedOnly: FLAG_UNAUTHENTICATED_ONLY,
@@ -215,7 +215,7 @@ const computeLabelEffects = ({
 export interface LabelPreferences {
 	/** whether adult content is enabled */
 	adultContentEnabled: boolean;
-	/** global label preferences across labelers */
+	/** global label preferences across labelers and self-applied labels */
 	global?: Record<string, LabelPreference | undefined>;
 	/** subscribed labelers and their per-label overrides; unsubscribed labelers are ignored */
 	labelers: { [D in Did]?: Record<string, LabelPreference | undefined> };
@@ -269,7 +269,8 @@ const resolveActiveLabels = (labels: readonly Label[]): readonly Label[] => {
  * evaluates labels against the viewer's preferences and labeler definitions
  *
  * honors expiration (`exp`) and negation (`neg`), ignores unsubscribed labelers, and treats labels whose
- * `src` matches `scope.owner?.did` as self-applied.
+ * `src` matches `scope.owner?.did` as self-applied. viewer-owned subjects are never filtered or locked behind
+ * `noOverride`.
  *
  * @param options label preferences and custom definitions
  * @returns label moderation feature
@@ -400,6 +401,9 @@ export const lookupLabelDefinition = (
 /**
  * resolves the effective preference for a label definition
  *
+ * precedence: non-configurable default → adult-content gate → per-labeler override → global preference →
+ * definition default.
+ *
  * @param def label definition
  * @param preferences viewer's label preferences
  * @param labelerDid labeler DID for per-labeler overrides, omitted for self-applied labels
@@ -446,6 +450,11 @@ const getPrimarySubtag = (lang: string): string => {
  * picks the localized strings of a label definition best matching the preferred languages
  *
  * falls back to primary language subtag matches, then the first defined locale.
+ *
+ * @example
+ * 	if (cause.type === 'label') {
+ * 		const copy = getLabelStrings(cause.labelDef, navigator.languages);
+ * 	}
  *
  * @param def label definition
  * @param languages preferred BCP-47 language tags, most preferred first
@@ -506,6 +515,8 @@ const normalizeVisibility = (visibility: string | undefined): LabelPreference | 
 
 /**
  * interprets a single custom label value definition
+ *
+ * sets {@link LabelFlags.NoSelf} and defaults `defaultPref` to `'warn'` when omitted or unrecognized.
  *
  * @param def raw label value definition
  * @returns interpreted label definition
@@ -573,6 +584,8 @@ export const interpretLabelValueDefinition = (
 /**
  * interprets custom label definitions declared in a labeler's policies
  *
+ * skips definitions with invalid identifiers or not listed in `policies.labelValues`.
+ *
  * @param labeler detailed labeler view or service record
  * @returns interpreted label definitions keyed by identifier
  */
@@ -626,7 +639,7 @@ export const interpretLabelerDefinitions = (
 
 /** options for {@link interpretLabelPreferences} */
 export interface InterpretLabelPreferencesOptions {
-	/** labelers that always apply regardless of user subscriptions */
+	/** labelers that always apply regardless of viewer subscriptions */
 	appLabelers: readonly Did[];
 }
 

@@ -7,6 +7,8 @@ import { MUTE_EFFECTS } from './relationships.ts';
 /**
  * mutes accounts client-side in addition to AppView mutes
  *
+ * emits `muted` causes; skipped for the viewer's own account and subjects.
+ *
  * @param dids account DIDs to mute
  * @returns temporary mute moderation feature
  */

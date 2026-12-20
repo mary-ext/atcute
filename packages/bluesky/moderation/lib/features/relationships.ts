@@ -12,7 +12,9 @@ export const MUTE_EFFECTS: SurfaceEffects = {
 };
 
 /**
- * evaluates blocks and permanent mutes from `account.viewer`
+ * evaluates blocks and mutes from `account.viewer`
+ *
+ * emits `muted`, `blocking`, and `blocked-by` causes; skipped for the viewer's own account and subjects.
  *
  * @returns account relationship moderation feature
  */

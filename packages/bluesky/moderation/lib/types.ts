@@ -10,63 +10,63 @@ import type {
 } from '@atcute/bluesky';
 import type { Did, GenericUri, ResourceUri } from '@atcute/lexicons';
 
-/** moderation label from a labeler or author */
+/** moderation label */
 export type Label = ComAtprotoLabelDefs.Label;
 
 // #region surfaces
 
-/** whether a subject is shown in a listing or opened directly */
+/** display mode for UI resolution (`'list'` for listings, `'view'` for direct views) */
 export type DisplayMode = 'list' | 'view';
 
 /** badge severity shown on visible content or profiles */
 export type BadgeLevel = 'alert' | 'inform';
 
 /**
- * why a cover cannot be revealed by the viewer
+ * why a cover cannot be revealed by the viewer, in precedence order
  *
  * - `'forced'`: non-overridable label (e.g. `!hide`, `!no-unauthenticated`)
- * - `'adult'`: adult-only label while adult content is disabled
  * - `'blocked'`: block relationship
+ * - `'adult'`: adult-only label while adult content is disabled
  */
 export type NoOverrideReason = 'forced' | 'adult' | 'blocked';
 
 /** how a cause affects content surfaces (posts, lists, feeds, external embeds, records) */
 export interface ContentSurfaceEffects {
-	/** omit the subject from content lists */
+	/** omit from content lists */
 	filter?: boolean;
-	/** cover the content body in lists only, or in direct views too */
+	/** cover the content body in list mode only, or in view mode too */
 	cover?: 'list' | 'always';
 	/** cover embedded media (images, video) */
 	media?: boolean;
-	/** badges shown when the content is not covered (or after reveal) */
+	/** badges shown when not covered or after reveal */
 	badge?: {
-		/** badge in list views */
+		/** badge in list mode */
 		readonly list?: BadgeLevel;
-		/** badge in direct views */
+		/** badge in view mode */
 		readonly view?: BadgeLevel;
 	};
 }
 
 /** how a cause affects profile surfaces (accounts, profile cards, profile pages) */
 export interface ProfileSurfaceEffects {
-	/** omit the profile from profile lists */
+	/** omit from profile lists */
 	filter?: boolean;
-	/** cover the profile in lists only, or on the profile page too */
+	/** cover the profile in list mode only, or on profile pages too */
 	cover?: 'list' | 'always';
-	/** cover the profile's avatar and banner */
+	/** cover avatar and banner */
 	media?: boolean;
-	/** cover the profile's display name and bio */
+	/** cover display name and bio */
 	text?: boolean;
-	/** badges shown when the profile is not covered (or after reveal) */
+	/** badges shown when not covered or after reveal */
 	badge?: {
-		/** badge in list views */
+		/** badge in list mode */
 		readonly list?: BadgeLevel;
-		/** badge in direct views */
+		/** badge in view mode */
 		readonly view?: BadgeLevel;
 	};
 }
 
-/** how a moderation cause affects content and profile UI surfaces */
+/** how a moderation cause affects content and profile surfaces */
 export interface SurfaceEffects {
 	/** effects on content surfaces */
 	readonly content?: ContentSurfaceEffects;
@@ -78,13 +78,16 @@ export interface SurfaceEffects {
 
 // #region labels
 
-/** part of an account or content a label applies to */
+/**
+ * target scope a label applies to (`'account'` for DIDs, `'profile'` for profile records, `'content'` for
+ * other subjects)
+ */
 export type LabelTarget = 'account' | 'profile' | 'content';
 
-/** user preference for a label */
+/** viewer preference for a label */
 export type LabelPreference = 'ignore' | 'warn' | 'hide';
 
-/** how strongly a label blurs content */
+/** blur behavior of a label (`'forced'` is reserved for system labels) */
 export type BlurLevel = 'none' | 'media' | 'content' | 'forced';
 
 /** badge severity for a label */
@@ -104,7 +107,7 @@ export interface LabelLocale {
 export interface InterpretedLabelDefinition {
 	/** label identifier */
 	identifier: string;
-	/** default user preference */
+	/** default preference */
 	defaultPref: LabelPreference;
 	/** blur level */
 	blur: BlurLevel;
@@ -129,7 +132,7 @@ export interface KeywordFilter {
 	id?: string;
 	/** display label or original keyword */
 	name?: string;
-	/** timestamp in milliseconds after which the filter is ignored */
+	/** expiry timestamp in milliseconds; ignored once reached */
 	expiresAt?: number;
 	/** compiled regular expression */
 	pattern: RegExp;
@@ -143,7 +146,7 @@ export interface KeywordFilter {
 
 /** cause priority levels; lower values sort first */
 export const ModerationPriority = {
-	/** non-overridable labels and adult-only labels with adult content disabled */
+	/** non-overridable labels and adult-only labels when adult content is disabled */
 	Forced: 1,
 	/** labels set to hide */
 	Hide: 2,
@@ -155,7 +158,7 @@ export const ModerationPriority = {
 	WarnHigh: 5,
 	/** account mutes, keyword filters, and hidden posts */
 	Mute: 6,
-	/** warn labels that cover in lists or media only */
+	/** warn labels that cover only in list mode or on media */
 	WarnMedium: 7,
 	/** badge-only labels */
 	Inform: 8,
@@ -192,11 +195,11 @@ export interface LabelModerationCause extends ModerationCauseBase {
 	source: Did | null;
 	/** raw label */
 	label: Label;
-	/** interpreted definition for the label */
+	/** interpreted label definition */
 	labelDef: InterpretedLabelDefinition;
 	/** target the label was evaluated against */
 	target: LabelTarget;
-	/** resolved preference for the label */
+	/** resolved preference */
 	pref: LabelPreference;
 }
 
@@ -221,7 +224,7 @@ export interface MutedModerationCause extends ModerationCauseBase {
 	type: 'muted';
 	/** muted account DID */
 	subject: Did;
-	/** mute source: a mute list, direct account mute, or client-side temporary mute */
+	/** mute source: a mute list, direct mute, or client-side temporary mute */
 	source: { type: 'list'; list: AppBskyGraphDefs.ListViewBasic } | { type: 'direct' } | { type: 'temporary' };
 }
 
@@ -244,7 +247,14 @@ export interface HiddenModerationCause extends ModerationCauseBase {
 /**
  * maps cause discriminants to cause shapes
  *
- * augment this interface via module augmentation to type custom causes.
+ * augment this interface via module augmentation to register custom cause types.
+ *
+ * @example
+ * 	declare module '@atcute/bluesky-moderation' {
+ * 		interface ModerationCauseRegistry {
+ * 			'reply-hidden': ReplyHiddenCause;
+ * 		}
+ * 	}
  */
 export interface ModerationCauseRegistry {
 	label: LabelModerationCause;
@@ -261,7 +271,8 @@ export type ModerationCause = ModerationCauseRegistry[keyof ModerationCauseRegis
 /**
  * causes applying to a subject
  *
- * decisions are plain arrays and can be filtered or concatenated directly.
+ * plain arrays that can be filtered or concatenated directly; causes are sorted by priority when resolved via
+ * `resolveContent` or `resolveProfile`.
  */
 export type ModerationDecision = readonly ModerationCause[];
 
@@ -285,7 +296,7 @@ export interface StatusSubject extends AccountSubject {
 	status?: AppBskyActorDefs.StatusView;
 }
 
-/** external embed views that carry moderation labels */
+/** external embed view that carries moderation labels */
 export type ExternalViewSubject =
 	| AppBskyEmbedExternal.ViewArticle
 	| AppBskyEmbedExternal.ViewArticlePublication
@@ -310,7 +321,7 @@ export type PostSubject = AppBskyFeedDefs.PostView;
 
 /** arbitrary AT Protocol record subject */
 export interface RecordSubject {
-	/** record URI; its DID is used as the owner when canonical and `author` is omitted */
+	/** record URI; its repo DID is used as the owner when canonical and `author` is omitted */
 	uri: ResourceUri;
 	/** labels on the record */
 	labels?: readonly Label[];
@@ -342,19 +353,20 @@ export interface ModerationScope {
 	subjectKind: SubjectKind;
 	/** account owning this part (e.g. a quoted post's author), if known */
 	owner: AccountSubject | undefined;
-	/** whether this part belongs to the viewer */
+	/** whether `owner` is the viewer */
 	isMe: boolean;
 	/**
 	 * whether the top-level subject belongs to the viewer
 	 *
-	 * features check this to decide whether to suppress or relax restrictions on the viewer's own content.
+	 * differs from `isMe` for embedded subjects (e.g. a quoted post by someone else inside the viewer's own
+	 * post has `isMe: false` and `isOwnSubject: true`).
 	 */
 	isOwnSubject: boolean;
 }
 
 /** context metadata passed to label hooks */
 export interface LabelScope extends ModerationScope {
-	/** target the labels apply to */
+	/** target scope the labels apply to */
 	target: LabelTarget;
 }
 
@@ -364,29 +376,106 @@ export type CauseSink = (cause: ModerationCause) => void;
 /**
  * composable moderation capability whose hooks are invoked by subject functions
  *
- * hooks are responsible for honoring `scope.isOwnSubject` (and `scope.isMe` for `account`) when a rule should
+ * hooks are responsible for honoring `scope.isOwnSubject` (and `scope.isMe` in `account`) when a rule should
  * not restrict the viewer's own content.
+ *
+ * @example
+ * 	const withHiddenReplies = (uris: ReadonlySet<ResourceUri>): ModerationFeature => ({
+ * 		post(post, scope, sink) {
+ * 			if (!scope.isOwnSubject && uris.has(post.uri)) {
+ * 				sink({
+ * 					type: 'reply-hidden',
+ * 					subject: post.uri,
+ * 					priority: ModerationPriority.Mute,
+ * 					effects: { content: { filter: true, cover: 'always' } },
+ * 					noOverride: false,
+ * 					downgraded: false,
+ * 				});
+ * 			}
+ * 		},
+ * 	});
  */
 export interface ModerationFeature {
-	/** called for labels attached to a subject or account */
+	/**
+	 * called for labels attached to a subject or account
+	 *
+	 * @param labels labels to evaluate
+	 * @param scope scope including label target
+	 * @param sink callback to emit causes
+	 */
 	labels?(labels: readonly Label[], scope: LabelScope, sink: CauseSink): void;
-	/** called for an account associated with a subject, including quoted post authors */
+	/**
+	 * called for an account associated with a subject, including quoted post authors
+	 *
+	 * @param account account to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	account?(account: AccountSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for the top-level post being moderated (not for quoted posts) */
+	/**
+	 * called for the top-level post being moderated (including a quoted post passed directly to `moderatePost`,
+	 * but not nested quotes)
+	 *
+	 * @param post post to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	post?(post: PostSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for a user list */
+	/**
+	 * called for a user list
+	 *
+	 * @param list list to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	list?(list: ListSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for a feed generator */
+	/**
+	 * called for a feed generator
+	 *
+	 * @param feed feed generator to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	feedGenerator?(feed: FeedGeneratorSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for a starter pack */
+	/**
+	 * called for a starter pack
+	 *
+	 * @param pack starter pack to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	starterPack?(pack: StarterPackSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for a notification */
+	/**
+	 * called for a notification
+	 *
+	 * @param notification notification to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	notification?(notification: NotificationSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for an external embed view */
+	/**
+	 * called for an external embed view
+	 *
+	 * @param view external embed view to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	externalView?(view: ExternalViewSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for an account live status */
+	/**
+	 * called for an account live status
+	 *
+	 * @param status account with live status to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	status?(status: StatusSubject, scope: ModerationScope, sink: CauseSink): void;
-	/** called for an arbitrary AT Protocol record */
+	/**
+	 * called for an arbitrary AT Protocol record
+	 *
+	 * @param record record subject to evaluate
+	 * @param scope moderation scope
+	 * @param sink callback to emit causes
+	 */
 	record?(record: RecordSubject, scope: ModerationScope, sink: CauseSink): void;
 }
 

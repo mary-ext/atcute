@@ -31,7 +31,7 @@ export type ContentModeration = ContentListModeration | ContentViewModeration;
 
 /** resolved moderation state for a directly viewed profile */
 export interface ProfileViewModeration {
-	/** cover for the profile screen, or null */
+	/** cover for the profile page, or null */
 	cover: Cover | null;
 	/** cover for avatar and banner, or null */
 	media: Cover | null;
@@ -191,6 +191,15 @@ function resolveSurface(
 /**
  * resolves a decision for a content surface
  *
+ * @example
+ * 	const ui = resolveContent(moderatePost(post, ctx), 'list');
+ * 	if (ui.filters.length > 0) {
+ * 		// omit from feed
+ * 	}
+ * 	if (ui.cover) {
+ * 		// render content warning cover
+ * 	}
+ *
  * @param decision causes to resolve
  * @param mode `'list'` for feeds and listings, `'view'` for direct views
  * @returns resolved content moderation state
@@ -299,6 +308,11 @@ export const getCoverKey = (cover: Cover): string => {
  *
  * deduplicates equivalent built-in causes (and shared custom cause references), sorts by priority, and keeps
  * the strictest `noOverride` reason (`'forced' > 'blocked' > 'adult'`).
+ *
+ * @example
+ * 	const postUi = resolveContent(moderatePost(post, ctx), 'view');
+ * 	const extUi = resolveContent(moderateExternalView(embed.external, ctx), 'view');
+ * 	const cardCover = mergeCovers(postUi.media, extUi.cover, extUi.media);
  *
  * @param covers covers to merge; falsy values are skipped
  * @returns merged cover, or null when no causes apply

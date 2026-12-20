@@ -26,7 +26,15 @@ const normalizePost = (post: PostSubject | AppBskyEmbedRecord.ViewRecord): PostS
 };
 
 /**
- * moderates a post (or quoted post record), its author, and its quoted post (as downgraded causes)
+ * moderates a post (or quoted post record), its author, and its quoted post
+ *
+ * causes from an embedded quoted post are included as downgraded (they filter lists, but do not cover or
+ * badge the quoting post); pass the embedded `ViewRecord` directly to moderate the quote card itself.
+ * external embed views are not moderated here; use `moderateExternalView`.
+ *
+ * @example
+ * 	const postDecision = moderatePost(post, ctx);
+ * 	const quoteDecision = moderatePost(quotedViewRecord, ctx);
  *
  * @param post post view or embedded record view to moderate
  * @param context moderation context

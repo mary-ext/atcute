@@ -2,7 +2,7 @@ import { extractDidFromUri, moderateSubject } from '../context.ts';
 import type { ModerationContext, ModerationDecision, RecordSubject } from '../types.ts';
 
 /**
- * moderates an arbitrary AT Protocol record by its labels and owner
+ * moderates an arbitrary AT Protocol record (such as a `ProfileLinkView`) by its labels and owner
  *
  * @param record record subject to moderate
  * @param context moderation context

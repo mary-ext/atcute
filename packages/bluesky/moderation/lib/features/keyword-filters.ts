@@ -60,6 +60,14 @@ const escapeRegExp = (str: string): string => {
 /**
  * compiles one or more keyword matchers into a case-insensitive regular expression
  *
+ * whitespace inside a keyword matches any whitespace run; empty inputs produce a never-matching pattern.
+ *
+ * @example
+ * 	const pattern = createKeywordPattern([
+ * 		{ value: 'spoiler', whole: true },
+ * 		{ value: 'spoilers', whole: true },
+ * 	]);
+ *
  * @param matchers keyword matchers to compile
  * @returns compiled regular expression
  */
@@ -164,11 +172,11 @@ export const interpretKeywordFilters = (preferences: AppBskyActorDefs.Preference
 
 /** input for {@link matchKeywordFilters} */
 export interface KeywordInput {
-	/** text to test against content filters */
+	/** text to test against {@link KeywordFilterFlags.ApplyContent} filters */
 	text: string;
 	/** hashtags and outline tags */
 	tags?: readonly string[];
-	/** author, used to honor `NoFollowing` */
+	/** author, used to honor {@link KeywordFilterFlags.NoFollowing} */
 	actor?: AccountSubject;
 }
 
@@ -211,6 +219,8 @@ const matchKeywordFiltersAt = (
 
 /**
  * tests arbitrary text and tags against keyword filters outside of a post
+ *
+ * skips expired filters and honors {@link KeywordFilterFlags.NoFollowing} when `actor` is provided.
  *
  * @param filters compiled keyword filters
  * @param input text, tags, and optional author
@@ -273,6 +283,8 @@ const selectFilterSet = (compiled: CompiledKeywordFilters, isFollowing: boolean)
 /**
  * filters posts and external views whose text, tags, alt text, link cards, or embedded records match a
  * keyword filter
+ *
+ * skipped for viewer-owned subjects (`scope.isOwnSubject`).
  *
  * @param filters compiled keyword filters
  * @returns keyword filter moderation feature

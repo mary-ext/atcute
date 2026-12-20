@@ -4,6 +4,8 @@ import type { ExternalViewSubject, ModerationContext, ModerationDecision } from 
 /**
  * moderates an external embed view and its backing owner profile, when present in `associatedProfiles`
  *
+ * `moderatePost` does not evaluate labels on external embed views; combine covers with `mergeCovers`.
+ *
  * @param view external embed view to moderate
  * @param context moderation context
  * @returns moderation decision

@@ -4,6 +4,8 @@ import type { ListSubject, ModerationContext, ModerationDecision } from '../type
 /**
  * moderates a user list and its creator, when present
  *
+ * `ListViewBasic` has no `creator`, so its owner DID is derived from `list.uri`.
+ *
  * @param list list view to moderate
  * @param context moderation context
  * @returns moderation decision

@@ -33,6 +33,17 @@ export interface CreateModerationContextOptions {
 /**
  * composes features into an immutable moderation context
  *
+ * @example
+ * 	const ctx = createModerationContext({
+ * 		viewerDid: 'did:plc:...',
+ * 		features: [
+ * 			withLabels({ preferences: labelPrefs, definitions: labelDefs }),
+ * 			withRelationships(),
+ * 			withHiddenPosts(hiddenPosts),
+ * 			withKeywordFilters(keywordFilters),
+ * 		],
+ * 	});
+ *
  * @param options viewer DID and features to enable
  * @returns moderation context
  */
@@ -49,7 +60,8 @@ export const createModerationContext = ({
 /**
  * returns a copy of a decision with every cause marked as downgraded
  *
- * downgraded causes still filter lists, but never produce covers or badges.
+ * downgraded causes still filter lists, but never produce covers or badges. useful when folding an embedded
+ * subject's decision into its parent.
  *
  * @param decision causes to downgrade
  * @returns downgraded decision
