@@ -186,6 +186,8 @@ export interface CallbackOptions {
 	 * prevent login CSRF attacks
 	 */
 	expectedState?: string;
+	/** abort signal */
+	signal?: AbortSignal;
 }
 
 export interface CallbackResult {
@@ -201,6 +203,13 @@ export interface RestoreOptions {
 	 * return session even if stale
 	 */
 	refresh?: boolean | 'auto';
+	/** abort signal */
+	signal?: AbortSignal;
+}
+
+export interface RevokeOptions {
+	/** abort signal */
+	signal?: AbortSignal;
 }
 
 export interface FetchClientMetadataOptions {
@@ -495,7 +504,7 @@ export class OAuthClient implements Disposable {
 		}
 
 		// push authorization request before writing state so a failed PAR leaves no orphaned state entry
-		const parResponse = await server.pushAuthorizationRequest(parParams);
+		const parResponse = await server.pushAuthorizationRequest(parParams, { signal });
 
 		// store authorization state
 		const storedState: StoredState = {
@@ -527,6 +536,9 @@ export class OAuthClient implements Disposable {
 	 * @returns session and user state
 	 */
 	async callback(params: URLSearchParams, options?: CallbackOptions): Promise<CallbackResult> {
+		const signal = options?.signal;
+		signal?.throwIfAborted();
+
 		if (params.has('response')) {
 			throw new OAuthCallbackError('invalid_request', 'JARM response mode is not supported');
 		}
@@ -541,12 +553,12 @@ export class OAuthClient implements Disposable {
 			throw new OAuthCallbackError('invalid_request', 'missing state parameter');
 		}
 
-		const storedState = await this.stateStore.get(stateParam);
 		// verify user-agent-bound state before touching stateStore to prevent login CSRF and probing
 		if (options?.expectedState !== undefined && !timingSafeEqualString(stateParam, options.expectedState)) {
 			throw new OAuthCallbackError('invalid_request', 'state mismatch', stateParam);
 		}
 
+		const storedState = await this.stateStore.get(stateParam, { signal });
 		if (!storedState) {
 			throw new OAuthCallbackError('invalid_request', 'unknown state', stateParam);
 		}
@@ -573,6 +585,7 @@ export class OAuthClient implements Disposable {
 			storedState.issuer,
 			storedState.authMethod,
 			storedState.dpopKey,
+			{ signal },
 		);
 
 		// validate iss parameter (RFC 9207 - mix-up attack prevention)
@@ -586,7 +599,9 @@ export class OAuthClient implements Disposable {
 
 		// exchange code for tokens
 		const redirectUri = options?.redirectUri ?? storedState.redirectUri;
-		const tokenSet = await server.exchangeCode(codeParam, storedState.pkceVerifier, redirectUri);
+		const tokenSet = await server.exchangeCode(codeParam, storedState.pkceVerifier, redirectUri, {
+			signal,
+		});
 
 		// verify expected sub if we resolved one
 		if (storedState.sub && tokenSet.sub !== storedState.sub) {
@@ -657,13 +672,20 @@ export class OAuthClient implements Disposable {
 	 */
 	async restore(sessionId: string, options?: RestoreOptions): Promise<OAuthSession> {
 		const refresh = options?.refresh ?? 'auto';
+		const signal = options?.signal;
 
-		const { dpopKey, authMethod, tokenSet, clientId } = await this.sessionGetter.getSession(sessionId, refresh);
+		const { dpopKey, authMethod, tokenSet, clientId } = await this.sessionGetter.getSession(
+			sessionId,
+			refresh,
+			{ signal },
+		);
 
 		let server: OAuthServerAgent;
 		try {
 			server = await this.serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
 				noCache: refresh === true,
+				allowStale: refresh === false,
+				signal,
 				clientId,
 			});
 		} catch (err) {
@@ -680,11 +702,15 @@ export class OAuthClient implements Disposable {
 	 * revokes and deletes a session.
 	 *
 	 * @param sessionId session ID (user's DID by default)
+	 * @param options revoke options
 	 */
-	async revoke(sessionId: string): Promise<void> {
+	async revoke(sessionId: string, options?: RevokeOptions): Promise<void> {
+		const signal = options?.signal;
+		signal?.throwIfAborted();
+
 		let session: StoredSession | undefined;
 		try {
-			session = await this.sessionGetter.getStored(sessionId);
+			session = await this.sessionGetter.getStored(sessionId, { signal });
 		} catch (err) {
 			if (err instanceof TokenInvalidError) {
 				return;
@@ -708,9 +734,9 @@ export class OAuthClient implements Disposable {
 				session.tokenSet.iss,
 				session.authMethod,
 				session.dpopKey,
-				{ clientId: session.clientId },
+				{ signal, clientId: session.clientId },
 			);
-			await server.revoke(session.tokenSet.refresh_token ?? session.tokenSet.access_token);
+			await server.revoke(session.tokenSet.refresh_token ?? session.tokenSet.access_token, { signal });
 		} catch {
 			// ignore revocation errors (e.g. rotated key or unreachable AS)
 		}

@@ -52,7 +52,7 @@ export class OAuthServerFactory {
 		issuer: string,
 		authMethod: ClientAuthMethod,
 		dpopKey: DpopPrivateJwk,
-		options?: { signal?: AbortSignal; noCache?: boolean; clientId?: string },
+		options?: { signal?: AbortSignal; noCache?: boolean; allowStale?: boolean; clientId?: string },
 	): Promise<OAuthServerAgent> {
 		const serverMetadata = await this.resolver.authorizationServerResolver.resolve(issuer, options);
 		return this.fromMetadata(serverMetadata, authMethod, dpopKey, options?.clientId);

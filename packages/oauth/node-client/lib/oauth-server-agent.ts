@@ -59,6 +59,11 @@ export interface OAuthServerAgentOptions {
 	fetch?: typeof globalThis.fetch;
 }
 
+export interface ServerRequestOptions {
+	/** abort signal */
+	signal?: AbortSignal;
+}
+
 /**
  * handles OAuth operations with an authorization server.
  *
@@ -114,15 +119,16 @@ export class OAuthServerAgent {
 	 * revokes a token (access or refresh).
 	 *
 	 * @param token token to revoke
+	 * @param options request options
 	 */
-	async revoke(token: string): Promise<void> {
+	async revoke(token: string, options?: ServerRequestOptions): Promise<void> {
 		const endpoint = this.serverMetadata.revocation_endpoint;
 		if (!endpoint) {
 			return;
 		}
 
 		try {
-			const response = await this.request(endpoint, { token });
+			const response = await this.request(endpoint, { token }, options?.signal);
 			await response.body?.cancel();
 		} catch {
 			// ignore revocation errors
@@ -135,21 +141,30 @@ export class OAuthServerAgent {
 	 * @param code authorization code from callback
 	 * @param codeVerifier PKCE code verifier
 	 * @param redirectUri redirect URI used in authorization request
+	 * @param options request options
 	 * @returns token set with verified subject
 	 */
-	async exchangeCode(code: string, codeVerifier: string, redirectUri: string): Promise<TokenSet> {
+	async exchangeCode(
+		code: string,
+		codeVerifier: string,
+		redirectUri: string,
+		options?: ServerRequestOptions,
+	): Promise<TokenSet> {
 		const now = Date.now();
 
-		const tokenResponse = await this.requestToken({
-			grant_type: 'authorization_code',
-			redirect_uri: redirectUri,
-			code,
-			code_verifier: codeVerifier,
-		});
+		const tokenResponse = await this.requestToken(
+			{
+				grant_type: 'authorization_code',
+				redirect_uri: redirectUri,
+				code,
+				code_verifier: codeVerifier,
+			},
+			options?.signal,
+		);
 
 		try {
 			// IMPORTANT: verify that the subject's issuer matches this server
-			const aud = await this.verifyIssuer(tokenResponse.sub);
+			const aud = await this.verifyIssuer(tokenResponse.sub, options?.signal);
 
 			return {
 				iss: this.issuer,
@@ -174,16 +189,20 @@ export class OAuthServerAgent {
 	 * refreshes an existing token set.
 	 *
 	 * @param tokenSet current token set
+	 * @param options request options
 	 * @returns new token set
 	 * @throws {TokenRefreshError} if no refresh token or refresh fails
 	 */
-	async refresh(tokenSet: TokenSet): Promise<TokenSet> {
+	async refresh(tokenSet: TokenSet, options?: ServerRequestOptions): Promise<TokenSet> {
 		if (!tokenSet.refresh_token) {
 			throw new TokenRefreshError(tokenSet.sub, 'no refresh token available');
 		}
 
 		// verify issuer BEFORE refresh to avoid unnecessary requests
-		const aud = await this.verifyIssuer(tokenSet.sub);
+		const aud = await this.verifyIssuer(tokenSet.sub, options?.signal);
+
+		// stop checking signal after this point — refresh tokens are single-use
+		options?.signal?.throwIfAborted();
 
 		const now = Date.now();
 
@@ -216,11 +235,15 @@ export class OAuthServerAgent {
 	 * sends a pushed authorization request (PAR).
 	 *
 	 * @param params authorization request parameters
+	 * @param options request options
 	 * @returns PAR response with request_uri
 	 */
-	async pushAuthorizationRequest(params: Record<string, string>): Promise<OAuthParResponse> {
+	async pushAuthorizationRequest(
+		params: Record<string, string>,
+		options?: ServerRequestOptions,
+	): Promise<OAuthParResponse> {
 		const endpoint = this.serverMetadata.pushed_authorization_request_endpoint;
-		const { json } = await processParResponse(await this.request(endpoint, params));
+		const { json } = await processParResponse(await this.request(endpoint, params, options?.signal));
 		return json;
 	}
 
@@ -230,13 +253,17 @@ export class OAuthServerAgent {
 	 * this is a critical security check per atproto OAuth spec.
 	 *
 	 * @param sub user's DID
+	 * @param signal abort signal
 	 * @returns user's PDS URL
 	 * @throws if issuer doesn't match
 	 */
-	private async verifyIssuer(sub: Did): Promise<string> {
+	private async verifyIssuer(sub: Did, signal?: AbortSignal): Promise<string> {
+		const timeout = AbortSignal.timeout(10_000);
+		const combined = signal !== undefined ? AbortSignal.any([signal, timeout]) : timeout;
+
 		const resolved = await this.oauthResolver.resolveFromIdentity(sub, {
 			noCache: true,
-			signal: AbortSignal.timeout(10_000),
+			signal: combined,
 		});
 
 		if (this.issuer !== resolved.metadata.issuer) {
@@ -249,9 +276,12 @@ export class OAuthServerAgent {
 	}
 
 	/** makes a token endpoint request. */
-	private async requestToken(params: Record<string, string | undefined>): Promise<AtprotoOAuthTokenResponse> {
+	private async requestToken(
+		params: Record<string, string | undefined>,
+		signal?: AbortSignal,
+	): Promise<AtprotoOAuthTokenResponse> {
 		const endpoint = this.serverMetadata.token_endpoint;
-		const { json } = await processTokenResponse(await this.request(endpoint, params));
+		const { json } = await processTokenResponse(await this.request(endpoint, params, signal));
 		return json;
 	}
 
@@ -279,7 +309,11 @@ export class OAuthServerAgent {
 	}
 
 	/** sends an authenticated request; throws on non-2xx responses. */
-	private async request(endpoint: string, params: Record<string, string | undefined>): Promise<Response> {
+	private async request(
+		endpoint: string,
+		params: Record<string, string | undefined>,
+		signal?: AbortSignal,
+	): Promise<Response> {
 		const { origin } = new URL(endpoint);
 		const htu = buildHtu(endpoint);
 
@@ -304,6 +338,7 @@ export class OAuthServerAgent {
 					DPoP: proof,
 				},
 				body,
+				signal,
 				// the DPoP proof is bound to this endpoint, so a redirect target could never accept it
 				redirect: 'manual',
 			});

@@ -8,6 +8,14 @@ import type { OAuthServerAgent } from './oauth-server-agent.ts';
 import type { SessionGetter } from './session-getter.ts';
 import type { StoredSession } from './types/sessions.ts';
 
+/** options for {@link OAuthSession.getTokenInfo}. */
+export interface GetTokenInfoOptions {
+	/** 'auto' (default): refresh if token is stale, true: force refresh even if not stale, false: don't refresh */
+	refresh?: boolean | 'auto';
+	/** abort signal */
+	signal?: AbortSignal;
+}
+
 /** token information for external use. */
 export interface TokenInfo {
 	/** token expiration time */
@@ -91,11 +99,14 @@ export class OAuthSession implements FetchHandlerObject {
 	 * gets the current stored session, verifying subject ownership.
 	 *
 	 * @param refresh true to force refresh, false to allow stale, 'auto' for normal
-	 * @param staleAccessToken if set, refresh only while stored session still has this access token
+	 * @param options additional retrieval options
 	 * @returns current stored session
 	 */
-	private async getSessionData(refresh: boolean | 'auto', staleAccessToken?: string): Promise<StoredSession> {
-		const session = await this.sessionGetter.getSession(this.sessionId, refresh, staleAccessToken);
+	private async getSessionData(
+		refresh: boolean | 'auto',
+		options?: { staleAccessToken?: string; signal?: AbortSignal },
+	): Promise<StoredSession> {
+		const session = await this.sessionGetter.getSession(this.sessionId, refresh, options);
 		if (session.tokenSet.sub !== this.sub) {
 			throw new TokenInvalidError(this.sub, `stored session sub mismatch`, {
 				sessionId: this.sessionId,
@@ -108,11 +119,14 @@ export class OAuthSession implements FetchHandlerObject {
 	/**
 	 * gets information about the current token.
 	 *
-	 * @param refresh true to force refresh, false to allow stale, 'auto' for normal
+	 * @param options refresh mode (`true`, `false`, `'auto'`) or options object
 	 * @returns token information
 	 */
-	async getTokenInfo(refresh: boolean | 'auto' = 'auto'): Promise<TokenInfo> {
-		const { tokenSet } = await this.getSessionData(refresh);
+	async getTokenInfo(options?: boolean | 'auto' | GetTokenInfoOptions): Promise<TokenInfo> {
+		const refresh = typeof options === 'object' ? (options.refresh ?? 'auto') : (options ?? 'auto');
+		const signal = typeof options === 'object' ? options.signal : undefined;
+
+		const { tokenSet } = await this.getSessionData(refresh, { signal });
 		const expiresAt = tokenSet.expires_at != null ? new Date(tokenSet.expires_at) : undefined;
 
 		return {
@@ -127,9 +141,14 @@ export class OAuthSession implements FetchHandlerObject {
 		};
 	}
 
-	/** signs out and revokes the session. */
-	async signOut(): Promise<void> {
-		const stored = await this.sessionGetter.getStored(this.sessionId);
+	/**
+	 * signs out and revokes the session.
+	 *
+	 * @param options revoke options
+	 */
+	async signOut(options?: { signal?: AbortSignal }): Promise<void> {
+		const signal = options?.signal;
+		const stored = await this.sessionGetter.getStored(this.sessionId, { signal });
 		if (stored === undefined) {
 			return;
 		}
@@ -141,7 +160,7 @@ export class OAuthSession implements FetchHandlerObject {
 			this.sub,
 		);
 
-		await this.server.revoke(stored.tokenSet.refresh_token ?? stored.tokenSet.access_token);
+		await this.server.revoke(stored.tokenSet.refresh_token ?? stored.tokenSet.access_token, { signal });
 	}
 
 	/**
@@ -154,8 +173,10 @@ export class OAuthSession implements FetchHandlerObject {
 	 * @returns fetch response
 	 */
 	async handle(pathname: string, init?: RequestInit): Promise<Response> {
+		const signal = init?.signal ?? undefined;
+
 		// try with current token (auto-refresh if stale)
-		const { tokenSet } = await this.getSessionData('auto');
+		const { tokenSet } = await this.getSessionData('auto', { signal });
 
 		const serviceOrigin = new URL(tokenSet.aud).origin;
 		const initialUrl = new URL(pathname, serviceOrigin);
@@ -180,7 +201,10 @@ export class OAuthSession implements FetchHandlerObject {
 		// refresh only if the stored session still carries the rejected access token
 		let freshTokenSet: StoredSession['tokenSet'];
 		try {
-			({ tokenSet: freshTokenSet } = await this.getSessionData('auto', tokenSet.access_token));
+			({ tokenSet: freshTokenSet } = await this.getSessionData('auto', {
+				staleAccessToken: tokenSet.access_token,
+				signal,
+			}));
 		} catch {
 			// refresh failed, return original response
 			return initialResponse;

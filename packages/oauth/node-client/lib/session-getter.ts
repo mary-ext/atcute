@@ -115,7 +115,7 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 				opts.signal?.throwIfAborted();
 
 				try {
-					const newTokenSet = await server.refresh(tokenSet);
+					const newTokenSet = await server.refresh(tokenSet, { signal: opts.signal });
 
 					if (tokenSet.sub !== newTokenSet.sub) {
 						throw new TokenRefreshError(tokenSet.sub, 'token set sub mismatch after refresh', {
@@ -350,17 +350,19 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 	 *
 	 * @param sessionId session ID (user's DID by default)
 	 * @param refresh true to force refresh, false to allow stale, 'auto' for normal behavior
-	 * @param staleAccessToken if set, refresh only while stored session still has this access token
+	 * @param options additional retrieval options
 	 * @returns session data
 	 */
 	async getSession(
 		sessionId: string,
 		refresh: boolean | 'auto' = 'auto',
-		staleAccessToken?: string,
+		options?: { staleAccessToken?: string; signal?: AbortSignal },
 	): Promise<StoredSession> {
+		const staleAccessToken = options?.staleAccessToken;
 		return this.get(sessionId, {
 			noCache: refresh === true,
 			allowStale: refresh === false,
+			signal: options?.signal,
 			isStale:
 				staleAccessToken !== undefined
 					? (session) => session.tokenSet.access_token === staleAccessToken
@@ -369,7 +371,8 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 	}
 
 	override async get(sessionId: string, options?: GetCachedOptions<StoredSession>): Promise<StoredSession> {
-		const signal = options?.signal ?? AbortSignal.timeout(30_000);
+		const timeout = AbortSignal.timeout(30_000);
+		const signal = options?.signal !== undefined ? AbortSignal.any([options.signal, timeout]) : timeout;
 
 		let session: StoredSession;
 		if (this.requestLock) {

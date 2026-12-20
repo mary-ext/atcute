@@ -38,10 +38,11 @@ export {
 	type OAuthClientStores,
 	type PublicOAuthClientOptions,
 	type RestoreOptions,
+	type RevokeOptions,
 	type SessionIdGenerator,
 } from './oauth-client.ts';
 
-export { OAuthSession, type TokenInfo } from './oauth-session.ts';
+export { OAuthSession, type GetTokenInfoOptions, type TokenInfo } from './oauth-session.ts';
 export type {
 	SessionDeletedEvent,
 	SessionEvent,
