@@ -1,7 +1,7 @@
 import { type Did, isDid } from './did.ts';
 import { type Nsid, isNsid } from './nsid.ts';
 import { type RecordKey, isRecordKey } from './record-key.ts';
-import { AT_URI_MAX_LENGTH, isValidAtUriFragment } from './utils/at-uri-fragment.ts';
+import { AT_URI_MAX_LENGTH, isValidAtUriFragmentEscapes } from './utils/at-uri-fragment.ts';
 
 /**
  * represents a reference to an AT Protocol space (`at:space/{spaceDid}/{spaceType}/{skey}`).
@@ -60,7 +60,6 @@ export type ParsedSpaceResourceUri =
 			fragment: string | undefined;
 	  };
 
-const SPACE_URI_PREFIX = 'at:space/';
 const SPACE_PREFIX_LEN = 9;
 
 // minimum space ref is `at:space/did:a:b/a.b.c/x` (24 chars)
@@ -73,6 +72,9 @@ const SPACE_RECORD_URI_MIN_LENGTH = SPACE_REF_MIN_LENGTH + 1 + 7 + 1 + 5 + 1 + 1
 // space ref + `/` + DID (2048) + `/` + NSID (317) + `/` + rkey (512)
 const SPACE_RECORD_URI_MAX_LENGTH = SPACE_REF_MAX_LENGTH + 1 + 2048 + 1 + 317 + 1 + 512;
 
+const SPACE_URI_RE =
+	/^at:space\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)(?:\/([^/?#]+)\/([^/?#]+)\/([^/?#]+))?(?:#(\/[a-zA-Z0-9._~:@!$&%')(*+,;=\-[\]/]*))?$/;
+
 /**
  * checks if a value is a valid {@link SpaceRef} (`at:space/{spaceDid}/{spaceType}/{skey}`).
  *
@@ -83,40 +85,20 @@ const SPACE_RECORD_URI_MAX_LENGTH = SPACE_REF_MAX_LENGTH + 1 + 2048 + 1 + 317 + 
  */
 // #__NO_SIDE_EFFECTS__
 export const isSpaceRef = (input: unknown): input is SpaceRef => {
-	if (typeof input !== 'string') {
+	if (
+		typeof input !== 'string' ||
+		input.length < SPACE_REF_MIN_LENGTH ||
+		input.length > SPACE_REF_MAX_LENGTH
+	) {
 		return false;
 	}
 
-	const len = input.length;
-	if (len < SPACE_REF_MIN_LENGTH || len > SPACE_REF_MAX_LENGTH) {
+	const match = SPACE_URI_RE.exec(input);
+	if (match === null || match[4] !== undefined || match[7] !== undefined) {
 		return false;
 	}
 
-	if (!input.startsWith(SPACE_URI_PREFIX)) {
-		return false;
-	}
-
-	const s1 = input.indexOf('/', SPACE_PREFIX_LEN);
-	if (s1 === -1) {
-		return false;
-	}
-
-	const s2 = input.indexOf('/', s1 + 1);
-	if (s2 === -1) {
-		return false;
-	}
-
-	// reject extra segments (including space record URIs and trailing slashes)
-	if (input.indexOf('/', s2 + 1) !== -1) {
-		return false;
-	}
-
-	const spaceDid = input.substring(SPACE_PREFIX_LEN, s1);
-	const spaceType = input.substring(s1 + 1, s2);
-	// any `#` or `?` falls into skey and is rejected by isRecordKey
-	const skey = input.substring(s2 + 1);
-
-	return isDid(spaceDid) && isNsid(spaceType) && isRecordKey(skey);
+	return isDid(match[1]) && isNsid(match[2]) && isRecordKey(match[3]);
 };
 
 /**
@@ -129,23 +111,16 @@ export const isSpaceRef = (input: unknown): input is SpaceRef => {
 // #__NO_SIDE_EFFECTS__
 export const parseSpaceRef = (input: string): ParsedSpaceRef => {
 	const len = input.length;
-	if (len < SPACE_REF_MIN_LENGTH || len > SPACE_REF_MAX_LENGTH || !input.startsWith(SPACE_URI_PREFIX)) {
+	if (len < SPACE_REF_MIN_LENGTH || len > SPACE_REF_MAX_LENGTH) {
 		throw new SyntaxError(`invalid space-ref: ${input}`);
 	}
 
-	const s1 = input.indexOf('/', SPACE_PREFIX_LEN);
-	if (s1 === -1) {
+	const match = SPACE_URI_RE.exec(input);
+	if (match === null || match[4] !== undefined || match[7] !== undefined) {
 		throw new SyntaxError(`invalid space-ref: ${input}`);
 	}
 
-	const s2 = input.indexOf('/', s1 + 1);
-	if (s2 === -1 || input.indexOf('/', s2 + 1) !== -1) {
-		throw new SyntaxError(`invalid space-ref: ${input}`);
-	}
-
-	const spaceDid = input.substring(SPACE_PREFIX_LEN, s1);
-	const spaceType = input.substring(s1 + 1, s2);
-	const skey = input.substring(s2 + 1);
+	const [, spaceDid, spaceType, skey] = match;
 
 	if (!isDid(spaceDid)) {
 		throw new SyntaxError(`invalid spaceDid in space-ref: ${spaceDid}`);
@@ -186,62 +161,26 @@ export const formatSpaceRef = (spaceDid: Did, spaceType: Nsid, skey: RecordKey):
  */
 // #__NO_SIDE_EFFECTS__
 export const isSpaceRecordUri = (input: unknown): input is SpaceRecordUri => {
-	if (typeof input !== 'string') {
+	if (
+		typeof input !== 'string' ||
+		input.length < SPACE_RECORD_URI_MIN_LENGTH ||
+		input.length > SPACE_RECORD_URI_MAX_LENGTH
+	) {
 		return false;
 	}
 
-	const len = input.length;
-	if (len < SPACE_RECORD_URI_MIN_LENGTH || len > SPACE_RECORD_URI_MAX_LENGTH) {
+	const match = SPACE_URI_RE.exec(input);
+	if (match === null || match[4] === undefined || match[7] !== undefined) {
 		return false;
 	}
-
-	if (!input.startsWith(SPACE_URI_PREFIX)) {
-		return false;
-	}
-
-	const s1 = input.indexOf('/', SPACE_PREFIX_LEN);
-	if (s1 === -1) {
-		return false;
-	}
-
-	const s2 = input.indexOf('/', s1 + 1);
-	if (s2 === -1) {
-		return false;
-	}
-
-	const s3 = input.indexOf('/', s2 + 1);
-	if (s3 === -1) {
-		return false;
-	}
-
-	const s4 = input.indexOf('/', s3 + 1);
-	if (s4 === -1) {
-		return false;
-	}
-
-	const s5 = input.indexOf('/', s4 + 1);
-	if (s5 === -1) {
-		return false;
-	}
-
-	if (input.indexOf('/', s5 + 1) !== -1) {
-		return false;
-	}
-
-	const spaceDid = input.substring(SPACE_PREFIX_LEN, s1);
-	const spaceType = input.substring(s1 + 1, s2);
-	const skey = input.substring(s2 + 1, s3);
-	const repo = input.substring(s3 + 1, s4);
-	const collection = input.substring(s4 + 1, s5);
-	const rkey = input.substring(s5 + 1);
 
 	return (
-		isDid(spaceDid) &&
-		isNsid(spaceType) &&
-		isRecordKey(skey) &&
-		isDid(repo) &&
-		isNsid(collection) &&
-		isRecordKey(rkey)
+		isDid(match[1]) &&
+		isNsid(match[2]) &&
+		isRecordKey(match[3]) &&
+		isDid(match[4]) &&
+		isNsid(match[5]) &&
+		isRecordKey(match[6])
 	);
 };
 
@@ -255,45 +194,16 @@ export const isSpaceRecordUri = (input: unknown): input is SpaceRecordUri => {
 // #__NO_SIDE_EFFECTS__
 export const parseSpaceRecordUri = (input: string): ParsedSpaceRecordUri => {
 	const len = input.length;
-	if (
-		len < SPACE_RECORD_URI_MIN_LENGTH ||
-		len > SPACE_RECORD_URI_MAX_LENGTH ||
-		!input.startsWith(SPACE_URI_PREFIX)
-	) {
+	if (len < SPACE_RECORD_URI_MIN_LENGTH || len > SPACE_RECORD_URI_MAX_LENGTH) {
 		throw new SyntaxError(`invalid space-record-uri: ${input}`);
 	}
 
-	const s1 = input.indexOf('/', SPACE_PREFIX_LEN);
-	if (s1 === -1) {
+	const match = SPACE_URI_RE.exec(input);
+	if (match === null || match[4] === undefined || match[7] !== undefined) {
 		throw new SyntaxError(`invalid space-record-uri: ${input}`);
 	}
 
-	const s2 = input.indexOf('/', s1 + 1);
-	if (s2 === -1) {
-		throw new SyntaxError(`invalid space-record-uri: ${input}`);
-	}
-
-	const s3 = input.indexOf('/', s2 + 1);
-	if (s3 === -1) {
-		throw new SyntaxError(`invalid space-record-uri: ${input}`);
-	}
-
-	const s4 = input.indexOf('/', s3 + 1);
-	if (s4 === -1) {
-		throw new SyntaxError(`invalid space-record-uri: ${input}`);
-	}
-
-	const s5 = input.indexOf('/', s4 + 1);
-	if (s5 === -1 || input.indexOf('/', s5 + 1) !== -1) {
-		throw new SyntaxError(`invalid space-record-uri: ${input}`);
-	}
-
-	const spaceDid = input.substring(SPACE_PREFIX_LEN, s1);
-	const spaceType = input.substring(s1 + 1, s2);
-	const skey = input.substring(s2 + 1, s3);
-	const repo = input.substring(s3 + 1, s4);
-	const collection = input.substring(s4 + 1, s5);
-	const rkey = input.substring(s5 + 1);
+	const [, spaceDid, spaceType, skey, repo, collection, rkey] = match;
 
 	if (!isDid(spaceDid)) {
 		throw new SyntaxError(`invalid spaceDid in space-record-uri: ${spaceDid}`);
@@ -354,22 +264,24 @@ export const formatSpaceRecordUri = (
  */
 // #__NO_SIDE_EFFECTS__
 export const isSpaceResourceUri = (input: unknown): input is SpaceResourceUri => {
-	if (typeof input !== 'string') {
+	if (typeof input !== 'string' || input.length < SPACE_REF_MIN_LENGTH || input.length > AT_URI_MAX_LENGTH) {
 		return false;
 	}
 
-	const len = input.length;
-	if (len < SPACE_REF_MIN_LENGTH || len > AT_URI_MAX_LENGTH || !input.startsWith(SPACE_URI_PREFIX)) {
+	const match = SPACE_URI_RE.exec(input);
+	if (match === null) {
 		return false;
 	}
 
-	const hash = input.indexOf('#', SPACE_PREFIX_LEN);
-	if (hash !== -1 && !isValidAtUriFragment(input, hash)) {
-		return false;
-	}
+	const [, spaceDid, spaceType, skey, repo, collection, rkey, fragment] = match;
 
-	const body = hash === -1 ? input : input.substring(0, hash);
-	return isSpaceRef(body) || isSpaceRecordUri(body);
+	return (
+		(fragment === undefined || isValidAtUriFragmentEscapes(fragment)) &&
+		isDid(spaceDid) &&
+		isNsid(spaceType) &&
+		isRecordKey(skey) &&
+		(repo === undefined || (isDid(repo) && isNsid(collection) && isRecordKey(rkey)))
+	);
 };
 
 /**
@@ -382,58 +294,57 @@ export const isSpaceResourceUri = (input: unknown): input is SpaceResourceUri =>
 // #__NO_SIDE_EFFECTS__
 export const parseSpaceResourceUri = (input: string): ParsedSpaceResourceUri => {
 	const len = input.length;
-	if (len < SPACE_REF_MIN_LENGTH || len > AT_URI_MAX_LENGTH || !input.startsWith(SPACE_URI_PREFIX)) {
+	if (len < SPACE_REF_MIN_LENGTH || len > AT_URI_MAX_LENGTH) {
 		throw new SyntaxError(`invalid space-at-uri: ${input}`);
 	}
 
-	const hash = input.indexOf('#', SPACE_PREFIX_LEN);
-	let fragment: string | undefined;
-
-	if (hash !== -1) {
-		if (!isValidAtUriFragment(input, hash)) {
-			throw new SyntaxError(`invalid fragment in space-at-uri: ${input}`);
-		}
-
-		fragment = input.substring(hash + 1);
+	const match = SPACE_URI_RE.exec(input);
+	if (match === null) {
+		throw new SyntaxError(`invalid space-at-uri: ${input}`);
 	}
 
-	const body = hash === -1 ? input : input.substring(0, hash);
+	const [, spaceDid, spaceType, skey, repo, collection, rkey, fragment] = match;
 
-	// count slashes after `at:space/` to distinguish 3-segment space ref from 6-segment space record URI
-	let slashes = 0;
-	for (let idx = SPACE_PREFIX_LEN; idx < body.length; idx++) {
-		if (body.charCodeAt(idx) === 0x2f) {
-			slashes++;
-		}
+	if (fragment !== undefined && !isValidAtUriFragmentEscapes(fragment)) {
+		throw new SyntaxError(`invalid fragment in space-at-uri: ${input}`);
 	}
 
-	if (slashes === 2) {
-		const parsed = parseSpaceRef(body);
+	if (!isDid(spaceDid)) {
+		throw new SyntaxError(`invalid spaceDid in space-at-uri: ${spaceDid}`);
+	}
+
+	if (!isNsid(spaceType)) {
+		throw new SyntaxError(`invalid spaceType in space-at-uri: ${spaceType}`);
+	}
+
+	if (!isRecordKey(skey)) {
+		throw new SyntaxError(`invalid skey in space-at-uri: ${skey}`);
+	}
+
+	if (repo === undefined) {
 		return {
 			type: 'space',
-			spaceDid: parsed.spaceDid,
-			spaceType: parsed.spaceType,
-			skey: parsed.skey,
+			spaceDid,
+			spaceType,
+			skey,
 			repo: undefined,
 			collection: undefined,
 			rkey: undefined,
-			fragment: fragment,
+			fragment,
 		};
 	}
 
-	if (slashes === 5) {
-		const parsed = parseSpaceRecordUri(body);
-		return {
-			type: 'space',
-			spaceDid: parsed.spaceDid,
-			spaceType: parsed.spaceType,
-			skey: parsed.skey,
-			repo: parsed.repo,
-			collection: parsed.collection,
-			rkey: parsed.rkey,
-			fragment: fragment,
-		};
+	if (!isDid(repo)) {
+		throw new SyntaxError(`invalid repo in space-at-uri: ${repo}`);
 	}
 
-	throw new SyntaxError(`invalid space-at-uri: ${input}`);
+	if (!isNsid(collection)) {
+		throw new SyntaxError(`invalid collection in space-at-uri: ${collection}`);
+	}
+
+	if (!isRecordKey(rkey)) {
+		throw new SyntaxError(`invalid rkey in space-at-uri: ${rkey}`);
+	}
+
+	return { type: 'space', spaceDid, spaceType, skey, repo, collection, rkey, fragment };
 };

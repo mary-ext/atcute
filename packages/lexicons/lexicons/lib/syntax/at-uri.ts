@@ -8,11 +8,7 @@ import {
 	isSpaceResourceUri,
 	parseSpaceResourceUri,
 } from './space-uri.ts';
-import {
-	AT_URI_MAX_LENGTH,
-	isValidAtUriFragment,
-	isValidAtUriFragmentEscapes,
-} from './utils/at-uri-fragment.ts';
+import { AT_URI_MAX_LENGTH, isValidAtUriFragmentEscapes } from './utils/at-uri-fragment.ts';
 
 /**
  * represents a public AT Protocol URI, addressing an entire repository, a specific collection within a
@@ -82,73 +78,22 @@ const ATURI_RE =
  */
 // #__NO_SIDE_EFFECTS__
 export const isPublicResourceUri = (input: unknown): input is PublicResourceUri => {
-	if (typeof input !== 'string') {
+	if (typeof input !== 'string' || input.length < AT_URI_MIN_LENGTH || input.length > AT_URI_MAX_LENGTH) {
 		return false;
 	}
 
-	const len = input.length;
-	if (len < AT_URI_MIN_LENGTH || len > AT_URI_MAX_LENGTH) {
+	const match = ATURI_RE.exec(input);
+	if (match === null) {
 		return false;
 	}
 
-	if (
-		input.charCodeAt(0) !== 0x61 ||
-		input.charCodeAt(1) !== 0x74 ||
-		input.charCodeAt(2) !== 0x3a ||
-		input.charCodeAt(3) !== 0x2f ||
-		input.charCodeAt(4) !== 0x2f
-	) {
-		return false;
-	}
-
-	const hash = input.indexOf('#', 5);
-	const stop = hash === -1 ? len : hash;
-
-	if (hash !== -1 && !isValidAtUriFragment(input, hash)) {
-		return false;
-	}
-
-	const firstSlash = input.indexOf('/', 5);
-	let repoEnd = stop;
-	let collection: string | undefined;
-	let rkey: string | undefined;
-
-	if (firstSlash !== -1 && firstSlash < stop) {
-		repoEnd = firstSlash;
-
-		const collectionStart = firstSlash + 1;
-		if (collectionStart >= stop) {
-			return false;
-		}
-
-		const secondSlash = input.indexOf('/', collectionStart);
-		if (secondSlash !== -1 && secondSlash < stop) {
-			if (secondSlash === collectionStart || secondSlash + 1 >= stop) {
-				return false;
-			}
-
-			const thirdSlash = input.indexOf('/', secondSlash + 1);
-			if (thirdSlash !== -1 && thirdSlash < stop) {
-				return false;
-			}
-
-			collection = input.substring(collectionStart, secondSlash);
-			rkey = input.substring(secondSlash + 1, stop);
-		} else {
-			collection = input.substring(collectionStart, stop);
-		}
-	}
-
-	if (repoEnd <= 5) {
-		return false;
-	}
-
-	const repo = input.substring(5, repoEnd);
+	const [, r, c, k, f] = match;
 
 	return (
-		isActorIdentifier(repo) &&
-		(collection === undefined || isNsid(collection)) &&
-		(rkey === undefined || isRecordKey(rkey))
+		(f === undefined || isValidAtUriFragmentEscapes(f)) &&
+		isActorIdentifier(r) &&
+		(c === undefined || isNsid(c)) &&
+		(k === undefined || isRecordKey(k))
 	);
 };
 
@@ -171,10 +116,7 @@ export const parsePublicResourceUri = (input: string): ParsedPublicResourceUri =
 		throw new SyntaxError(`invalid at-uri: ${input}`);
 	}
 
-	const r = match[1]!;
-	const c = match[2];
-	const k = match[3];
-	const f = match[4];
+	const [, r, c, k, f] = match;
 
 	if (f !== undefined && !isValidAtUriFragmentEscapes(f)) {
 		throw new SyntaxError(`invalid fragment in at-uri: ${input}`);
@@ -247,42 +189,22 @@ export type ParsedCanonicalResourceUri = {
 
 // #__NO_SIDE_EFFECTS__
 export const isCanonicalResourceUri = (input: unknown): input is CanonicalResourceUri => {
-	if (typeof input !== 'string') {
-		return false;
-	}
-
-	const len = input.length;
-	if (len < CANONICAL_AT_URI_MIN_LENGTH || len > CANONICAL_AT_URI_MAX_LENGTH) {
-		return false;
-	}
-
-	// must start with "at://"
 	if (
-		input.charCodeAt(0) !== 0x61 ||
-		input.charCodeAt(1) !== 0x74 ||
-		input.charCodeAt(2) !== 0x3a ||
-		input.charCodeAt(3) !== 0x2f ||
-		input.charCodeAt(4) !== 0x2f
+		typeof input !== 'string' ||
+		input.length < CANONICAL_AT_URI_MIN_LENGTH ||
+		input.length > CANONICAL_AT_URI_MAX_LENGTH
 	) {
 		return false;
 	}
 
-	const firstSlash = input.indexOf('/', 5);
-	if (firstSlash === -1) {
+	const match = ATURI_RE.exec(input);
+	if (match === null) {
 		return false;
 	}
 
-	const secondSlash = input.indexOf('/', firstSlash + 1);
-	if (secondSlash === -1) {
-		return false;
-	}
+	const [, r, c, k, f] = match;
 
-	const repo = input.substring(5, firstSlash);
-	const collection = input.substring(firstSlash + 1, secondSlash);
-	// a canonical uri has no fragment; any '#' falls into the rkey and is rejected by isRecordKey
-	const rkey = input.substring(secondSlash + 1);
-
-	return isDid(repo) && isNsid(collection) && isRecordKey(rkey);
+	return f === undefined && isDid(r) && isNsid(c) && isRecordKey(k);
 };
 
 // #__NO_SIDE_EFFECTS__
