@@ -288,9 +288,14 @@ export class OAuthClient implements Disposable {
 		return this.keyset?.publicJwks;
 	}
 
-	/** adds a listener for session events (updated, deleted). */
-	addEventListener(listener: SessionEventListener): void {
-		this.sessionGetter.addEventListener(listener);
+	/**
+	 * adds a listener for session events (updated, deleted).
+	 *
+	 * @param listener listener to invoke on session events
+	 * @returns unsubscribe function
+	 */
+	addEventListener(listener: SessionEventListener): () => void {
+		return this.sessionGetter.addEventListener(listener);
 	}
 
 	/** removes a session event listener. */

@@ -252,9 +252,17 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 		this.requestLock = requestLock;
 	}
 
-	/** adds a listener for session events. */
-	addEventListener(listener: SessionEventListener): void {
+	/**
+	 * adds a listener for session events.
+	 *
+	 * @param listener listener to invoke on session updates and deletions
+	 * @returns unsubscribe function
+	 */
+	addEventListener(listener: SessionEventListener): () => void {
 		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
 	}
 
 	/** removes a session event listener. */
