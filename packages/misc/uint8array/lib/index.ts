@@ -311,7 +311,7 @@ export const isUtf8LengthInRange = (str: string, min: number, max: number): bool
 		}
 	}
 
-	return u8pos >= min;
+	return u8pos >= min && u8pos <= max;
 };
 
 /** get a SHA-256 digest of this buffer */
