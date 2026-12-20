@@ -49,6 +49,9 @@ export interface SessionGetterOptions {
 	requestLock?: LockFunction;
 }
 
+/** grace wait before checking for a concurrent refresh when no distributed lock is configured */
+const CONCURRENT_REFRESH_DELAY_MS = 1_000;
+
 /**
  * manages session retrieval and automatic token refresh.
  *
@@ -58,11 +61,15 @@ export interface SessionGetterOptions {
 export class SessionGetter extends CachedGetter<string, StoredSession> {
 	private readonly listeners: Set<SessionEventListener>;
 	private readonly requestLock: LockFunction | undefined;
+	private readonly reconciledSessions: WeakSet<StoredSession>;
 
 	constructor(options: SessionGetterOptions) {
 		const { sessionStore, serverFactory, requestLock } = options;
 
 		const listeners = new Set<SessionEventListener>();
+		const reconciledSessions = new WeakSet<StoredSession>();
+		// errors marked here mean the session was already deleted concurrently, so deleteOnError shouldn't re-delete
+		const alreadyDeletedErrors = new WeakSet<object>();
 
 		const dispatch = (event: SessionEvent): void => {
 			for (const listener of listeners) {
@@ -74,6 +81,15 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 			}
 		};
 
+		const readStored = async (sessionId: string): Promise<StoredSession | undefined> => {
+			const session = await sessionStore.get(sessionId);
+			if (session !== undefined && !isValidStoredSession(session)) {
+				const err = new TokenInvalidError(sessionId, `stored session is malformed`, { sessionId });
+				await sessionStore.delete(sessionId);
+				throw err;
+			}
+			return session;
+		};
 
 		super(
 			// getter function - refreshes the token
@@ -90,7 +106,9 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 					throw new TokenRefreshError(tokenSet.sub, 'no refresh token available', { sessionId });
 				}
 
-				const server = await serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey);
+				const server = await serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey, {
+					signal: opts.signal,
+				});
 
 				// don't abort after this point - refresh tokens are single-use
 				opts.signal?.throwIfAborted();
@@ -104,18 +122,50 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 						});
 					}
 
-					return {
+					const refreshed: StoredSession = {
 						dpopKey,
 						authMethod: server.authMethod,
 						tokenSet: newTokenSet,
 					};
+
+					// re-check storage before persisting so we never resurrect a signed-out session or clobber a re-login
+					const current = await readStored(sessionId);
+					if (current === undefined) {
+						await server.revoke(newTokenSet.refresh_token ?? newTokenSet.access_token);
+						const err = new TokenRefreshError(tokenSet.sub, `session was deleted during refresh`, {
+							sessionId,
+						});
+						alreadyDeletedErrors.add(err);
+						throw err;
+					}
+
+					if (hasSessionChanged(current, storedSession)) {
+						// if a re-login minted a new DPoP key, clean up our now-orphaned grant
+						if (current.dpopKey.d !== dpopKey.d) {
+							await server.revoke(newTokenSet.refresh_token ?? newTokenSet.access_token);
+						}
+						reconciledSessions.add(current);
+						return current;
+					}
+
+					return refreshed;
 				} catch (cause) {
-					// invalid_grant means token was revoked or already used
+					// invalid_grant means token was revoked or already spent by another process
 					if (
 						cause instanceof OAuthResponseError &&
 						cause.status === 400 &&
 						cause.error === 'invalid_grant'
 					) {
+						// without a distributed lock, another process may have just rotated the single-use refresh token
+						if (!requestLock) {
+							await sleep(CONCURRENT_REFRESH_DELAY_MS);
+							const current = await readStored(sessionId);
+							if (current !== undefined && hasSessionChanged(current, storedSession)) {
+								reconciledSessions.add(current);
+								return current;
+							}
+						}
+
 						const msg = cause.errorDescription ?? 'session was revoked';
 						throw new TokenRefreshError(tokenSet.sub, msg, { cause, sessionId });
 					}
@@ -179,6 +229,9 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 					throw err;
 				},
 				deleteOnError(err) {
+					if (typeof err === 'object' && err !== null && alreadyDeletedErrors.has(err)) {
+						return false;
+					}
 
 					return (
 						err instanceof TokenRefreshError ||
@@ -191,6 +244,7 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 		);
 
 		this.listeners = listeners;
+		this.reconciledSessions = reconciledSessions;
 		this.requestLock = requestLock;
 	}
 
@@ -225,6 +279,10 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 	}
 
 	override async setStored(sessionId: string, session: StoredSession): Promise<void> {
+		if (this.reconciledSessions.has(session)) {
+			this.reconciledSessions.delete(session);
+			return;
+		}
 		await super.setStored(sessionId, session);
 		this.dispatchEvent({ type: 'updated', sub: session.tokenSet.sub, sessionId, session });
 	}
@@ -242,20 +300,59 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 	}
 
 	/**
+	 * deletes a stored session only if its current access token matches `accessToken`.
+	 *
+	 * avoids wiping a newer session written by a concurrent re-login.
+	 *
+	 * @param sessionId session ID
+	 * @param accessToken rejected access token that triggered deletion
+	 * @param cause reason for deletion
+	 * @param sub user's DID
+	 */
+	async deleteIfTokenMatches(
+		sessionId: string,
+		accessToken: string,
+		cause: unknown,
+		sub: Did,
+	): Promise<void> {
+		const run = async (): Promise<void> => {
+			const current = await this.getStored(sessionId);
+			if (current !== undefined && current.tokenSet.access_token === accessToken) {
+				await this.deleteStored(sessionId, cause, sub);
+			}
+		};
+
+		if (this.requestLock) {
+			await this.requestLock(`oauth-session-${sessionId}`, run);
+		} else {
+			await run();
+		}
+	}
+
+	/**
 	 * gets a session, optionally forcing a refresh.
 	 *
 	 * @param sessionId session ID (user's DID by default)
 	 * @param refresh true to force refresh, false to allow stale, 'auto' for normal behavior
+	 * @param staleAccessToken if set, refresh only while stored session still has this access token
 	 * @returns session data
 	 */
-	async getSession(sessionId: string, refresh: boolean | 'auto' = 'auto'): Promise<StoredSession> {
+	async getSession(
+		sessionId: string,
+		refresh: boolean | 'auto' = 'auto',
+		staleAccessToken?: string,
+	): Promise<StoredSession> {
 		return this.get(sessionId, {
 			noCache: refresh === true,
 			allowStale: refresh === false,
+			isStale:
+				staleAccessToken !== undefined
+					? (session) => session.tokenSet.access_token === staleAccessToken
+					: undefined,
 		});
 	}
 
-	override async get(sessionId: string, options?: GetCachedOptions): Promise<StoredSession> {
+	override async get(sessionId: string, options?: GetCachedOptions<StoredSession>): Promise<StoredSession> {
 		const signal = options?.signal ?? AbortSignal.timeout(30_000);
 
 		let session: StoredSession;
@@ -270,6 +367,14 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 		return session;
 	}
 }
+
+const hasSessionChanged = (current: StoredSession, previous: StoredSession): boolean => {
+	return (
+		current.dpopKey.d !== previous.dpopKey.d ||
+		current.tokenSet.access_token !== previous.tokenSet.access_token ||
+		current.tokenSet.refresh_token !== previous.tokenSet.refresh_token
+	);
+};
 
 const isValidStoredSession = (value: unknown): value is StoredSession => {
 	if (typeof value !== 'object' || value === null) {
@@ -301,3 +406,8 @@ const isValidStoredSession = (value: unknown): value is StoredSession => {
 	);
 };
 
+const sleep = (ms: number): Promise<void> => {
+	return new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
+};

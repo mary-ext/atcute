@@ -1,12 +1,12 @@
 import type { FetchHandlerObject } from '@atcute/client';
 import type { Did } from '@atcute/lexicons';
-import { createDpopFetch } from '@atcute/oauth-crypto';
+import { type DpopPrivateJwk, createDpopFetch } from '@atcute/oauth-crypto';
 import type { AtprotoOAuthScope } from '@atcute/oauth-types';
 
 import { TokenInvalidError, TokenRevokedError } from './errors.ts';
 import type { OAuthServerAgent } from './oauth-server-agent.ts';
 import type { SessionGetter } from './session-getter.ts';
-import type { TokenSet } from './types/token-set.ts';
+import type { StoredSession } from './types/sessions.ts';
 
 /** token information for external use. */
 export interface TokenInfo {
@@ -30,7 +30,9 @@ export interface TokenInfo {
  * provides methods for making authenticated requests to the user's PDS and managing the session lifecycle.
  */
 export class OAuthSession implements FetchHandlerObject {
-	private readonly dpopFetch: typeof globalThis.fetch;
+	private readonly fetch: typeof globalThis.fetch;
+	private dpopKeyD: string;
+	private dpopFetch: typeof globalThis.fetch;
 
 	/** server agent for this session's AS */
 	readonly server: OAuthServerAgent;
@@ -52,13 +54,9 @@ export class OAuthSession implements FetchHandlerObject {
 		this.sub = sub;
 		this.sessionId = sessionId;
 		this.sessionGetter = sessionGetter;
-		this.dpopFetch = createDpopFetch({
-			key: server.dpopKey,
-			nonces: server.dpopNonces,
-			supportedAlgs: server.serverMetadata.dpop_signing_alg_values_supported,
-			isAuthServer: false,
-			fetch,
-		});
+		this.fetch = fetch;
+		this.dpopKeyD = server.dpopKey.d;
+		this.dpopFetch = this.createDpopFetch(server.dpopKey);
 	}
 
 	/** user's DID. */
@@ -66,20 +64,40 @@ export class OAuthSession implements FetchHandlerObject {
 		return this.sub;
 	}
 
+	private createDpopFetch(key: DpopPrivateJwk): typeof globalThis.fetch {
+		return createDpopFetch({
+			key,
+			nonces: this.server.dpopNonces,
+			supportedAlgs: this.server.serverMetadata.dpop_signing_alg_values_supported,
+			isAuthServer: false,
+			fetch: this.fetch,
+		});
+	}
+
+	private adoptDpopKey(dpopKey: DpopPrivateJwk): void {
+		// a re-login under the same sessionId mints a new DPoP key, so rebuild the signer if it changed
+		if (dpopKey.d !== this.dpopKeyD) {
+			this.dpopKeyD = dpopKey.d;
+			this.dpopFetch = this.createDpopFetch(dpopKey);
+		}
+	}
+
 	/**
-	 * gets the current token set.
+	 * gets the current stored session, verifying subject ownership.
 	 *
 	 * @param refresh true to force refresh, false to allow stale, 'auto' for normal
-	 * @returns current token set
+	 * @param staleAccessToken if set, refresh only while stored session still has this access token
+	 * @returns current stored session
 	 */
-	private async getTokenSet(refresh: boolean | 'auto'): Promise<TokenSet> {
-		const { tokenSet } = await this.sessionGetter.getSession(this.sessionId, refresh);
-		if (tokenSet.sub !== this.sub) {
+	private async getSessionData(refresh: boolean | 'auto', staleAccessToken?: string): Promise<StoredSession> {
+		const session = await this.sessionGetter.getSession(this.sessionId, refresh, staleAccessToken);
+		if (session.tokenSet.sub !== this.sub) {
 			throw new TokenInvalidError(this.sub, `stored session sub mismatch`, {
 				sessionId: this.sessionId,
 			});
 		}
-		return tokenSet;
+		this.adoptDpopKey(session.dpopKey);
+		return session;
 	}
 
 	/**
@@ -89,7 +107,7 @@ export class OAuthSession implements FetchHandlerObject {
 	 * @returns token information
 	 */
 	async getTokenInfo(refresh: boolean | 'auto' = 'auto'): Promise<TokenInfo> {
-		const tokenSet = await this.getTokenSet(refresh);
+		const { tokenSet } = await this.getSessionData(refresh);
 		const expiresAt = tokenSet.expires_at != null ? new Date(tokenSet.expires_at) : undefined;
 
 		return {
@@ -106,16 +124,19 @@ export class OAuthSession implements FetchHandlerObject {
 
 	/** signs out and revokes the session. */
 	async signOut(): Promise<void> {
-		try {
-			const tokenSet = await this.getTokenSet(false);
-			await this.server.revoke(tokenSet.refresh_token ?? tokenSet.access_token);
-		} finally {
-			await this.sessionGetter.deleteStored(
-				this.sessionId,
-				new TokenRevokedError(this.sub, undefined, { sessionId: this.sessionId }),
-				this.sub,
-			);
+		const stored = await this.sessionGetter.getStored(this.sessionId);
+		if (stored === undefined) {
+			return;
 		}
+
+		// delete locally before revoking so concurrent refreshes observe the deletion immediately
+		await this.sessionGetter.deleteStored(
+			this.sessionId,
+			new TokenRevokedError(this.sub, undefined, { sessionId: this.sessionId }),
+			this.sub,
+		);
+
+		await this.server.revoke(stored.tokenSet.refresh_token ?? stored.tokenSet.access_token);
 	}
 
 	/**
@@ -129,9 +150,10 @@ export class OAuthSession implements FetchHandlerObject {
 	 */
 	async handle(pathname: string, init?: RequestInit): Promise<Response> {
 		// try with current token (auto-refresh if stale)
-		const tokenSet = await this.getTokenSet('auto');
+		const { tokenSet } = await this.getSessionData('auto');
 
 		const initialUrl = new URL(pathname, tokenSet.aud);
+
 		const initialAuth = `${tokenSet.token_type} ${tokenSet.access_token}`;
 
 		const headers = new Headers(init?.headers);
@@ -144,10 +166,10 @@ export class OAuthSession implements FetchHandlerObject {
 			return initialResponse;
 		}
 
-		// try forcing a refresh
-		let freshTokenSet: TokenSet;
+		// refresh only if the stored session still carries the rejected access token
+		let freshTokenSet: StoredSession['tokenSet'];
 		try {
-			freshTokenSet = await this.getTokenSet(true);
+			({ tokenSet: freshTokenSet } = await this.getSessionData('auto', tokenSet.access_token));
 		} catch {
 			// refresh failed, return original response
 			return initialResponse;
@@ -160,16 +182,17 @@ export class OAuthSession implements FetchHandlerObject {
 
 		// retry with fresh token
 		const freshUrl = new URL(pathname, freshTokenSet.aud);
-		const freshAuth = `${freshTokenSet.token_type} ${freshTokenSet.access_token}`;
 
+		const freshAuth = `${freshTokenSet.token_type} ${freshTokenSet.access_token}`;
 		headers.set('Authorization', freshAuth);
 
 		const freshResponse = await this.dpopFetch(freshUrl, { ...init, headers });
 
-		// if still failing after refresh, the session is likely invalid
+		// if still failing after refresh, delete only if no newer session replaced this token concurrently
 		if (isInvalidTokenResponse(freshResponse)) {
-			await this.sessionGetter.deleteStored(
+			await this.sessionGetter.deleteIfTokenMatches(
 				this.sessionId,
+				freshTokenSet.access_token,
 				new TokenInvalidError(this.sub, undefined, { sessionId: this.sessionId }),
 				this.sub,
 			);

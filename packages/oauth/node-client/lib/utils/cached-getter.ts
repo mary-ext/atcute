@@ -2,10 +2,11 @@ import type { Awaitable } from '../types/misc.ts';
 
 import type { GetOptions, Store } from './store.ts';
 
-export interface GetCachedOptions {
+export interface GetCachedOptions<V = unknown> {
 	signal?: AbortSignal;
 	noCache?: boolean;
 	allowStale?: boolean;
+	isStale?: (value: V) => Awaitable<boolean>;
 }
 
 export interface GetterOptions {
@@ -39,17 +40,19 @@ export class CachedGetter<K, V> {
 		this.options = options;
 	}
 
-	async get(key: K, options: GetCachedOptions = {}): Promise<V> {
-		const { signal, allowStale = false, noCache = false } = options;
+	async get(key: K, options: GetCachedOptions<V> = {}): Promise<V> {
+		const { signal, allowStale = false, noCache = false, isStale: optionIsStale } = options;
 		const { isStale, deleteOnError, onStoreError } = this.options;
 
 		signal?.throwIfAborted();
 
 		const allowStored: (value: V) => Awaitable<boolean> = noCache
 			? returnFalse
-			: allowStale || isStale == null
-				? returnTrue
-				: async (value: V) => !(await isStale(key, value));
+			: optionIsStale !== undefined
+				? async (value: V) => !(await optionIsStale(value))
+				: allowStale || isStale == null
+					? returnTrue
+					: async (value: V) => !(await isStale(key, value));
 
 		let promise: PendingItem<V> | undefined;
 
