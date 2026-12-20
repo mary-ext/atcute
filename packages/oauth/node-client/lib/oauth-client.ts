@@ -9,6 +9,8 @@ import {
 } from '@atcute/oauth-crypto';
 import { Keyset } from '@atcute/oauth-keyset';
 import {
+	type AtprotoAuthorizationServerMetadata,
+	type AtprotoProtectedResourceMetadata,
 	type ConfidentialClientMetadata,
 	FALLBACK_ALG,
 	type OAuthClientMetadata,
@@ -172,7 +174,7 @@ export interface RestoreOptions {
  *
  * handles authorization flow, session management, and token lifecycle.
  */
-export class OAuthClient {
+export class OAuthClient implements Disposable {
 	readonly metadata: OAuthClientMetadata;
 	readonly keyset: Keyset | undefined;
 
@@ -183,6 +185,7 @@ export class OAuthClient {
 	private readonly sessionGetter: SessionGetter;
 	private readonly stateStore: StateStore;
 	private readonly fetch: typeof globalThis.fetch;
+	private readonly internalStores: Disposable[] = [];
 
 	constructor(options: OAuthClientOptions) {
 		const { stores } = options;
@@ -206,29 +209,38 @@ export class OAuthClient {
 		this.createSessionId = options.createSessionId;
 		this.fetch = options.fetch ?? globalThis.fetch;
 
-		const protectedResourceMetadataCache =
-			stores.prMetadata ??
-			new MemoryStore({
+		let protectedResourceMetadataCache = stores.prMetadata;
+		if (protectedResourceMetadataCache === undefined) {
+			const store = new MemoryStore<string, AtprotoProtectedResourceMetadata>({
 				maxSize: 100,
 				ttl: 60e3,
 				ttlAutopurge: true,
 			});
+			this.internalStores.push(store);
+			protectedResourceMetadataCache = store;
+		}
 
-		const authorizationServerMetadataCache =
-			stores.asMetadata ??
-			new MemoryStore({
+		let authorizationServerMetadataCache = stores.asMetadata;
+		if (authorizationServerMetadataCache === undefined) {
+			const store = new MemoryStore<string, AtprotoAuthorizationServerMetadata>({
 				maxSize: 100,
 				ttl: 60e3,
 				ttlAutopurge: true,
 			});
+			this.internalStores.push(store);
+			authorizationServerMetadataCache = store;
+		}
 
-		const dpopNoncesCache =
-			stores.dpopNonces ??
-			new MemoryStore({
+		let dpopNoncesCache = stores.dpopNonces;
+		if (dpopNoncesCache === undefined) {
+			const store = new MemoryStore<string, string>({
 				maxSize: 100,
 				ttl: 60e3,
 				ttlAutopurge: true,
 			});
+			this.internalStores.push(store);
+			dpopNoncesCache = store;
+		}
 
 		this.resolver = new OAuthResolver(
 			options.actorResolver,
@@ -278,6 +290,17 @@ export class OAuthClient {
 	/** removes a session event listener. */
 	removeEventListener(listener: SessionEventListener): void {
 		this.sessionGetter.removeEventListener(listener);
+	}
+
+	/** stops background timers on internal caches and releases resources. */
+	dispose(): void {
+		for (const store of this.internalStores) {
+			store[Symbol.dispose]();
+		}
+	}
+
+	[Symbol.dispose](): void {
+		this.dispose();
 	}
 
 	/**
