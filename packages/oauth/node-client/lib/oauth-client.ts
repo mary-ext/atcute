@@ -170,6 +170,11 @@ export type SessionIdGenerator = (ctx: { sub: Did; state: unknown }) => Awaitabl
 export interface CallbackOptions {
 	/** override redirect_uri for token exchange */
 	redirectUri?: string;
+	/**
+	 * expected OAuth `state` parameter bound to the initiating user agent (e.g. from an HttpOnly cookie) to
+	 * prevent login CSRF attacks
+	 */
+	expectedState?: string;
 }
 
 export interface CallbackResult {
@@ -483,6 +488,11 @@ export class OAuthClient implements Disposable {
 		}
 
 		const storedState = await this.stateStore.get(stateParam);
+		// verify user-agent-bound state before touching stateStore to prevent login CSRF and probing
+		if (options?.expectedState !== undefined && !timingSafeEqualString(stateParam, options.expectedState)) {
+			throw new OAuthCallbackError('invalid_request', 'state mismatch', stateParam);
+		}
+
 		if (!storedState) {
 			throw new OAuthCallbackError('invalid_request', 'unknown state', stateParam);
 		}
@@ -750,4 +760,19 @@ const isAllowedRedirectUri = (allowedUris: readonly string[], requested: string)
 	}
 
 	return false;
+};
+
+const textEncoder = new TextEncoder();
+
+const timingSafeEqualString = (a: string, b: string): boolean => {
+	const aBytes = textEncoder.encode(a);
+	const bBytes = textEncoder.encode(b);
+	const maxLen = Math.max(aBytes.length, bBytes.length);
+
+	let diff = aBytes.length ^ bBytes.length;
+	for (let i = 0; i < maxLen; i++) {
+		diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+	}
+
+	return diff === 0;
 };
