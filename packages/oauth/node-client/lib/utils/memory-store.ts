@@ -64,6 +64,7 @@ export class MemoryStore<K, V> implements Store<K, V>, Disposable {
 
 		if (this.#ttlAutopurge && this.#ttlTimer === undefined) {
 			this.#ttlTimer = setTimeout(() => this.#evict(), this.#ttlMs);
+			unrefTimer(this.#ttlTimer);
 		}
 	}
 
@@ -75,6 +76,7 @@ export class MemoryStore<K, V> implements Store<K, V>, Disposable {
 	/** @inheritdoc */
 	clear(): void {
 		this.#map.clear();
+		this.dispose();
 	}
 
 	/** stops background timers and releases resources. */
@@ -105,6 +107,13 @@ export class MemoryStore<K, V> implements Store<K, V>, Disposable {
 
 		if (earliest < Infinity) {
 			this.#ttlTimer = setTimeout(() => this.#evict(), earliest - now);
+			unrefTimer(this.#ttlTimer);
 		}
 	}
 }
+
+const unrefTimer = (timer: unknown): void => {
+	if (typeof timer === 'object' && timer !== null && 'unref' in timer && typeof timer.unref === 'function') {
+		timer.unref();
+	}
+};
