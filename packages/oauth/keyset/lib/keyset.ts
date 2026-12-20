@@ -95,8 +95,11 @@ export class Keyset {
 	 * @param options search criteria (kid and/or alg)
 	 */
 	*list(options?: KeySearchOptions): Generator<ClientAssertionPrivateJwk> {
-		const { kid, alg } = options ?? {};
+		const { kid, alg, allowRevoked = false, clockTolerance = 0, currentDate } = options ?? {};
 		const algSet = alg == null ? null : new Set(Array.isArray(alg) ? alg : [alg]);
+		const checkTime = clockTolerance !== Infinity;
+		const now = checkTime ? (currentDate?.getTime() ?? Date.now()) : 0;
+		const tolerance = checkTime ? clockTolerance * 1_000 : 0;
 
 		// sort keys by algorithm preference, unrecognized algorithms sort last
 		const sorted = this.keys.toSorted((a, b) => {
@@ -110,6 +113,17 @@ export class Keyset {
 		});
 
 		for (const key of sorted) {
+			if (!allowRevoked && key.revoked != null) {
+				continue;
+			}
+			if (checkTime) {
+				if (key.nbf != null && !(now >= key.nbf * 1_000 - tolerance)) {
+					continue;
+				}
+				if (key.exp != null && !(now < key.exp * 1_000 + tolerance)) {
+					continue;
+				}
+			}
 			if (kid != null && key.kid !== kid) {
 				continue;
 			}
