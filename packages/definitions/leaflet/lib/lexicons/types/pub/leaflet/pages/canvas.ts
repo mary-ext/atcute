@@ -26,6 +26,7 @@ import * as PubLeafletBlocksReply from '../blocks/reply.ts';
 import * as PubLeafletBlocksSignup from '../blocks/signup.ts';
 import * as PubLeafletBlocksStandardSitePost from '../blocks/standardSitePost.ts';
 import * as PubLeafletBlocksStandardSitePublication from '../blocks/standardSitePublication.ts';
+import * as PubLeafletBlocksTable from '../blocks/table.ts';
 import * as PubLeafletBlocksText from '../blocks/text.ts';
 import * as PubLeafletBlocksUnorderedList from '../blocks/unorderedList.ts';
 import * as PubLeafletBlocksWebsite from '../blocks/website.ts';
@@ -98,6 +99,7 @@ const _blockSchema = /*#__PURE__*/ v.object({
 			PubLeafletBlocksSignup.mainSchema,
 			PubLeafletBlocksStandardSitePost.mainSchema,
 			PubLeafletBlocksStandardSitePublication.mainSchema,
+			PubLeafletBlocksTable.mainSchema,
 			PubLeafletBlocksText.mainSchema,
 			PubLeafletBlocksUnorderedList.mainSchema,
 			PubLeafletBlocksWebsite.mainSchema,

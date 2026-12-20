@@ -24,6 +24,7 @@ export * as PubLeafletBlocksReply from './types/pub/leaflet/blocks/reply.ts';
 export * as PubLeafletBlocksSignup from './types/pub/leaflet/blocks/signup.ts';
 export * as PubLeafletBlocksStandardSitePost from './types/pub/leaflet/blocks/standardSitePost.ts';
 export * as PubLeafletBlocksStandardSitePublication from './types/pub/leaflet/blocks/standardSitePublication.ts';
+export * as PubLeafletBlocksTable from './types/pub/leaflet/blocks/table.ts';
 export * as PubLeafletBlocksText from './types/pub/leaflet/blocks/text.ts';
 export * as PubLeafletBlocksUnorderedList from './types/pub/leaflet/blocks/unorderedList.ts';
 export * as PubLeafletBlocksWebsite from './types/pub/leaflet/blocks/website.ts';

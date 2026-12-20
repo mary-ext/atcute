@@ -1,0 +1,65 @@
+{
+	"id": "pub.leaflet.blocks.table",
+	"defs": {
+		"row": {
+			"type": "object",
+			"required": ["cells"],
+			"properties": {
+				"cells": {
+					"type": "array",
+					"items": {
+						"ref": "#cell",
+						"type": "ref"
+					}
+				}
+			}
+		},
+		"cell": {
+			"type": "object",
+			"required": ["plaintext"],
+			"properties": {
+				"facets": {
+					"type": "array",
+					"items": {
+						"ref": "pub.leaflet.richtext.facet",
+						"type": "ref"
+					}
+				},
+				"plaintext": {
+					"type": "string"
+				}
+			}
+		},
+		"main": {
+			"type": "object",
+			"required": ["rows"],
+			"properties": {
+				"rows": {
+					"type": "array",
+					"items": {
+						"ref": "#row",
+						"type": "ref"
+					}
+				},
+				"style": {
+					"type": "string",
+					"knownValues": ["default", "striped"]
+				},
+				"borders": {
+					"type": "boolean"
+				},
+				"headerRow": {
+					"type": "boolean"
+				},
+				"columnAlignments": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"knownValues": ["center", "left", "right"]
+					}
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}
