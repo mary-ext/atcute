@@ -145,7 +145,7 @@ export const dpopFetch = async (
 const isUseDpopNonceError = async (response: Response, mode: DpopTargetMode): Promise<boolean> => {
 	switch (mode) {
 		case 'resource-server': {
-			return hasWwwAuthError(response, ['DPoP'], 'use_dpop_nonce');
+			return hasWwwAuthError(response, ['DPoP '], 'use_dpop_nonce');
 		}
 		case 'auth-server': {
 			if (response.status === 400 && extractContentType(response.headers) === 'application/json') {
