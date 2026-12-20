@@ -155,6 +155,7 @@ export class OAuthServerAgent {
 				access_token: tokenResponse.access_token,
 				refresh_token: tokenResponse.refresh_token,
 				token_type: tokenResponse.token_type,
+				issued_at: now,
 				expires_at:
 					typeof tokenResponse.expires_in === 'number' ? now + tokenResponse.expires_in * 1000 : undefined,
 			};
@@ -201,6 +202,7 @@ export class OAuthServerAgent {
 			// RFC 6749 §6: retain previous refresh token if the AS does not issue a new one
 			refresh_token: tokenResponse.refresh_token ?? tokenSet.refresh_token,
 			token_type: tokenResponse.token_type,
+			issued_at: now,
 			expires_at:
 				typeof tokenResponse.expires_in === 'number' ? now + tokenResponse.expires_in * 1000 : undefined,
 		};

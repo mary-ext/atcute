@@ -18,6 +18,8 @@ export interface TokenSet {
 	refresh_token?: string;
 	/** token type (always DPoP for atproto) */
 	token_type: 'DPoP';
+	/** issuance time as unix timestamp (milliseconds) */
+	issued_at?: number;
 	/** expiration time as unix timestamp (milliseconds) */
 	expires_at?: number;
 }

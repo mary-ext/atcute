@@ -122,8 +122,18 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 					if (tokenSet.expires_at == null) {
 						return false;
 					}
-					// refresh if token expires within 10-40 seconds (randomized to reduce concurrent refreshes)
-					const buffer = 10_000 + 30_000 * Math.random();
+
+					// refresh within a randomized 10-40s window before expiry, capped at 20% of token lifetime
+					// so short-lived tokens aren't treated as immediately stale
+					let maxBuffer = 40_000;
+					let minBuffer = 10_000;
+					if (tokenSet.issued_at != null) {
+						const lifetime = Math.max(0, tokenSet.expires_at - tokenSet.issued_at);
+						maxBuffer = Math.min(40_000, lifetime * 0.2);
+						minBuffer = Math.min(10_000, maxBuffer * 0.25);
+					}
+
+					const buffer = minBuffer + (maxBuffer - minBuffer) * Math.random();
 					return tokenSet.expires_at < Date.now() + buffer;
 				},
 				async onStoreError(err, _sessionId, { tokenSet, dpopKey, authMethod }) {
