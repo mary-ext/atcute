@@ -152,7 +152,13 @@ export class OAuthSession implements FetchHandlerObject {
 		// try with current token (auto-refresh if stale)
 		const { tokenSet } = await this.getSessionData('auto');
 
-		const initialUrl = new URL(pathname, tokenSet.aud);
+		const serviceOrigin = new URL(tokenSet.aud).origin;
+		const initialUrl = new URL(pathname, serviceOrigin);
+
+		// never attach credentials if an absolute URL targeting another origin was passed
+		if (initialUrl.origin !== serviceOrigin) {
+			return (0, this.fetch)(initialUrl, init);
+		}
 
 		const initialAuth = `${tokenSet.token_type} ${tokenSet.access_token}`;
 
@@ -161,8 +167,8 @@ export class OAuthSession implements FetchHandlerObject {
 
 		const initialResponse = await this.dpopFetch(initialUrl, { ...init, headers });
 
-		// if not an auth error, return as-is
-		if (!isInvalidTokenResponse(initialResponse)) {
+		// a 401 from a cross-origin redirect (e.g. presigned S3 blob URL) says nothing about our PDS token
+		if (!isResponseFromOrigin(initialResponse, serviceOrigin) || !isInvalidTokenResponse(initialResponse)) {
 			return initialResponse;
 		}
 
@@ -180,8 +186,16 @@ export class OAuthSession implements FetchHandlerObject {
 			return initialResponse;
 		}
 
+		await initialResponse.body?.cancel();
+
 		// retry with fresh token
-		const freshUrl = new URL(pathname, freshTokenSet.aud);
+		const freshServiceOrigin = new URL(freshTokenSet.aud).origin;
+		const freshUrl = new URL(pathname, freshServiceOrigin);
+
+		if (freshUrl.origin !== freshServiceOrigin) {
+			headers.delete('Authorization');
+			return (0, this.fetch)(freshUrl, { ...init, headers });
+		}
 
 		const freshAuth = `${freshTokenSet.token_type} ${freshTokenSet.access_token}`;
 		headers.set('Authorization', freshAuth);
@@ -189,7 +203,7 @@ export class OAuthSession implements FetchHandlerObject {
 		const freshResponse = await this.dpopFetch(freshUrl, { ...init, headers });
 
 		// if still failing after refresh, delete only if no newer session replaced this token concurrently
-		if (isInvalidTokenResponse(freshResponse)) {
+		if (isResponseFromOrigin(freshResponse, freshServiceOrigin) && isInvalidTokenResponse(freshResponse)) {
 			await this.sessionGetter.deleteIfTokenMatches(
 				this.sessionId,
 				freshTokenSet.access_token,
@@ -201,6 +215,19 @@ export class OAuthSession implements FetchHandlerObject {
 		return freshResponse;
 	}
 }
+
+/** checks whether the response originated from `origin`, as opposed to another origin reached via redirect. */
+const isResponseFromOrigin = (response: Response, origin: string): boolean => {
+	if (!response.redirected) {
+		return true;
+	}
+
+	try {
+		return new URL(response.url).origin === origin;
+	} catch {
+		return false;
+	}
+};
 
 /**
  * checks if a response indicates an invalid token.
