@@ -11,6 +11,7 @@ import type { OAuthServerFactory } from './oauth-server-factory.ts';
 import type { SessionStore, StoredSession } from './types/sessions.ts';
 import { CachedGetter, type GetCachedOptions } from './utils/cached-getter.ts';
 import type { LockFunction } from './utils/lock.ts';
+import type { GetOptions } from './utils/store.ts';
 
 export type { SessionStore, StoredSession };
 
@@ -55,11 +56,24 @@ export interface SessionGetterOptions {
  * about to expire.
  */
 export class SessionGetter extends CachedGetter<string, StoredSession> {
-	private readonly listeners = new Set<SessionEventListener>();
+	private readonly listeners: Set<SessionEventListener>;
 	private readonly requestLock: LockFunction | undefined;
 
 	constructor(options: SessionGetterOptions) {
 		const { sessionStore, serverFactory, requestLock } = options;
+
+		const listeners = new Set<SessionEventListener>();
+
+		const dispatch = (event: SessionEvent): void => {
+			for (const listener of listeners) {
+				try {
+					listener(event);
+				} catch {
+					// ignore listener errors
+				}
+			}
+		};
+
 
 		super(
 			// getter function - refreshes the token
@@ -136,18 +150,36 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 					const buffer = minBuffer + (maxBuffer - minBuffer) * Math.random();
 					return tokenSet.expires_at < Date.now() + buffer;
 				},
-				async onStoreError(err, _sessionId, { tokenSet, dpopKey, authMethod }) {
+				async onStoreError(err, sessionId, session) {
+					const { tokenSet, dpopKey, authMethod } = session;
+					const errors: unknown[] = [err];
+
 					if (!(err instanceof AuthMethodUnsatisfiableError)) {
 						try {
 							const server = await serverFactory.fromIssuer(tokenSet.iss, authMethod, dpopKey);
 							await server.revoke(tokenSet.refresh_token ?? tokenSet.access_token);
-						} catch {
-							// ignore revocation errors
+						} catch (revokeErr) {
+							errors.push(revokeErr);
 						}
 					}
+
+					// the previous refresh token was already spent, so delete the now-invalid stored session
+					try {
+						await sessionStore.delete(sessionId);
+						dispatch({ type: 'deleted', sub: tokenSet.sub, sessionId, cause: err });
+					} catch (deleteErr) {
+						errors.push(deleteErr);
+					}
+
+					if (errors.length > 1) {
+						// oxlint-disable-next-line preserve-caught-error -- original error preserved in AggregateError
+						throw new AggregateError(errors, `failed to store refreshed session`);
+					}
+
 					throw err;
 				},
 				deleteOnError(err) {
+
 					return (
 						err instanceof TokenRefreshError ||
 						err instanceof TokenRevokedError ||
@@ -158,6 +190,7 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 			},
 		);
 
+		this.listeners = listeners;
 		this.requestLock = requestLock;
 	}
 
@@ -179,6 +212,16 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 				// ignore listener errors
 			}
 		}
+	}
+
+	override async getStored(sessionId: string, options?: GetOptions): Promise<StoredSession | undefined> {
+		const session = await super.getStored(sessionId, options);
+		if (session !== undefined && !isValidStoredSession(session)) {
+			const err = new TokenInvalidError(sessionId, `stored session is malformed`, { sessionId });
+			await this.deleteStored(sessionId, err);
+			throw err;
+		}
+		return session;
 	}
 
 	override async setStored(sessionId: string, session: StoredSession): Promise<void> {
@@ -227,3 +270,34 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 		return session;
 	}
 }
+
+const isValidStoredSession = (value: unknown): value is StoredSession => {
+	if (typeof value !== 'object' || value === null) {
+		return false;
+	}
+
+	if (!('dpopKey' in value) || typeof value.dpopKey !== 'object' || value.dpopKey === null) {
+		return false;
+	}
+
+	if (!('authMethod' in value) || typeof value.authMethod !== 'object' || value.authMethod === null) {
+		return false;
+	}
+
+	if (!('tokenSet' in value) || typeof value.tokenSet !== 'object' || value.tokenSet === null) {
+		return false;
+	}
+
+	const { tokenSet } = value;
+	return (
+		'sub' in tokenSet &&
+		typeof tokenSet.sub === 'string' &&
+		'iss' in tokenSet &&
+		typeof tokenSet.iss === 'string' &&
+		'aud' in tokenSet &&
+		typeof tokenSet.aud === 'string' &&
+		'access_token' in tokenSet &&
+		typeof tokenSet.access_token === 'string'
+	);
+};
+

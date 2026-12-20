@@ -41,7 +41,7 @@ export class CachedGetter<K, V> {
 
 	async get(key: K, options: GetCachedOptions = {}): Promise<V> {
 		const { signal, allowStale = false, noCache = false } = options;
-		const { isStale, deleteOnError } = this.options;
+		const { isStale, deleteOnError, onStoreError } = this.options;
 
 		signal?.throwIfAborted();
 
@@ -101,7 +101,15 @@ export class CachedGetter<K, V> {
 					throw err;
 				}
 
-				await this.setStored(key, value);
+				try {
+					await this.setStored(key, value);
+				} catch (err) {
+					if (onStoreError !== undefined) {
+						await onStoreError(err, key, value);
+					} else {
+						throw err;
+					}
+				}
 				return { fresh: true, value: value };
 			} finally {
 				this.#pending.delete(key);
@@ -115,20 +123,11 @@ export class CachedGetter<K, V> {
 	}
 
 	async getStored(key: K, options?: GetOptions): Promise<V | undefined> {
-		try {
-			return await this.store.get(key, options);
-		} catch {
-			return undefined;
-		}
+		return this.store.get(key, options);
 	}
 
 	async setStored(key: K, value: V): Promise<void> {
-		try {
-			await this.store.set(key, value);
-		} catch (err) {
-			const onStoreError = this.options?.onStoreError;
-			await onStoreError?.(err, key, value);
-		}
+		await this.store.set(key, value);
 	}
 
 	async deleteStored(key: K, _cause?: unknown, _value?: V): Promise<void> {

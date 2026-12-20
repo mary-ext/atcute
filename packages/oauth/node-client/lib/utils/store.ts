@@ -39,3 +39,42 @@ export interface Store<K, V> {
 	/** clears all entries from the store. */
 	clear(): Awaitable<void>;
 }
+
+/**
+ * wraps a cache store so that backend errors are silently ignored (best-effort caching).
+ *
+ * @param store underlying cache store
+ * @returns store wrapper that swallows errors
+ */
+export const swallowStoreErrors = <K, V>(store: Store<K, V>): Store<K, V> => {
+	return {
+		async get(key, options) {
+			try {
+				return await store.get(key, options);
+			} catch {
+				return undefined;
+			}
+		},
+		async set(key, value) {
+			try {
+				await store.set(key, value);
+			} catch {
+				// ignore cache write errors
+			}
+		},
+		async delete(key) {
+			try {
+				await store.delete(key);
+			} catch {
+				// ignore cache delete errors
+			}
+		},
+		async clear() {
+			try {
+				await store.clear();
+			} catch {
+				// ignore cache clear errors
+			}
+		},
+	};
+};

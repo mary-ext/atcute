@@ -26,6 +26,7 @@ import { nanoid } from 'nanoid';
 import {
 	AuthMethodUnsatisfiableError,
 	OAuthCallbackError,
+	TokenInvalidError,
 	TokenRevokedError,
 } from './errors.ts';
 import type { OAuthServerAgent } from './oauth-server-agent.ts';
@@ -46,6 +47,7 @@ import type { SessionStore, StoredSession } from './types/sessions.ts';
 import type { StateStore, StoredState } from './types/states.ts';
 import type { LockFunction } from './utils/lock.ts';
 import { MemoryStore } from './utils/memory-store.ts';
+import { swallowStoreErrors } from './utils/store.ts';
 
 export interface OAuthClientStores {
 	/** session store, keyed by session ID (defaults to DID) */
@@ -249,12 +251,12 @@ export class OAuthClient implements Disposable {
 		this.resolver = new OAuthResolver(
 			options.actorResolver,
 			new ProtectedResourceMetadataResolver({
-				cache: protectedResourceMetadataCache,
+				cache: swallowStoreErrors(protectedResourceMetadataCache),
 				allowHttp: options.allowHttp,
 				fetch: this.fetch,
 			}),
 			new AuthorizationServerMetadataResolver({
-				cache: authorizationServerMetadataCache,
+				cache: swallowStoreErrors(authorizationServerMetadataCache),
 				allowHttp: options.allowHttp,
 				fetch: this.fetch,
 			}),
@@ -553,7 +555,26 @@ export class OAuthClient implements Disposable {
 	 * @param sessionId session ID (user's DID by default)
 	 */
 	async revoke(sessionId: string): Promise<void> {
-		const session = await this.sessionGetter.getSession(sessionId, false);
+		let session: StoredSession | undefined;
+		try {
+			session = await this.sessionGetter.getStored(sessionId);
+		} catch (err) {
+			if (err instanceof TokenInvalidError) {
+				return;
+			}
+			throw err;
+		}
+
+		if (session === undefined) {
+			return;
+		}
+
+		// delete locally before revoking so concurrent refreshes observe the deletion immediately
+		await this.sessionGetter.deleteStored(
+			sessionId,
+			new TokenRevokedError(session.tokenSet.sub, undefined, { sessionId }),
+			session,
+		);
 
 		try {
 			const server = await this.serverFactory.fromIssuer(
@@ -562,12 +583,8 @@ export class OAuthClient implements Disposable {
 				session.dpopKey,
 			);
 			await server.revoke(session.tokenSet.refresh_token ?? session.tokenSet.access_token);
-		} finally {
-			await this.sessionGetter.deleteStored(
-				sessionId,
-				new TokenRevokedError(session.tokenSet.sub, undefined, { sessionId }),
-				session,
-			);
+		} catch {
+			// ignore revocation errors (e.g. rotated key or unreachable AS)
 		}
 	}
 
