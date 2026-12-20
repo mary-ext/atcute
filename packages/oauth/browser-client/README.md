@@ -224,11 +224,14 @@ configureOAuth({
 
 ## caveats
 
+- **requires a [secure context][secure-contexts]**: uses the Web Crypto and Web Locks APIs, so the
+  app must be served over HTTPS or loopback (`http://127.0.0.1`), not a plain HTTP LAN address
 - **minimal implementation**: only ES256 DPoP keys, requires PKCE and DPoP-bound PAR
 - **no IndexedDB**: works in Safari lockdown mode but can't use non-exportable keys as [recommended
   by DPoP spec][dpop-spec]
 - **limited testing**: works in personal projects but consider the [reference
   implementation][oauth-atproto-lib] for production
 
+[secure-contexts]: https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts
 [dpop-spec]: https://datatracker.ietf.org/doc/html/rfc9449#section-2-4
 [oauth-atproto-lib]: https://npm.im/@atproto/oauth-client-browser

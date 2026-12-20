@@ -1,10 +1,19 @@
 import { toBase64Url } from '@atcute/multibase';
-import { encodeUtf8, randomBytes, toSha256 } from '@atcute/uint8array';
+import { encodeUtf8, randomBytes } from '@atcute/uint8array';
 
 import type { DpopPrivateJwk } from './types.ts';
 
 const EC_KEY_PARAMS: EcKeyGenParams = { name: 'ECDSA', namedCurve: 'P-256' };
 const EC_SIGN_PARAMS: EcdsaParams = { name: 'ECDSA', hash: 'SHA-256' };
+
+const getCryptoSubtle = (): SubtleCrypto => {
+	const subtle = globalThis.crypto?.subtle as SubtleCrypto | undefined;
+	if (subtle === undefined) {
+		throw new Error(`SubtleCrypto API is unavailable, a secure context is required`);
+	}
+
+	return subtle;
+};
 
 /** caches imported CryptoKeys by private scalar `d`, surviving localStorage JSON round-trips */
 const keyCache = new Map<string, CryptoKey>();
@@ -20,13 +29,13 @@ const encodeJson = (value: unknown): string => {
 	return toBase64Url(encodeUtf8(JSON.stringify(value)));
 };
 
-const importDpopKey = async (jwk: DpopPrivateJwk): Promise<CryptoKey> => {
+const importDpopKey = async (subtle: SubtleCrypto, jwk: DpopPrivateJwk): Promise<CryptoKey> => {
 	const cached = keyCache.get(jwk.d);
 	if (cached !== undefined) {
 		return cached;
 	}
 
-	const key = await crypto.subtle.importKey(
+	const key = await subtle.importKey(
 		'jwk',
 		{ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, d: jwk.d },
 		EC_KEY_PARAMS,
@@ -56,7 +65,8 @@ export const randomBase64Url = (byteLength: number): string => {
  * @returns base64url-encoded SHA-256 hash
  */
 export const sha256Base64Url = async (input: string): Promise<string> => {
-	return toBase64Url(await toSha256(encodeUtf8(input)));
+	const digest = await getCryptoSubtle().digest('SHA-256', encodeUtf8(input));
+	return toBase64Url(new Uint8Array(digest));
 };
 
 /**
@@ -77,8 +87,9 @@ export const generatePkce = async (): Promise<{ verifier: string; challenge: str
  * @returns private JWK with its CryptoKey cached
  */
 export const generateDpopKey = async (): Promise<DpopPrivateJwk> => {
-	const pair = await crypto.subtle.generateKey(EC_KEY_PARAMS, true, ['sign', 'verify']);
-	const exported = await crypto.subtle.exportKey('jwk', pair.privateKey);
+	const subtle = getCryptoSubtle();
+	const pair = await subtle.generateKey(EC_KEY_PARAMS, true, ['sign', 'verify']);
+	const exported = await subtle.exportKey('jwk', pair.privateKey);
 
 	const jwk: DpopPrivateJwk = {
 		kty: 'EC',
@@ -112,7 +123,8 @@ export const createDpopProofSigner = (jwk: DpopPrivateJwk): DpopProofSigner => {
 	let keyPromise: Promise<CryptoKey> | undefined;
 
 	return async (htm, htu, nonce, ath) => {
-		const key = await (keyPromise ??= importDpopKey(jwk));
+		const subtle = getCryptoSubtle();
+		const key = await (keyPromise ??= importDpopKey(subtle, jwk));
 
 		const payloadSegment = encodeJson({
 			htm,
@@ -124,7 +136,7 @@ export const createDpopProofSigner = (jwk: DpopPrivateJwk): DpopProofSigner => {
 		});
 
 		const signingInput = `${headerSegment}.${payloadSegment}`;
-		const signature = await crypto.subtle.sign(EC_SIGN_PARAMS, key, encodeUtf8(signingInput));
+		const signature = await subtle.sign(EC_SIGN_PARAMS, key, encodeUtf8(signingInput));
 
 		return `${signingInput}.${toBase64Url(new Uint8Array(signature))}`;
 	};

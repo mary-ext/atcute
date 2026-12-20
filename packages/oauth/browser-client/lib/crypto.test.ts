@@ -1,7 +1,7 @@
 import { fromBase64Url } from '@atcute/multibase';
 import { encodeUtf8 } from '@atcute/uint8array';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { decodeJwtSegment } from './_test-util/harness.ts';
 import {
@@ -13,6 +13,10 @@ import {
 } from './crypto.ts';
 
 describe('crypto', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	it('generates base64url random strings of expected length without padding', () => {
 		const a = randomBase64Url(18);
 		const b = randomBase64Url(18);
@@ -129,5 +133,24 @@ describe('crypto', () => {
 			encodeUtf8(`${parts[0]}.${parts[1]}`),
 		);
 		expect(valid).toBe(true);
+	});
+
+	it('throws a descriptive error when crypto.subtle is unavailable', async () => {
+		vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+
+		const message = 'SubtleCrypto API is unavailable, a secure context is required';
+		await expect(sha256Base64Url('test')).rejects.toThrow(message);
+		await expect(generatePkce()).rejects.toThrow(message);
+		await expect(generateDpopKey()).rejects.toThrow(message);
+
+		const sign = createDpopProofSigner({
+			kty: 'EC',
+			crv: 'P-256',
+			alg: 'ES256',
+			x: 'x',
+			y: 'y',
+			d: 'd',
+		});
+		await expect(sign('GET', 'https://pds.example.com/xrpc/test')).rejects.toThrow(message);
 	});
 });
