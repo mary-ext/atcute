@@ -358,20 +358,6 @@ export class OAuthClient implements Disposable {
 		// generate state
 		const stateId = nanoid(24);
 
-		// store authorization state
-		const storedState: StoredState = {
-			dpopKey,
-			authMethod: server.authMethod,
-			pkceVerifier: pkce.verifier,
-			issuer: metadata.issuer,
-			redirectUri,
-			sub: identity?.did,
-			userState,
-			expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
-		};
-
-		await this.stateStore.set(stateId, storedState);
-
 		// build PAR request
 		const parParams: Record<string, string> = {
 			client_id: this.metadata.client_id!,
@@ -392,8 +378,22 @@ export class OAuthClient implements Disposable {
 			parParams.prompt = resolvedPrompt;
 		}
 
-		// push authorization request
+		// push authorization request before writing state so a failed PAR leaves no orphaned state entry
 		const parResponse = await server.pushAuthorizationRequest(parParams);
+
+		// store authorization state
+		const storedState: StoredState = {
+			dpopKey,
+			authMethod: server.authMethod,
+			pkceVerifier: pkce.verifier,
+			issuer: metadata.issuer,
+			redirectUri,
+			sub: identity?.did,
+			userState,
+			expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
+		};
+
+		await this.stateStore.set(stateId, storedState);
 
 		// build authorization URL
 		const authUrl = new URL(metadata.authorization_endpoint);
@@ -411,6 +411,10 @@ export class OAuthClient implements Disposable {
 	 * @returns session and user state
 	 */
 	async callback(params: URLSearchParams, options?: CallbackOptions): Promise<CallbackResult> {
+		if (params.has('response')) {
+			throw new OAuthCallbackError('invalid_request', 'JARM response mode is not supported');
+		}
+
 		const stateParam = params.get('state');
 		const errorParam = params.get('error');
 		const codeParam = params.get('code');
@@ -428,6 +432,10 @@ export class OAuthClient implements Disposable {
 
 		// delete state immediately to prevent replay
 		await this.stateStore.delete(stateParam);
+
+		if (storedState.expiresAt <= Date.now()) {
+			throw new OAuthCallbackError('invalid_request', 'state expired', stateParam);
+		}
 
 		// check for error response
 		if (errorParam) {
