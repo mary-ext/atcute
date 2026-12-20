@@ -1,5 +1,68 @@
 # @atcute/bluesky-moderation
 
+## 6.0.0
+
+### Major Changes
+
+- 6a44bb7: redesign moderation around composable features and structured surfaces
+
+  ```ts
+  // before
+  const decision = moderatePost(post, {
+  	viewerDid: myDid,
+  	prefs: { adultContentEnabled, globalLabelPrefs, prefsByLabelers, hiddenPosts, keywordFilters },
+  	labelDefs,
+  });
+  const ui = getDisplayRestrictions(decision, DisplayContext.ContentList);
+  if (ui.filters.length > 0) {
+  	// hide from feed
+  }
+
+  // after
+  const ctx = createModerationContext({
+  	viewerDid: myDid,
+  	features: [
+  		withLabels({ preferences: labelPrefs, definitions }),
+  		withRelationships(),
+  		withHiddenPosts(hiddenPosts),
+  		withKeywordFilters(keywordFilters),
+  	],
+  });
+  const decision = moderatePost(post, ctx);
+  const ui = resolveContent(decision, 'list');
+  if (ui.filters.length > 0) {
+  	// hide from feed
+  }
+  ```
+
+### Minor Changes
+
+- 6a44bb7: add `getLabelStrings()`, `lookupLabelDefinition()`, `resolveLabelPreference()`, and
+  `matchKeywordFilters()`
+- 6a44bb7: expand subject moderation coverage
+
+  - add `moderateStarterPack()` and `moderateRecord()`
+  - accept quoted post `ViewRecord`s in `moderatePost()`
+  - evaluate backing owner profiles and keyword filters in `moderateExternalView()`
+
+### Patch Changes
+
+- 6a44bb7: recognize deprecated `gore` labels in `BUILTIN_LABELS` as an alias for `graphic-media`
+- 6a44bb7: validate embedded record shapes in keyword filtering, fall back to raw quoted embeds when
+  unhydrated, and avoid recursing into nested quotes
+- 6a44bb7: normalize `defaultSetting: 'show'` to `'ignore'`, ignore `severity` on unknown `blurs`
+  values, and guard label lookups against prototype properties
+- 6a44bb7: honor label expiration (`exp`) and negation (`neg`) when evaluating labels
+- 6a44bb7: avoid throwing in `moderateList()` on non-canonical handle-based AT-URIs
+- 6a44bb7: do not filter the viewer's own posts when quoting a muted or blocked account
+- 6a44bb7: stop covering profile display names and bios when `!warn` is applied at the account level
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+  - @atcute/lexicons@3.0.1
+
 ## 5.0.0
 
 ### Major Changes

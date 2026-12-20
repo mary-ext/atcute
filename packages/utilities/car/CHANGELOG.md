@@ -1,5 +1,14 @@
 # @atcute/car
 
+## 6.2.1
+
+### Patch Changes
+
+- a14a003: require `@atcute/cid` 2.3.0 or later
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+  - @atcute/uint8array@1.2.2
+
 ## 6.2.0
 
 ### Minor Changes

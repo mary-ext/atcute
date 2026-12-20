@@ -1,5 +1,21 @@
 # @atcute/password-session
 
+## 2.1.0
+
+### Minor Changes
+
+- 2b1a714: add `refreshMetadata` option to `PasswordSession.resume()` and `PasswordSession.login()`
+  to opt out of background `getSession` metadata fetches
+
+### Patch Changes
+
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+  - @atcute/lexicons@3.0.1
+
 ## 2.0.0
 
 ### Major Changes

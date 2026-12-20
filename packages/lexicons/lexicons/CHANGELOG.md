@@ -1,5 +1,23 @@
 # @atcute/lexicons
 
+## 3.0.1
+
+### Patch Changes
+
+- 7d8d23c: reject backslashes and percent-escapes that don't decode to UTF-8 in AT-URI fragments
+- a169011: reject CIDs in `isCid` whose base32 sets bits that the multihash length or the padding
+  leave at zero
+- 7038a1a: accept an uppercase private-use singleton (`X-fr-CH`, `de-X-foo`) in `isLanguageCode`
+- d8be6b5: use regexes for handle, NSID, record key, and AT-URI syntax validation to reduce bundle
+  size
+- c5b1b55: match RFC 3986 schemes in `isGenericUri`, accepting `+`, `-` and `.`
+  (`content-type:text/plan`) and rejecting a leading digit or `_`
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+- Updated dependencies [0a46c8e]
+  - @atcute/uint8array@1.2.2
+  - @atcute/util-text@1.3.5
+
 ## 3.0.0
 
 ### Major Changes

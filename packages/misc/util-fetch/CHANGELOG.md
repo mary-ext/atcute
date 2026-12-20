@@ -1,5 +1,11 @@
 # @atcute/util-fetch
 
+## 2.1.1
+
+### Patch Changes
+
+- 6d6afc5: parse multi-string quoted TXT records and RFC 1035 escapes in `dohJsonTxtResult`
+
 ## 2.1.0
 
 ### Minor Changes

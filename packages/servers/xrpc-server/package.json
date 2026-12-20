@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/xrpc-server",
-	"version": "3.0.1",
+	"version": "3.1.0",
 	"description": "a small web framework for handling XRPC operations",
 	"license": "0BSD",
 	"repository": {

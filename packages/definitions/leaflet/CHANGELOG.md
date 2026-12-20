@@ -1,5 +1,17 @@
 # @atcute/leaflet
 
+## 3.0.2
+
+### Patch Changes
+
+- f42223c: pull latest Leaflet lexicons
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+  - @atcute/lexicons@3.0.1
+
 ## 3.0.1
 
 ### Patch Changes

@@ -1,5 +1,22 @@
 # @atcute/oauth-crypto
 
+## 1.1.0
+
+### Minor Changes
+
+- 552a64d: add optional `nbf`, `exp`, and `revoked` lifecycle fields to JWK types and preserve them
+  in `derivePublicJwk()`
+
+### Patch Changes
+
+- 85572d5: propagate unexpected body read errors during `use_dpop_nonce` detection in
+  `createDpopFetch()`
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+- Updated dependencies [6d6afc5]
+  - @atcute/uint8array@1.2.2
+  - @atcute/util-fetch@2.1.1
+
 ## 1.0.2
 
 ### Patch Changes

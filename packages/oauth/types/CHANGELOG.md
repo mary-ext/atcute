@@ -1,5 +1,26 @@
 # @atcute/oauth-types
 
+## 1.2.0
+
+### Minor Changes
+
+- 8061b10: allow optional `application_type` (`'web' | 'native'`) on `ConfidentialClientMetadata` in
+  `buildClientMetadata()`
+
+### Patch Changes
+
+- ed42ca3: ignore revoked keys when validating signing keys in `buildClientMetadata()`
+- 5f2d934: encode spaces as `%20` instead of `+` in loopback `client_id` URLs
+- 704ec4c: reject `id_token` in `atprotoOAuthTokenResponseSchema`
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+- Updated dependencies [6209192]
+  - @atcute/lexicons@3.0.1
+  - @atcute/oauth-keyset@0.2.0
+
 ## 1.1.0
 
 ### Minor Changes

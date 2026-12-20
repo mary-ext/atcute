@@ -1,5 +1,17 @@
 # @atcute/bluesky
 
+## 5.0.3
+
+### Patch Changes
+
+- a4670da: pull latest Bluesky lexicons
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+  - @atcute/lexicons@3.0.1
+
 ## 5.0.2
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/oauth-crypto",
-	"version": "1.0.2",
+	"version": "1.1.0",
 	"description": "crypto helpers for AT Protocol OAuth",
 	"license": "0BSD",
 	"repository": {

@@ -1,5 +1,13 @@
 # @atcute/uint8array
 
+## 1.2.2
+
+### Patch Changes
+
+- 9654644: fix `isUtf8LengthInRange` returning `true` for empty strings when `max` is negative, on
+  runtimes other than Node.js and Bun
+- 85cdd6a: add `workerd` export condition pointing to the portable build
+
 ## 1.2.1
 
 ### Patch Changes

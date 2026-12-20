@@ -1,5 +1,14 @@
 # @atcute/util-text-native
 
+## 1.0.6
+
+### Patch Changes
+
+- 0a46c8e: skip segmentation in `isGraphemeLengthInRange` when `min` is 1 and UTF-16 length fits
+  within `max`
+- d668872: speed up native grapheme counting and shrink prebuilt binaries
+- 340b84b: detect Linux libc via `/proc/self/maps` before falling back to `/usr/bin/ldd`
+
 ## 1.0.5
 
 ### Patch Changes

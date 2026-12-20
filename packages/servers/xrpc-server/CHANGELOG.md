@@ -1,5 +1,37 @@
 # @atcute/xrpc-server
 
+## 3.1.0
+
+### Minor Changes
+
+- bd79280: add support for `xrpc.v1.json` and `xrpc.v1.cbor` subscription frames, negotiated via
+  `Sec-WebSocket-Protocol`
+
+  subscriptions negotiate all built-in encodings (`xrpc.v0.cbor`, `xrpc.v1.cbor`, `xrpc.v1.json`) by
+  default and fall back to the lexicon-declared `subprotocol` (or `xrpc.v0.cbor`). pass
+  `subprotocols` to restrict which encodings an endpoint accepts:
+
+  ```ts
+  router.addSubscription(subscribeEvents, {
+  	subprotocols: ['xrpc.v1.json'],
+  	async *handler({ subprotocol }) {
+  		// ...
+  	},
+  });
+  ```
+
+### Patch Changes
+
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+  - @atcute/lexicons@3.0.1
+  - @atcute/uint8array@1.2.2
+
 ## 3.0.1
 
 ### Patch Changes

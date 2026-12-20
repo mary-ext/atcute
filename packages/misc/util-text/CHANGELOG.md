@@ -1,5 +1,12 @@
 # @atcute/util-text
 
+## 1.3.5
+
+### Patch Changes
+
+- 0a46c8e: skip segmentation in `isGraphemeLengthInRange` when `min` is 1 and UTF-16 length fits
+  within `max`
+
 ## 1.3.4
 
 ### Patch Changes

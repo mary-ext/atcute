@@ -1,5 +1,24 @@
 # @atcute/lexicon-doc
 
+## 4.0.2
+
+### Patch Changes
+
+- c766c5a: validate `permission-set` resource NSIDs against the document's namespace authority in
+  `refineLexiconDoc`
+- dd82dde: fix nested issue path in `refineLexPermissionSet` (`permissions` instead of `permission`)
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+- Updated dependencies [0a46c8e]
+  - @atcute/lexicons@3.0.1
+  - @atcute/uint8array@1.2.2
+  - @atcute/util-text@1.3.5
+
 ## 4.0.1
 
 ### Patch Changes

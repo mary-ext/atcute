@@ -1,5 +1,16 @@
 # @atcute/repo
 
+## 3.0.1
+
+### Patch Changes
+
+- f32689c: require `@atcute/cbor` 2.2.7 or later
+- Updated dependencies [a14a003]
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+  - @atcute/car@6.2.1
+  - @atcute/uint8array@1.2.2
+
 ## 3.0.0
 
 ### Major Changes

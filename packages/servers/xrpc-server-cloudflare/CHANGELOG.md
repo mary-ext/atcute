@@ -1,5 +1,12 @@
 # @atcute/xrpc-server-cloudflare
 
+## 3.1.0
+
+### Minor Changes
+
+- bd79280: support echoing negotiated WebSocket subprotocols and sending text frames for
+  `xrpc.v1.json` subscriptions
+
 ## 3.0.0
 
 ### Major Changes

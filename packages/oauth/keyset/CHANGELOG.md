@@ -1,5 +1,19 @@
 # @atcute/oauth-keyset
 
+## 0.2.0
+
+### Minor Changes
+
+- 6209192: filter out revoked, expired (`exp`), and not-yet-valid (`nbf`) keys in `Keyset#list()`
+
+  adds optional `allowRevoked`, `clockTolerance`, and `currentDate` options to `KeySearchOptions`.
+
+### Patch Changes
+
+- Updated dependencies [85572d5]
+- Updated dependencies [552a64d]
+  - @atcute/oauth-crypto@1.1.0
+
 ## 0.1.3
 
 ### Patch Changes

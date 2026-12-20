@@ -1,5 +1,66 @@
 # @atcute/oauth-browser-client
 
+## 7.0.0
+
+### Major Changes
+
+- 87797cf: drop the automatic migration of pre-5.0.0 single-key `localStorage` sessions
+
+  sessions still stored in the legacy format are no longer read, and their users have to sign in
+  again.
+
+- 87797cf: throw `LoginError` on issuer mismatch and `FetchResponseError` on malformed token
+  responses instead of `TypeError`, and drop the redundant `status` parameter from
+  `FetchResponseError`
+- 87797cf: split synchronous session reads out of `getSession()` into `getStoredSession()`
+
+  ```ts
+  // before
+  const session = await getSession(did, { allowStale: true });
+  const agent = new OAuthUserAgent(session);
+
+  // after
+  const session = getStoredSession(did);
+  if (session) {
+  	const agent = new OAuthUserAgent(session);
+  }
+  ```
+
+  the `allowStale` and `noCache` options have been dropped
+
+### Minor Changes
+
+- 87797cf: add top-level `signOut()` helper to revoke and delete a session by DID
+
+  ```ts
+  import { signOut } from '@atcute/oauth-browser-client';
+
+  await signOut(did);
+  ```
+
+### Patch Changes
+
+- 87797cf: include client assertions on token revocation requests and accept empty `200 OK`
+  responses per RFC 7009
+- 87797cf: avoid gating concurrent requests on origins that never return a `DPoP-Nonce` header
+- 87797cf: re-check storage once when the `invalid_grant` reconcile wait times out without a
+  broadcast
+- 87797cf: revoke newly issued tokens if post-exchange identity resolution fails in
+  `finalizeAuthorization()`
+- 87797cf: prevent an in-flight token refresh from resurrecting a session deleted or signed out
+  concurrently
+- 87797cf: reuse the identity resolved during `createAuthorizationUrl()` in
+  `finalizeAuthorization()` when the returned `sub` matches
+- Updated dependencies [7d8d23c]
+- Updated dependencies [a169011]
+- Updated dependencies [7038a1a]
+- Updated dependencies [d8be6b5]
+- Updated dependencies [c5b1b55]
+- Updated dependencies [9654644]
+- Updated dependencies [85cdd6a]
+  - @atcute/lexicons@3.0.1
+  - @atcute/uint8array@1.2.2
+
 ## 6.0.1
 
 ### Patch Changes
