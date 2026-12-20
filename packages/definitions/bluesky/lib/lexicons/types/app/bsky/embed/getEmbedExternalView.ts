@@ -68,6 +68,14 @@ const _mainSchema = /*#__PURE__*/ v.query('app.bsky.embed.getEmbedExternalView',
 				return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoRepoStrongRef.mainSchema));
 			},
 			/**
+			 * Reasons the selected record could not be used for an enhanced external embed. These are enrichment
+			 * validation failures, not XRPC request errors. An unchecked website association is not a compose-time
+			 * validation error.
+			 */
+			get validationErrors() {
+				return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(validationErrorSchema));
+			},
+			/**
 			 * Legacy hydrated view of the embed, returned for Standard.site records only. Present only when
 			 * validation passed and the records supply enough information to populate the required `viewExternal`
 			 * fields.
@@ -78,12 +86,28 @@ const _mainSchema = /*#__PURE__*/ v.query('app.bsky.embed.getEmbedExternalView',
 		}),
 	},
 });
+const _validationErrorSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.literal('app.bsky.embed.getEmbedExternalView#validationError'),
+	),
+	/** Stable validation failure code. Additional codes may be introduced. */
+	code: /*#__PURE__*/ v.string<
+		'RecordUnavailable' | 'UnsupportedRecordType' | 'UntrustedDestination' | 'UrlMismatch' | (string & {})
+	>(),
+	/** Human-readable explanation of the validation failure. */
+	message: /*#__PURE__*/ v.string(),
+});
 
 type main$schematype = typeof _mainSchema;
+type validationError$schematype = typeof _validationErrorSchema;
 
 export interface mainSchema extends main$schematype {}
+export interface validationErrorSchema extends validationError$schematype {}
 
 export const mainSchema = _mainSchema as mainSchema;
+export const validationErrorSchema = _validationErrorSchema as validationErrorSchema;
+
+export interface ValidationError extends v.InferInput<typeof validationErrorSchema> {}
 
 export interface $params extends v.InferInput<mainSchema['params']> {}
 export interface $output extends v.InferXRPCBodyInput<mainSchema['output']> {}

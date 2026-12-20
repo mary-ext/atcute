@@ -87,6 +87,15 @@ const _mainSchema = /*#__PURE__*/ v.query('app.bsky.feed.searchPostsV2', {
 		sort: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'recent' | 'top' | (string & {})>()),
 		/** Include only posts in the thread rooted at this post URI. */
 		threadRootUri: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+		/** Include posts whose declared topic matches any of these values. */
+		topics: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.array(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+					/*#__PURE__*/ v.stringLength(1, 1000),
+					/*#__PURE__*/ v.stringGraphemes(0, 100),
+				]),
+			),
+		),
 		/**
 		 * Include posts indexed before this timestamp. Defaults to the current time. Can be a datetime, or just
 		 * an ISO date (YYYY-MM-DD).

@@ -3,6 +3,7 @@ import * as ComAtprotoRepoStrongRef from '@atcute/atproto/types/repo/strongRef';
 import type {} from '@atcute/lexicons';
 import * as v from '@atcute/lexicons/validations';
 
+import * as AppBskyFeedPost from '../feed/post.ts';
 import * as AppBskyFeedPostgate from '../feed/postgate.ts';
 import * as AppBskyFeedThreadgate from '../feed/threadgate.ts';
 
@@ -197,6 +198,10 @@ const _draftPostSchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.stringLength(0, 10000),
 		/*#__PURE__*/ v.stringGraphemes(0, 1000),
 	]),
+	/** The author-selected topic of the post. */
+	get topic() {
+		return /*#__PURE__*/ v.optional(AppBskyFeedPost.topicSchema);
+	},
 });
 const _draftViewSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.draft.defs#draftView')),

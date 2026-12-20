@@ -26,7 +26,8 @@
 					"category": {
 						"type": "string",
 						"maxLength": 100,
-						"description": "Only return apps with this category (exact match). Omit to return all apps."
+						"description": "Use 'featured' to return up to 10 featured apps in curated order. Other values match the app card's category exactly. Omit to return all apps.",
+						"knownValues": ["featured"]
 					}
 				}
 			},
@@ -72,6 +73,11 @@
 				"description": {
 					"type": "string",
 					"maxLength": 4096
+				},
+				"overlayColor": {
+					"type": "string",
+					"maxLength": 4096,
+					"description": "Hex color (#rrggbb) to show behind the app's avatar."
 				}
 			}
 		}

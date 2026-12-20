@@ -1,0 +1,84 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereRecommendations",
+	"defs": {
+		"item": {
+			"type": "object",
+			"required": ["view"],
+			"properties": {
+				"view": {
+					"refs": [
+						"app.bsky.embed.external#viewArticle",
+						"app.bsky.embed.external#viewArticlePublication",
+						"app.bsky.embed.external#viewGallery"
+					],
+					"type": "union"
+				},
+				"feedContext": {
+					"type": "string",
+					"maxLength": 2000
+				}
+			}
+		},
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["feedDid", "feedUri", "items", "recIdStr"],
+					"properties": {
+						"items": {
+							"type": "array",
+							"items": {
+								"ref": "#item",
+								"type": "ref"
+							},
+							"maxLength": 100
+						},
+						"feedDid": {
+							"type": "string",
+							"format": "did",
+							"description": "Service DID of the feed generator that receives interaction feedback for this recommendation batch."
+						},
+						"feedUri": {
+							"type": "string",
+							"format": "at-uri",
+							"description": "Feed URI to send interaction feedback for this recommendation batch to."
+						},
+						"recIdStr": {
+							"type": "string",
+							"description": "Snowflake for this recommendation, use when submitting recommendation events."
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"required": ["kind"],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"description": "Recommendation kind. Each kind has its own recommendation source and feedback destination. Unknown kinds are rejected.",
+						"knownValues": ["articles", "galleries", "publications"]
+					},
+					"langs": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "language"
+						},
+						"description": "Preferred languages for recommendations. Overrides the Accept-Language header when nonempty."
+					},
+					"limit": {
+						"type": "integer",
+						"default": 25,
+						"maximum": 100,
+						"minimum": 1
+					}
+				}
+			},
+			"description": "Get dedicated Atmosphere recommendations of a single kind in recommendation order. Authentication is optional. Unavailable items are omitted, so the response may contain fewer than the requested limit. Send feedback for the returned items to feedUri via feedDid."
+		}
+	},
+	"lexicon": 1
+}

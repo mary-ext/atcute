@@ -26,6 +26,9 @@ export const feedPost = {
 	},
 	text: { maxGraphemes: 300, maxLength: 3_000 },
 	langs: { maxItems: 3 },
+	topic: {
+		value: { maxGraphemes: 100, maxLength: 1_000, minLength: 1 },
+	},
 } as const;
 
 /** limits for `app.bsky.feed.postgate` */

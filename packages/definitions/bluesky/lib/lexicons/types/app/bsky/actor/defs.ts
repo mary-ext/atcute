@@ -333,6 +333,7 @@ const _profileViewSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(profileAssociatedSchema);
 	},
 	avatar: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
+	banner: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
 	createdAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/** Debug information for internal development */
 	debug: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
@@ -379,6 +380,7 @@ const _profileViewBasicSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(profileAssociatedSchema);
 	},
 	avatar: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
+	banner: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
 	createdAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/** Debug information for internal development */
 	debug: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),

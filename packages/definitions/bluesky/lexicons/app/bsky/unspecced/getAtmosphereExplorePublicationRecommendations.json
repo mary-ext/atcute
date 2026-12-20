@@ -1,0 +1,61 @@
+{
+	"id": "app.bsky.unspecced.getAtmosphereExplorePublicationRecommendations",
+	"defs": {
+		"main": {
+			"type": "query",
+			"output": {
+				"schema": {
+					"type": "object",
+					"required": ["publications", "recIdStr"],
+					"properties": {
+						"recIdStr": {
+							"type": "string",
+							"description": "Snowflake for this recommendation, use when submitting recommendation events."
+						},
+						"publications": {
+							"type": "array",
+							"items": {
+								"ref": "#publication",
+								"type": "ref"
+							},
+							"maxLength": 100
+						}
+					}
+				},
+				"encoding": "application/json"
+			},
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"default": 25,
+						"maximum": 100,
+						"minimum": 1
+					},
+					"viewer": {
+						"type": "string",
+						"format": "did",
+						"description": "DID of the account making the request. Omitted for unauthenticated requests."
+					}
+				}
+			},
+			"description": "Get an ordered skeleton of recommended Standard.site publications."
+		},
+		"publication": {
+			"type": "object",
+			"required": ["uri"],
+			"properties": {
+				"uri": {
+					"type": "string",
+					"format": "at-uri"
+				},
+				"feedContext": {
+					"type": "string",
+					"maxLength": 2000
+				}
+			}
+		}
+	},
+	"lexicon": 1
+}

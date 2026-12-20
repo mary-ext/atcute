@@ -21,7 +21,7 @@ const _itemSchema = /*#__PURE__*/ v.object({
 });
 const _mainSchema = /*#__PURE__*/ v.query('app.bsky.unspecced.getAtmosphereRecommendedActivity', {
 	params: /*#__PURE__*/ v.object({
-		/** Preferred languages for article recommendations. Overrides the Accept-Language header when nonempty. */
+		/** Preferred languages for recommendations. Overrides the Accept-Language header when nonempty. */
 		langs: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(/*#__PURE__*/ v.languageCodeString())),
 		/**
 		 * @default 25
@@ -36,6 +36,10 @@ const _mainSchema = /*#__PURE__*/ v.query('app.bsky.unspecced.getAtmosphereRecom
 	output: {
 		type: 'lex',
 		schema: /*#__PURE__*/ v.object({
+			/** Service DID of the feed generator that receives interaction feedback for this recommendation batch. */
+			feedDid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
+			/** Feed URI to send interaction feedback for this recommendation batch to. */
+			feedUri: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
 			/** @maxLength 100 */
 			get items() {
 				return /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(itemSchema), [

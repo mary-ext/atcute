@@ -30,6 +30,16 @@
 							},
 							"maxLength": 100
 						},
+						"feedDid": {
+							"type": "string",
+							"format": "did",
+							"description": "Service DID of the feed generator that receives interaction feedback for this recommendation batch."
+						},
+						"feedUri": {
+							"type": "string",
+							"format": "at-uri",
+							"description": "Feed URI to send interaction feedback for this recommendation batch to."
+						},
 						"recIdStr": {
 							"type": "string",
 							"description": "Snowflake for this recommendation, use when submitting recommendation events."
@@ -47,7 +57,7 @@
 							"type": "string",
 							"format": "language"
 						},
-						"description": "Preferred languages for article recommendations. Overrides the Accept-Language header when nonempty."
+						"description": "Preferred languages for recommendations. Overrides the Accept-Language header when nonempty."
 					},
 					"limit": {
 						"type": "integer",
@@ -57,7 +67,7 @@
 					}
 				}
 			},
-			"description": "Get recommended Standard.site articles and Grain galleries for Atmosphere Activity in recommendation order. Authentication is optional. Unavailable items are omitted, so the response may contain fewer than the requested limit."
+			"description": "Get mixed Atmosphere Activity recommendations in recommendation order. Authentication is optional. Unavailable items are omitted, so the response may contain fewer than the requested limit. Send feedback for the returned items to feedUri via feedDid."
 		}
 	},
 	"lexicon": 1

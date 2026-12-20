@@ -94,6 +94,10 @@ const _mainSchema = /*#__PURE__*/ v.record(
 			/*#__PURE__*/ v.stringLength(0, 3000),
 			/*#__PURE__*/ v.stringGraphemes(0, 300),
 		]),
+		/** The author-selected topic of the post. */
+		get topic() {
+			return /*#__PURE__*/ v.optional(topicSchema);
+		},
 	}),
 );
 const _replyRefSchema = /*#__PURE__*/ v.object({
@@ -112,26 +116,44 @@ const _textSliceSchema = /*#__PURE__*/ v.object({
 	/** @minimum 0 */
 	start: /*#__PURE__*/ v.integer(),
 });
+const _topicSchema = /*#__PURE__*/ v.object({
+	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.feed.post#topic')),
+	/**
+	 * The author-selected display value of the topic.
+	 *
+	 * @minLength 1
+	 * @maxLength 1000
+	 * @maxGraphemes 100
+	 */
+	value: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+		/*#__PURE__*/ v.stringLength(1, 1000),
+		/*#__PURE__*/ v.stringGraphemes(0, 100),
+	]),
+});
 
 type entity$schematype = typeof _entitySchema;
 type main$schematype = typeof _mainSchema;
 type replyRef$schematype = typeof _replyRefSchema;
 type textSlice$schematype = typeof _textSliceSchema;
+type topic$schematype = typeof _topicSchema;
 
 export interface entitySchema extends entity$schematype {}
 export interface mainSchema extends main$schematype {}
 export interface replyRefSchema extends replyRef$schematype {}
 export interface textSliceSchema extends textSlice$schematype {}
+export interface topicSchema extends topic$schematype {}
 
 export const entitySchema = _entitySchema as entitySchema;
 export const mainSchema = _mainSchema as mainSchema;
 export const replyRefSchema = _replyRefSchema as replyRefSchema;
 export const textSliceSchema = _textSliceSchema as textSliceSchema;
+export const topicSchema = _topicSchema as topicSchema;
 
 export interface Entity extends v.InferInput<typeof entitySchema> {}
 export interface Main extends v.InferInput<typeof mainSchema> {}
 export interface ReplyRef extends v.InferInput<typeof replyRefSchema> {}
 export interface TextSlice extends v.InferInput<typeof textSliceSchema> {}
+export interface Topic extends v.InferInput<typeof topicSchema> {}
 
 declare module '@atcute/lexicons/ambient' {
 	interface Records {

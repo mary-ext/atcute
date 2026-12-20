@@ -35,6 +35,14 @@ const _appCardSchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.genericUriString(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
 	),
 	/**
+	 * Hex color (#rrggbb) to show behind the app's avatar.
+	 *
+	 * @maxLength 4096
+	 */
+	overlayColor: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 4096)]),
+	),
+	/**
 	 * The app's optional Bluesky account profile. Omitted when no profile is configured or the profile is
 	 * unavailable.
 	 */
@@ -53,12 +61,15 @@ const _appCardSchema = /*#__PURE__*/ v.object({
 const _mainSchema = /*#__PURE__*/ v.query('app.bsky.unspecced.getAtmosphereApps', {
 	params: /*#__PURE__*/ v.object({
 		/**
-		 * Only return apps with this category (exact match). Omit to return all apps.
+		 * Use 'featured' to return up to 10 featured apps in curated order. Other values match the app card's
+		 * category exactly. Omit to return all apps.
 		 *
 		 * @maxLength 100
 		 */
 		category: /*#__PURE__*/ v.optional(
-			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(0, 100)]),
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string<'featured' | (string & {})>(), [
+				/*#__PURE__*/ v.stringLength(0, 100),
+			]),
 		),
 	}),
 	output: {

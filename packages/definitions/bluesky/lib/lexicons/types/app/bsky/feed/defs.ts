@@ -232,7 +232,7 @@ const _postViewSchema = /*#__PURE__*/ v.object({
 	uri: /*#__PURE__*/ v.resourceUriString(),
 	/**
 	 * Approximate number of times the post has been viewed. Only included in authenticated responses to the
-	 * post's author when eligible to see the count. Counts less than 100 are omitted.
+	 * post's author when eligible to see the count.
 	 */
 	viewCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	get viewer() {

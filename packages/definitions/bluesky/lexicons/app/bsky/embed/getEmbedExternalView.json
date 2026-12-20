@@ -30,6 +30,14 @@
 							},
 							"description": "StrongRefs (URI+CID) of the Atmosphere records selected for persistence in a post, suitable for embedding into its external.associatedRefs: the canonical record, plus only the additional records the service chooses to persist for its collection. This can be a subset of the records used to render `data`, which may also draw on other hydrated records such as recommendations, subscriptions, or favorites. Present only when validation passed. Index-aligned with `associatedRecords`."
 						},
+						"validationErrors": {
+							"type": "array",
+							"items": {
+								"ref": "#validationError",
+								"type": "ref"
+							},
+							"description": "Reasons the selected record could not be used for an enhanced external embed. These are enrichment validation failures, not XRPC request errors. An unchecked website association is not a compose-time validation error."
+						},
 						"associatedRecords": {
 							"type": "array",
 							"items": {
@@ -81,7 +89,22 @@
 					}
 				}
 			},
-			"description": "Resolve one AT-URI record into the data needed to render an enhanced external embed. The records are validated against the requested `url` before any view is built. When validation passes, returns `data`, `associatedRefs` (strongRefs to embed into a post's external.associatedRefs) and the raw `associatedRecords`, plus a legacy `view` for Standard.site records only. When validation fails, only `unverifiedAssociatedRefs` and `unverifiedAssociatedRecords` are returned and no view or data is built. The response is empty (`{}`) when no record URI was usable or the record could not be resolved; clients should fall back to their own link-card rendering in that case and skip writing strongRefs to the post."
+			"description": "Resolve one AT-URI record into the data needed to render an enhanced external embed. URL eligibility checks are not independent website confirmation. When validation passes, returns data, associatedRefs and associatedRecords, plus a legacy view for Standard.site records only. Failed validation returns validationErrors and, when available, unverifiedAssociatedRefs and unverifiedAssociatedRecords; no view or data is built. An empty response means no usable record URI was selected."
+		},
+		"validationError": {
+			"type": "object",
+			"required": ["code", "message"],
+			"properties": {
+				"code": {
+					"type": "string",
+					"description": "Stable validation failure code. Additional codes may be introduced.",
+					"knownValues": ["RecordUnavailable", "UnsupportedRecordType", "UntrustedDestination", "UrlMismatch"]
+				},
+				"message": {
+					"type": "string",
+					"description": "Human-readable explanation of the validation failure."
+				}
+			}
 		}
 	},
 	"lexicon": 1
