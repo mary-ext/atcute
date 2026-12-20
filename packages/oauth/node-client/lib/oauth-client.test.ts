@@ -11,9 +11,12 @@ import { assert, describe, expect, it, vi } from 'vitest';
 import {
 	AuthMethodUnsatisfiableError,
 	OAuthCallbackError,
+	OAuthResolverError,
+	OAuthResponseError,
 	TokenInvalidError,
 	TokenRefreshError,
 	TokenRevokedError,
+	isSessionInvalidError,
 } from './errors.ts';
 import { OAuthClient, type SessionIdGenerator } from './oauth-client.ts';
 import type { SessionEvent } from './session-getter.ts';
@@ -1199,6 +1202,291 @@ describe('OAuthClient', () => {
 			const info = await restored.getTokenInfo(false);
 			expect(info.sub).toBe(TEST_DID);
 			expect(sessions.get(TEST_DID)?.tokenSet.access_token).toBe('rotated-by-peer');
+		});
+	});
+
+	describe('DX and lifecycle additions', () => {
+		it('should propagate AbortSignal across restore, callback, revoke, and getTokenInfo', async () => {
+			const { oauth, completeLogin } = await createTestClient();
+			const { session } = await completeLogin();
+
+			const aborted = AbortSignal.abort(new Error('cancelled'));
+
+			await expect(oauth.restore(TEST_DID, { signal: aborted })).rejects.toThrow('cancelled');
+			await expect(oauth.revoke(TEST_DID, { signal: aborted })).rejects.toThrow('cancelled');
+			await expect(oauth.callback(new URLSearchParams(), { signal: aborted })).rejects.toThrow('cancelled');
+			await expect(session.getTokenInfo({ signal: aborted })).rejects.toThrow('cancelled');
+
+			// non-aborted signal works via options object
+			const info = await session.getTokenInfo({ refresh: false, signal: new AbortController().signal });
+			expect(info.sub).toBe(TEST_DID);
+		});
+
+		it('should classify permanent vs transient errors via isSessionInvalidError', () => {
+			expect(isSessionInvalidError(new TokenRefreshError(TEST_DID, 'revoked'))).toBe(true);
+			expect(isSessionInvalidError(new TokenRevokedError(TEST_DID))).toBe(true);
+			expect(isSessionInvalidError(new TokenInvalidError(TEST_DID))).toBe(true);
+			expect(isSessionInvalidError(new AuthMethodUnsatisfiableError('missing key'))).toBe(true);
+			expect(
+				isSessionInvalidError(new OAuthResponseError(new Response(null, { status: 400 }), 'invalid_grant')),
+			).toBe(true);
+			expect(
+				isSessionInvalidError(new OAuthResponseError(new Response(null, { status: 400 }), 'invalid_client')),
+			).toBe(true);
+			expect(
+				isSessionInvalidError(new OAuthResponseError(new Response(null, { status: 500 }), 'server_error')),
+			).toBe(false);
+			expect(isSessionInvalidError(new TypeError('fetch failed'))).toBe(false);
+			expect(isSessionInvalidError(new Error('timeout'))).toBe(false);
+		});
+
+		it('should delete session on 400 invalid_client during refresh', async () => {
+			const { oauth, sessions, completeLogin } = await createTestClient({
+				onTokenRequest(params) {
+					if (params.get('grant_type') === 'refresh_token') {
+						return jsonResponse(400, {
+							error: 'invalid_client',
+							error_description: 'client unknown',
+						});
+					}
+				},
+			});
+
+			await completeLogin();
+			await expect(oauth.restore(TEST_DID, { refresh: true })).rejects.toThrow(TokenRefreshError);
+			expect(sessions.get(TEST_DID)).toBeUndefined();
+		});
+
+		it('should enforce expectedState before consuming stateStore for login CSRF protection', async () => {
+			const { oauth, states } = await createTestClient();
+			const { stateId } = await oauth.authorize({ target: { type: 'account', identifier: TEST_DID } });
+
+			// mismatched expectedState must reject without deleting the stored state
+			await expect(
+				oauth.callback(new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }), {
+					expectedState: 'wrong-state',
+				}),
+			).rejects.toThrow('state mismatch');
+			expect(states.get(stateId)).toBeDefined();
+
+			// matching expectedState succeeds and consumes state
+			const { session } = await oauth.callback(
+				new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }),
+				{ expectedState: stateId },
+			);
+			expect(session.did).toBe(TEST_DID);
+			expect(states.get(stateId)).toBeUndefined();
+		});
+
+		it('should forward display, uiLocales, maxAge, and authorizationDetails in PAR', async () => {
+			let capturedPar: URLSearchParams | undefined;
+			const { oauth } = await createTestClient({
+				onParRequest(params) {
+					capturedPar = params;
+				},
+			});
+
+			await oauth.authorize({
+				target: { type: 'account', identifier: TEST_DID },
+				display: 'popup',
+				uiLocales: 'ja-JP en-US',
+				maxAge: 300,
+				authorizationDetails: [{ type: 'custom_resource', actions: ['read'] }],
+			});
+
+			assert(capturedPar !== undefined);
+			expect(capturedPar.get('display')).toBe('popup');
+			expect(capturedPar.get('ui_locales')).toBe('ja-JP en-US');
+			expect(capturedPar.get('max_age')).toBe('300');
+			expect(JSON.parse(capturedPar.get('authorization_details')!)).toEqual([
+				{ type: 'custom_resource', actions: ['read'] },
+			]);
+
+			await expect(
+				oauth.authorize({
+					target: { type: 'account', identifier: TEST_DID },
+					maxAge: -1,
+				}),
+			).rejects.toThrow(RangeError);
+		});
+
+		it('should support configurable stateTtl', async () => {
+			const key = await generateClientAssertionKey('main', 'ES256');
+			const states = new MemoryStore<string, StoredState>({});
+
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+				if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+					return jsonResponse(200, createPrMetadata());
+				}
+				if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+					return jsonResponse(200, createAsMetadata());
+				}
+				if (url === `${ISSUER}/oauth/par`) {
+					return jsonResponse(200, { request_uri: 'urn:req:1', expires_in: 60 });
+				}
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			using oauth = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key],
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+				},
+				stores: { sessions: new MemoryStore(), states },
+				stateTtl: 60 * 60 * 1000,
+				fetch: mockFetch,
+			});
+
+			const before = Date.now();
+			const { stateId } = await oauth.authorize({ target: { type: 'account', identifier: TEST_DID } });
+			const stored = states.get(stateId)!;
+
+			expect(stored.expiresAt).toBeGreaterThanOrEqual(before + 60 * 60 * 1000);
+		});
+
+		it('should expose serverMetadata on OAuthSession and return unsubscribe from addEventListener', async () => {
+			const { oauth, completeLogin } = await createTestClient();
+
+			const events: SessionEvent[] = [];
+			const unsubscribe = oauth.addEventListener((event) => {
+				events.push(event);
+			});
+
+			const { session } = await completeLogin();
+			expect(session.serverMetadata.issuer).toBe(ISSUER);
+			expect(events).toHaveLength(1);
+
+			unsubscribe();
+			await oauth.revoke(TEST_DID);
+			expect(events).toHaveLength(1);
+		});
+
+		it('should fetch and validate remote client metadata via OAuthClient.fetchMetadata()', async () => {
+			const clientId = 'https://app.example.com/oauth-client-metadata.json';
+			const mockFetch = vi.fn(async () =>
+				jsonResponse(200, {
+					client_id: clientId,
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+					token_endpoint_auth_method: 'none',
+					dpop_bound_access_tokens: true,
+				}),
+			);
+
+			const metadata = await OAuthClient.fetchMetadata({ clientId, fetch: mockFetch });
+			expect(metadata.client_id).toBe(clientId);
+
+			await expect(
+				OAuthClient.fetchMetadata({ clientId: 'http://localhost', fetch: mockFetch }),
+			).rejects.toThrow(OAuthResolverError);
+
+			const mismatchFetch = vi.fn(async () =>
+				jsonResponse(200, {
+					client_id: 'https://other.example.com/client.json',
+					redirect_uris: ['https://other.example.com/callback'],
+				}),
+			);
+			await expect(OAuthClient.fetchMetadata({ clientId, fetch: mismatchFetch })).rejects.toThrow(
+				'client_id mismatch',
+			);
+		});
+
+		it('should preserve loopback client_id on StoredSession across scope changes', async () => {
+			const sessions = new MemoryStore<string, StoredSession>({});
+			const states = new MemoryStore<string, StoredState>({});
+			const tokenClientIds: string[] = [];
+			const revokeClientIds: string[] = [];
+			let tokenSeq = 0;
+
+			const actorResolver: ActorResolver = {
+				resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+			};
+
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+				if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+					return jsonResponse(200, createPrMetadata());
+				}
+				if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+					return jsonResponse(200, {
+						...createAsMetadata(),
+						token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+					});
+				}
+				if (url === `${ISSUER}/oauth/par`) {
+					return jsonResponse(200, { request_uri: 'urn:req:1', expires_in: 60 });
+				}
+				if (url === `${ISSUER}/oauth/token`) {
+					const body = input instanceof Request ? await input.clone().text() : '';
+					const cid = new URLSearchParams(body).get('client_id');
+					if (cid) {
+						tokenClientIds.push(cid);
+					}
+					tokenSeq += 1;
+					return jsonResponse(200, {
+						access_token: `access-${tokenSeq}`,
+						refresh_token: `refresh-${tokenSeq}`,
+						token_type: 'DPoP',
+						expires_in: 3600,
+						scope: 'atproto',
+						sub: TEST_DID,
+					});
+				}
+				if (url === `${ISSUER}/oauth/revoke`) {
+					const body = input instanceof Request ? await input.clone().text() : '';
+					const cid = new URLSearchParams(body).get('client_id');
+					if (cid) {
+						revokeClientIds.push(cid);
+					}
+					return jsonResponse(200);
+				}
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			// v1 loopback client signs in with scope 'atproto'
+			using v1 = new OAuthClient({
+				metadata: {
+					redirect_uris: ['http://127.0.0.1/callback'],
+					scope: 'atproto',
+				},
+				actorResolver,
+				stores: { sessions, states },
+				fetch: mockFetch,
+			});
+
+			const { stateId } = await v1.authorize({
+				target: { type: 'account', identifier: TEST_DID },
+				redirectUri: 'http://127.0.0.1:43210/callback',
+			});
+			await v1.callback(new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }));
+
+			const originalClientId = v1.metadata.client_id!;
+			expect(sessions.get(TEST_DID)?.clientId).toBe(originalClientId);
+
+			// v2 loopback client upgrades scope -> different metadata.client_id, but restore/refresh/revoke use v1's client_id
+			using v2 = new OAuthClient({
+				metadata: {
+					redirect_uris: ['http://127.0.0.1/callback'],
+					scope: 'atproto transition:generic',
+				},
+				actorResolver,
+				stores: { sessions, states },
+				fetch: mockFetch,
+			});
+			expect(v2.metadata.client_id).not.toBe(originalClientId);
+
+			await v2.restore(TEST_DID, { refresh: true });
+			expect(tokenClientIds).toEqual([originalClientId, originalClientId]);
+			expect(sessions.get(TEST_DID)?.clientId).toBe(originalClientId);
+
+			await v2.revoke(TEST_DID);
+			expect(revokeClientIds).toEqual([originalClientId]);
 		});
 	});
 });
