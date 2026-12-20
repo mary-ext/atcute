@@ -69,6 +69,8 @@ export const createAuthorizationUrl = async (options: AuthorizeOptions): Promise
 		scope: scope,
 	} satisfies Record<string, string | undefined>;
 
+	const response = await pushAuthorizationRequest(metadata, dpopKey, params);
+
 	writeState(sid, {
 		dpopKey: dpopKey,
 		metadata: pickServerMetadata(metadata),
@@ -77,8 +79,6 @@ export const createAuthorizationUrl = async (options: AuthorizeOptions): Promise
 		sub: identity?.did,
 		aud: identity?.pds,
 	});
-
-	const response = await pushAuthorizationRequest(metadata, dpopKey, params);
 
 	const authUrl = new URL(metadata.authorization_endpoint);
 	authUrl.searchParams.set('client_id', clientId);

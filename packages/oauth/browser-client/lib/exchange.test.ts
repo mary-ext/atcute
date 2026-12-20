@@ -15,7 +15,7 @@ import {
 } from './_test-util/harness.ts';
 import { configureOAuth } from './config.ts';
 import { sha256Base64Url } from './crypto.ts';
-import { AuthorizationError, LoginError } from './errors.ts';
+import { AuthorizationError, LoginError, OAuthResponseError } from './errors.ts';
 import { createAuthorizationUrl, finalizeAuthorization } from './exchange.ts';
 import { getStoredSession } from './sessions.ts';
 import { readState, writeState } from './store.ts';
@@ -162,6 +162,21 @@ describe('exchange', () => {
 			expect(savedState.sub).toBeUndefined();
 			expect(savedState.aud).toBeUndefined();
 			expect(env.resolveIdentity).not.toHaveBeenCalled();
+		});
+
+		it('does not leave orphaned pending state in storage when PAR fails', async () => {
+			setupStandardAuthFlow({
+				onPar: () => Response.json({ error: 'invalid_scope' }, { status: 400 }),
+			});
+
+			await expect(
+				createAuthorizationUrl({
+					target: { type: 'pds', serviceUrl: TEST_PDS },
+					scope: 'bad:scope',
+				}),
+			).rejects.toThrow(OAuthResponseError);
+
+			expect(findStoredStateKey()).toBeUndefined();
 		});
 	});
 
