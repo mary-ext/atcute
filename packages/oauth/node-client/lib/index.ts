@@ -33,6 +33,7 @@ export {
 	type CallbackOptions,
 	type CallbackResult,
 	type ConfidentialOAuthClientOptions,
+	type FetchClientMetadataOptions,
 	type OAuthClientOptions,
 	type OAuthClientStores,
 	type PublicOAuthClientOptions,

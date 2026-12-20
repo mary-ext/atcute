@@ -20,13 +20,19 @@ import {
 	type PublicClientMetadata,
 	buildClientMetadata,
 	buildPublicClientMetadata,
+	oauthClientIdDiscoverableSchema,
+	oauthClientMetadataSchema,
 } from '@atcute/oauth-types';
+import { parseResponseAsJson, pipe, validateJsonWith } from '@atcute/util-fetch';
 
 import { nanoid } from 'nanoid';
+import * as v from 'valibot';
 
+import { CLIENT_METADATA_MAX_SIZE, JSON_MIME } from './constants.ts';
 import {
 	AuthMethodUnsatisfiableError,
 	OAuthCallbackError,
+	OAuthResolverError,
 	TokenInvalidError,
 	TokenRevokedError,
 } from './errors.ts';
@@ -51,6 +57,11 @@ import { MemoryStore } from './utils/memory-store.ts';
 import { swallowStoreErrors } from './utils/store.ts';
 
 const DEFAULT_STATE_TTL_MS = 10 * 60 * 1000;
+
+const processClientMetadataResponse = pipe(
+	parseResponseAsJson(JSON_MIME, CLIENT_METADATA_MAX_SIZE),
+	validateJsonWith(oauthClientMetadataSchema),
+);
 
 export interface OAuthClientStores {
 	/** session store, keyed by session ID (defaults to DID) */
@@ -192,6 +203,15 @@ export interface RestoreOptions {
 	refresh?: boolean | 'auto';
 }
 
+export interface FetchClientMetadataOptions {
+	/** discoverable HTTPS client_id URL */
+	clientId: string;
+	/** custom fetch implementation */
+	fetch?: typeof globalThis.fetch;
+	/** abort signal */
+	signal?: AbortSignal;
+}
+
 /**
  * OAuth client for AT Protocol.
  *
@@ -314,6 +334,40 @@ export class OAuthClient implements Disposable {
 	 */
 	get jwks(): { keys: readonly PublicJwk[] } | undefined {
 		return this.keyset?.publicJwks;
+	}
+
+	/**
+	 * fetches and validates a remote OAuth client metadata document.
+	 *
+	 * @param options fetch options
+	 * @returns validated client metadata
+	 * @throws {OAuthResolverError} if the client_id is invalid, fetch fails, or client_id doesn't match
+	 */
+	static async fetchMetadata(options: FetchClientMetadataOptions): Promise<OAuthClientMetadata> {
+		const { clientId, fetch = globalThis.fetch, signal } = options;
+
+		const parsedId = v.safeParse(oauthClientIdDiscoverableSchema, clientId);
+		if (!parsedId.success) {
+			throw new OAuthResolverError(`invalid discoverable client_id: ${clientId}`);
+		}
+
+		const response = await fetch(parsedId.output, {
+			headers: { accept: 'application/json' },
+			redirect: 'manual',
+			signal,
+		});
+
+		if (response.status !== 200) {
+			throw new OAuthResolverError(`unexpected status ${response.status} from ${clientId}`);
+		}
+
+		const { json: metadata } = await processClientMetadataResponse(response);
+
+		if (metadata.client_id !== clientId) {
+			throw new OAuthResolverError(`client_id mismatch: expected ${clientId}, got ${metadata.client_id}`);
+		}
+
+		return metadata;
 	}
 
 	/**
