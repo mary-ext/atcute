@@ -293,6 +293,22 @@ const SCENARIOS: BehaviorScenario[] = [
 		labels: { post: ['!no-unauthenticated'] },
 		expected: {},
 	},
+	{
+		name: '!no-unauthenticated on post author profile when signed in',
+		cfg: 'none',
+		subject: 'post',
+		author: 'alice',
+		labels: { profile: ['!no-unauthenticated'] },
+		expected: {},
+	},
+	{
+		name: '!no-unauthenticated on post author account when signed in',
+		cfg: 'none',
+		subject: 'post',
+		author: 'alice',
+		labels: { account: ['!no-unauthenticated'] },
+		expected: {},
+	},
 
 	// porn (hide / warn / ignore / adult-disabled)
 	{
@@ -344,12 +360,36 @@ const SCENARIOS: BehaviorScenario[] = [
 		expected: { profile: { media: true } },
 	},
 	{
+		name: 'porn on profile (warn)',
+		cfg: 'porn-warn',
+		subject: 'profile',
+		author: 'alice',
+		labels: { profile: ['porn'] },
+		expected: { profile: { media: true } },
+	},
+	{
 		name: 'porn on post (warn)',
 		cfg: 'porn-warn',
 		subject: 'post',
 		author: 'alice',
 		labels: { post: ['porn'] },
 		expected: { content: { media: true } },
+	},
+	{
+		name: 'porn on post author profile (warn)',
+		cfg: 'porn-warn',
+		subject: 'post',
+		author: 'alice',
+		labels: { profile: ['porn'] },
+		expected: { profile: { media: true } },
+	},
+	{
+		name: 'porn on post author account (warn)',
+		cfg: 'porn-warn',
+		subject: 'post',
+		author: 'alice',
+		labels: { account: ['porn'] },
+		expected: { profile: { media: true } },
 	},
 	{
 		name: 'porn on account (ignore)',
@@ -360,11 +400,35 @@ const SCENARIOS: BehaviorScenario[] = [
 		expected: {},
 	},
 	{
+		name: 'porn on profile (ignore)',
+		cfg: 'porn-ignore',
+		subject: 'profile',
+		author: 'alice',
+		labels: { profile: ['porn'] },
+		expected: {},
+	},
+	{
 		name: 'porn on post (ignore)',
 		cfg: 'porn-ignore',
 		subject: 'post',
 		author: 'alice',
 		labels: { post: ['porn'] },
+		expected: {},
+	},
+	{
+		name: 'porn on post author profile (ignore)',
+		cfg: 'porn-ignore',
+		subject: 'post',
+		author: 'alice',
+		labels: { profile: ['porn'] },
+		expected: {},
+	},
+	{
+		name: 'porn on post author account (ignore)',
+		cfg: 'porn-ignore',
+		subject: 'post',
+		author: 'alice',
+		labels: { account: ['porn'] },
 		expected: {},
 	},
 	{
@@ -390,6 +454,22 @@ const SCENARIOS: BehaviorScenario[] = [
 		author: 'alice',
 		labels: { post: ['porn'] },
 		expected: { content: { filter: true, media: 'adult' } },
+	},
+	{
+		name: 'adult-only label on post author profile when adult content is disabled',
+		cfg: 'adult-disabled',
+		subject: 'post',
+		author: 'alice',
+		labels: { profile: ['porn'] },
+		expected: { profile: { media: 'adult' } },
+	},
+	{
+		name: 'adult-only label on post author account when adult content is disabled',
+		cfg: 'adult-disabled',
+		subject: 'post',
+		author: 'alice',
+		labels: { account: ['porn'] },
+		expected: { content: { filter: true }, profile: { filter: true, media: 'adult' } },
 	},
 
 	// self-authored subjects relax filter and noOverride
@@ -421,6 +501,14 @@ const SCENARIOS: BehaviorScenario[] = [
 		expected: POST_WARN,
 	},
 	{
+		name: 'self post with !hide on author profile',
+		cfg: 'none',
+		subject: 'post',
+		author: 'self',
+		labels: { profile: ['!hide'] },
+		expected: PROFILE_WARN,
+	},
+	{
 		name: 'self post with !hide on author account',
 		cfg: 'none',
 		subject: 'post',
@@ -438,6 +526,30 @@ const SCENARIOS: BehaviorScenario[] = [
 		author: 'self',
 		labels: { post: ['!warn'] },
 		expected: POST_WARN,
+	},
+	{
+		name: 'self post with !warn on author profile',
+		cfg: 'none',
+		subject: 'post',
+		author: 'self',
+		labels: { profile: ['!warn'] },
+		expected: PROFILE_WARN,
+	},
+	{
+		name: 'self post with !warn on author account',
+		cfg: 'none',
+		subject: 'post',
+		author: 'self',
+		labels: { account: ['!warn'] },
+		expected: ACCOUNT_WARN,
+	},
+	{
+		name: 'self post with porn when adult content is disabled relaxes filter and noOverride',
+		cfg: 'adult-disabled',
+		subject: 'post',
+		author: 'self',
+		labels: { post: ['porn'] },
+		expected: { content: { media: true } },
 	},
 
 	// blocks and mutes
@@ -484,6 +596,13 @@ const SCENARIOS: BehaviorScenario[] = [
 		expected: BLOCK_SUMMARY,
 	},
 	{
+		name: 'post by blocking and blocked-by author',
+		cfg: 'none',
+		subject: 'post',
+		author: 'fern',
+		expected: BLOCK_SUMMARY,
+	},
+	{
 		name: 'muted user profile',
 		cfg: 'none',
 		subject: 'profile',
@@ -526,6 +645,22 @@ const SCENARIOS: BehaviorScenario[] = [
 				cover: 'always:forced',
 				media: 'forced',
 				text: 'forced',
+				badge: { view: 'alert' },
+			},
+		},
+	},
+	{
+		name: 'merging !warn on account of blocked user (divergent list vs view cover noOverride)',
+		cfg: 'none',
+		subject: 'profile',
+		author: 'bob',
+		labels: { account: ['!warn'] },
+		expected: {
+			content: { filter: true, cover: 'always:blocked' },
+			profile: {
+				filter: true,
+				cover: { list: 'blocked', view: true },
+				media: 'blocked',
 				badge: { view: 'alert' },
 			},
 		},
@@ -580,6 +715,17 @@ const SCENARIOS: BehaviorScenario[] = [
 		},
 	},
 	{
+		name: 'merging !warn on post by muted user',
+		cfg: 'none',
+		subject: 'post',
+		author: 'dan',
+		labels: { post: ['!warn'] },
+		expected: {
+			content: { filter: true, cover: 'always', badge: { view: 'inform' } },
+			profile: { filter: true, badge: { list: 'inform', view: 'alert' } },
+		},
+	},
+	{
 		name: 'merging !hide and porn on post (hide)',
 		cfg: 'porn-hide',
 		subject: 'post',
@@ -587,6 +733,16 @@ const SCENARIOS: BehaviorScenario[] = [
 		labels: { post: ['!hide', 'porn'] },
 		expected: {
 			content: { filter: true, cover: 'always:forced', media: true },
+		},
+	},
+	{
+		name: 'merging !hide and porn on post (adult-disabled)',
+		cfg: 'adult-disabled',
+		subject: 'post',
+		author: 'alice',
+		labels: { post: ['!hide', 'porn'] },
+		expected: {
+			content: { filter: true, cover: 'always:forced', media: 'adult' },
 		},
 	},
 	{
@@ -624,12 +780,75 @@ const SCENARIOS: BehaviorScenario[] = [
 		},
 	},
 	{
+		name: 'post quoting blocked-by user filters without covering the outer post',
+		cfg: 'none',
+		subject: 'post',
+		author: 'alice',
+		quoteAuthor: 'carla',
+		expected: {
+			content: { filter: true },
+			profile: { filter: true },
+		},
+	},
+	{
+		name: 'post quoting !hide post filters content without covering the outer post',
+		cfg: 'none',
+		subject: 'post',
+		author: 'alice',
+		quoteAuthor: 'alice',
+		labels: { quotedPost: ['!hide'] },
+		expected: {
+			content: { filter: true },
+		},
+	},
+	{
+		name: 'post quoting !warn post neither filters nor covers the outer post',
+		cfg: 'none',
+		subject: 'post',
+		author: 'alice',
+		quoteAuthor: 'alice',
+		labels: { quotedPost: ['!warn'] },
+		expected: {},
+	},
+	{
+		name: 'post quoting account-labeled !hide user filters content and profile without covering',
+		cfg: 'none',
+		subject: 'post',
+		author: 'alice',
+		quoteAuthor: 'alice',
+		labels: { quotedAccount: ['!hide'] },
+		expected: {
+			content: { filter: true },
+			profile: { filter: true },
+		},
+	},
+	{
 		name: 'viewer own post quoting muted or blocked user is not filtered',
 		cfg: 'none',
 		subject: 'post',
 		author: 'self',
 		quoteAuthor: 'bob',
 		expected: {},
+	},
+	{
+		name: 'viewer own post quoting !hide post is not filtered',
+		cfg: 'none',
+		subject: 'post',
+		author: 'self',
+		quoteAuthor: 'alice',
+		labels: { quotedPost: ['!hide'] },
+		expected: {},
+	},
+	{
+		name: 'other user quoting viewer own porn (hide) post still filters the outer post',
+		cfg: 'porn-hide',
+		subject: 'post',
+		author: 'alice',
+		quoteAuthor: 'self',
+		labels: { quotedPost: ['porn'] },
+		expected: {
+			content: { filter: true },
+		},
 	},
 ];
 
