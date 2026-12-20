@@ -150,24 +150,28 @@ export class SessionGetter extends CachedGetter<string, StoredSession> {
 
 					return refreshed;
 				} catch (cause) {
-					// invalid_grant means token was revoked or already spent by another process
-					if (
-						cause instanceof OAuthResponseError &&
-						cause.status === 400 &&
-						cause.error === 'invalid_grant'
-					) {
-						// without a distributed lock, another process may have just rotated the single-use refresh token
-						if (!requestLock) {
-							await sleep(CONCURRENT_REFRESH_DELAY_MS);
-							const current = await readStored(sessionId);
-							if (current !== undefined && hasSessionChanged(current, storedSession)) {
-								reconciledSessions.add(current);
-								return current;
+					if (cause instanceof OAuthResponseError && cause.status === 400) {
+						// invalid_grant means token was revoked or already spent by another process
+						if (cause.error === 'invalid_grant') {
+							// without a distributed lock, another process may have just rotated the single-use refresh token
+							if (!requestLock) {
+								await sleep(CONCURRENT_REFRESH_DELAY_MS);
+								const current = await readStored(sessionId);
+								if (current !== undefined && hasSessionChanged(current, storedSession)) {
+									reconciledSessions.add(current);
+									return current;
+								}
 							}
+
+							const msg = cause.errorDescription ?? 'session was revoked';
+							throw new TokenRefreshError(tokenSet.sub, msg, { cause, sessionId });
 						}
 
-						const msg = cause.errorDescription ?? 'session was revoked';
-						throw new TokenRefreshError(tokenSet.sub, msg, { cause, sessionId });
+						// invalid_client means the AS permanently rejects this client for this grant
+						if (cause.error === 'invalid_client') {
+							const msg = cause.errorDescription ?? 'client authentication rejected';
+							throw new TokenRefreshError(tokenSet.sub, msg, { cause, sessionId });
+						}
 					}
 
 					if (cause instanceof TokenRefreshError && cause.sessionId === undefined) {

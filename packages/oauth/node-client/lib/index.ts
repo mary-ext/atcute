@@ -54,6 +54,7 @@ export {
 	TokenInvalidError,
 	TokenRefreshError,
 	TokenRevokedError,
+	isSessionInvalidError,
 } from './errors.ts';
 
 export type { LockFunction } from './utils/lock.ts';

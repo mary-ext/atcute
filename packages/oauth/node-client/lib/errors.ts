@@ -96,3 +96,34 @@ export class OAuthCallbackError extends Error {
 export class OAuthResolverError extends Error {
 	override name = 'OAuthResolverError';
 }
+
+const TERMINAL_OAUTH_ERRORS = new Set([
+	'invalid_grant',
+	'invalid_client',
+	'unauthorized_client',
+	'invalid_token',
+]);
+
+/**
+ * checks whether an error indicates that a stored OAuth session is permanently invalid and the user must sign
+ * in again, as opposed to a transient network, server, or storage failure.
+ *
+ * @param err caught error value
+ * @returns true if the session is permanently invalid
+ */
+export const isSessionInvalidError = (err: unknown): boolean => {
+	if (
+		err instanceof TokenRefreshError ||
+		err instanceof TokenRevokedError ||
+		err instanceof TokenInvalidError ||
+		err instanceof AuthMethodUnsatisfiableError
+	) {
+		return true;
+	}
+
+	if (err instanceof OAuthResponseError) {
+		return TERMINAL_OAUTH_ERRORS.has(err.error);
+	}
+
+	return false;
+};
