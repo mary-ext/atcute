@@ -8,7 +8,13 @@ import type {
 
 import { assert, describe, expect, it, vi } from 'vitest';
 
-import { TokenInvalidError, TokenRefreshError, TokenRevokedError } from './errors.ts';
+import {
+	AuthMethodUnsatisfiableError,
+	OAuthCallbackError,
+	TokenInvalidError,
+	TokenRefreshError,
+	TokenRevokedError,
+} from './errors.ts';
 import { OAuthClient, type SessionIdGenerator } from './oauth-client.ts';
 import type { SessionEvent } from './session-getter.ts';
 import type { StoredSession } from './types/sessions.ts';
@@ -597,6 +603,602 @@ describe('OAuthClient', () => {
 					redirectUri: 'http://127.0.0.1:9090/callback',
 				}),
 			).rejects.toThrow('specified redirect_uri not in client metadata');
+		});
+	});
+
+	describe('state lifecycle and callback validation', () => {
+		it('should reject expired stored state on callback and delete it', async () => {
+			const { oauth, states } = await createTestClient();
+			const { stateId } = await oauth.authorize({
+				target: { type: 'account', identifier: TEST_DID },
+			});
+
+			const stored = states.get(stateId)!;
+			states.set(stateId, { ...stored, expiresAt: Date.now() - 1_000 });
+
+			await expect(
+				oauth.callback(new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER })),
+			).rejects.toThrow(OAuthCallbackError);
+			expect(states.get(stateId)).toBeUndefined();
+		});
+
+		it('should not leave orphaned state in stateStore when PAR fails', async () => {
+			const stateEntries = new Map<string, StoredState>();
+			const key = await generateClientAssertionKey('main', 'ES256');
+
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+				if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+					return jsonResponse(200, createPrMetadata());
+				}
+				if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+					return jsonResponse(200, createAsMetadata());
+				}
+				if (url === `${ISSUER}/oauth/par`) {
+					return jsonResponse(400, { error: 'invalid_request', error_description: 'par failed' });
+				}
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			using oauth = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key],
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+				},
+				stores: {
+					sessions: new MemoryStore(),
+					states: {
+						get: (k) => stateEntries.get(k),
+						set: (k, v) => {
+							stateEntries.set(k, v);
+						},
+						delete: (k) => {
+							stateEntries.delete(k);
+						},
+						clear: () => {
+							stateEntries.clear();
+						},
+					},
+				},
+				fetch: mockFetch,
+			});
+
+			await expect(oauth.authorize({ target: { type: 'account', identifier: TEST_DID } })).rejects.toThrow(
+				'par failed',
+			);
+			expect(stateEntries.size).toBe(0);
+		});
+
+		it('should reject JARM response parameter on callback', async () => {
+			const { oauth } = await createTestClient();
+
+			await expect(oauth.callback(new URLSearchParams({ response: 'eyJ...' }))).rejects.toThrow(
+				'JARM response mode is not supported',
+			);
+		});
+	});
+
+	describe('revoke, restore, and store errors', () => {
+		it('should treat revoke on missing or corrupt session as idempotent', async () => {
+			const { oauth, sessions } = await createTestClient();
+
+			await expect(oauth.revoke('missing-session')).resolves.toBeUndefined();
+
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- testing corrupt stored data
+			sessions.set('corrupt-session', { bad: true } as unknown as StoredSession);
+			await expect(oauth.revoke('corrupt-session')).resolves.toBeUndefined();
+			expect(sessions.get('corrupt-session')).toBeUndefined();
+		});
+
+		it('should delete stored session when restore fails with AuthMethodUnsatisfiableError', async () => {
+			const key1 = await generateClientAssertionKey('key-1', 'ES256');
+			const key2 = await generateClientAssertionKey('key-2', 'ES256');
+			const sessions = new MemoryStore<string, StoredSession>({});
+			const states = new MemoryStore<string, StoredState>({});
+
+			const actorResolver: ActorResolver = {
+				resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+			};
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+				if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+					return jsonResponse(200, createPrMetadata());
+				}
+				if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+					return jsonResponse(200, createAsMetadata());
+				}
+				if (url === `${ISSUER}/oauth/par`) {
+					return jsonResponse(200, { request_uri: 'urn:req:1', expires_in: 60 });
+				}
+				if (url === `${ISSUER}/oauth/token`) {
+					return jsonResponse(200, {
+						access_token: 'access-1',
+						refresh_token: 'refresh-1',
+						token_type: 'DPoP',
+						expires_in: 3600,
+						scope: 'atproto',
+						sub: TEST_DID,
+					});
+				}
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			using oauth1 = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key1],
+				actorResolver,
+				stores: { sessions, states },
+				fetch: mockFetch,
+			});
+
+			const { stateId } = await oauth1.authorize({ target: { type: 'account', identifier: TEST_DID } });
+			await oauth1.callback(new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }));
+			expect(sessions.get(TEST_DID)).toBeDefined();
+
+			// rotate keyset, removing key-1
+			using oauth2 = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key2],
+				actorResolver,
+				stores: { sessions, states },
+				fetch: mockFetch,
+			});
+
+			await expect(oauth2.restore(TEST_DID)).rejects.toThrow(AuthMethodUnsatisfiableError);
+			expect(sessions.get(TEST_DID)).toBeUndefined();
+		});
+
+		it('should propagate sessionStore.get() errors instead of throwing TokenRefreshError', async () => {
+			const key = await generateClientAssertionKey('main', 'ES256');
+			const dbError = new Error('redis connection refused');
+
+			using oauth = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key],
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+				},
+				stores: {
+					sessions: {
+						get: async () => {
+							throw dbError;
+						},
+						set: async () => {},
+						delete: async () => {},
+						clear: async () => {},
+					},
+					states: new MemoryStore(),
+				},
+			});
+
+			await expect(oauth.restore(TEST_DID)).rejects.toBe(dbError);
+		});
+
+		it('should swallow metadata cache errors without failing authorize()', async () => {
+			const key = await generateClientAssertionKey('main', 'ES256');
+			const brokenCache = {
+				get: async () => {
+					throw new Error('cache read down');
+				},
+				set: async () => {
+					throw new Error('cache write down');
+				},
+				delete: async () => {},
+				clear: async () => {},
+			};
+
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+				if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+					return jsonResponse(200, createPrMetadata());
+				}
+				if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+					return jsonResponse(200, createAsMetadata());
+				}
+				if (url === `${ISSUER}/oauth/par`) {
+					return jsonResponse(200, { request_uri: 'urn:req:1', expires_in: 60 });
+				}
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			using oauth = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key],
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+				},
+				stores: {
+					sessions: new MemoryStore(),
+					states: new MemoryStore(),
+					asMetadata: brokenCache,
+					prMetadata: brokenCache,
+				},
+				fetch: mockFetch,
+			});
+
+			const { url } = await oauth.authorize({ target: { type: 'account', identifier: TEST_DID } });
+			expect(url.origin).toBe(ISSUER);
+		});
+
+		it('should delete corrupt stored session and throw TokenInvalidError on restore', async () => {
+			const { oauth, sessions } = await createTestClient();
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- testing corrupt stored data
+			sessions.set(TEST_DID, { tokenSet: null } as unknown as StoredSession);
+
+			await expect(oauth.restore(TEST_DID)).rejects.toThrow(TokenInvalidError);
+			expect(sessions.get(TEST_DID)).toBeUndefined();
+		});
+
+		it('should revoke new token and delete stale session when sessionStore.set() fails during refresh', async () => {
+			const key = await generateClientAssertionKey('main', 'ES256');
+			const backing = new Map<string, StoredSession>();
+			const revokedTokens: string[] = [];
+			let failWrites = false;
+			let tokenSeq = 0;
+
+			const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
+				const url = input instanceof Request ? input.url : String(input);
+				if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+					return jsonResponse(200, createPrMetadata());
+				}
+				if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+					return jsonResponse(200, createAsMetadata());
+				}
+				if (url === `${ISSUER}/oauth/par`) {
+					return jsonResponse(200, { request_uri: 'urn:req:1', expires_in: 60 });
+				}
+				if (url === `${ISSUER}/oauth/token`) {
+					tokenSeq += 1;
+					return jsonResponse(200, {
+						access_token: `access-${tokenSeq}`,
+						refresh_token: `refresh-${tokenSeq}`,
+						token_type: 'DPoP',
+						expires_in: 3600,
+						scope: 'atproto',
+						sub: TEST_DID,
+					});
+				}
+				if (url === `${ISSUER}/oauth/revoke`) {
+					const body = input instanceof Request ? await input.clone().text() : '';
+					const tok = new URLSearchParams(body).get('token');
+					if (tok) {
+						revokedTokens.push(tok);
+					}
+					return jsonResponse(200);
+				}
+				throw new Error(`unexpected fetch to ${url}`);
+			});
+
+			using oauth = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key],
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+				},
+				stores: {
+					sessions: {
+						get: (k) => backing.get(k),
+						set: (k, v) => {
+							if (failWrites) {
+								throw new Error('disk full');
+							}
+							backing.set(k, v);
+						},
+						delete: (k) => {
+							backing.delete(k);
+						},
+						clear: () => {
+							backing.clear();
+						},
+					},
+					states: new MemoryStore(),
+				},
+				fetch: mockFetch,
+			});
+
+			const { stateId } = await oauth.authorize({ target: { type: 'account', identifier: TEST_DID } });
+			await oauth.callback(new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }));
+
+			failWrites = true;
+			await expect(oauth.restore(TEST_DID, { refresh: true })).rejects.toThrow('disk full');
+			expect(revokedTokens).toEqual(['refresh-2']);
+			expect(backing.get(TEST_DID)).toBeUndefined();
+		});
+	});
+
+	describe('OAuthSession.handle() hardening and concurrency', () => {
+		it('should not attach credentials when given an absolute URL to another origin', async () => {
+			let capturedHeaders: Headers | undefined;
+			const key = await generateClientAssertionKey('main', 'ES256');
+			const mockFetch = vi.fn(
+				async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+					const url = input instanceof Request ? input.url : String(input);
+					if (url === `${PDS_URL}/.well-known/oauth-protected-resource`) {
+						return jsonResponse(200, createPrMetadata());
+					}
+					if (url === `${ISSUER}/.well-known/oauth-authorization-server`) {
+						return jsonResponse(200, createAsMetadata());
+					}
+					if (url === `${ISSUER}/oauth/par`) {
+						return jsonResponse(200, { request_uri: 'urn:req:1', expires_in: 60 });
+					}
+					if (url === `${ISSUER}/oauth/token`) {
+						return jsonResponse(200, {
+							access_token: 'access-secret',
+							refresh_token: 'refresh-secret',
+							token_type: 'DPoP',
+							expires_in: 3600,
+							scope: 'atproto',
+							sub: TEST_DID,
+						});
+					}
+					if (url === 'https://other.example.com/blob') {
+						capturedHeaders = new Headers(input instanceof Request ? input.headers : init?.headers);
+						return new Response('ok', { status: 200 });
+					}
+					throw new Error(`unexpected fetch to ${url}`);
+				},
+			);
+
+			using oauth = new OAuthClient({
+				metadata: {
+					client_id: 'https://app.example.com/oauth-client-metadata.json',
+					redirect_uris: ['https://app.example.com/oauth/callback'],
+					scope: 'atproto',
+				},
+				keyset: [key],
+				actorResolver: {
+					resolve: async () => ({ did: TEST_DID, handle: 'alice.example.com', pds: PDS_URL }),
+				},
+				stores: { sessions: new MemoryStore(), states: new MemoryStore() },
+				fetch: mockFetch,
+			});
+
+			const { stateId } = await oauth.authorize({ target: { type: 'account', identifier: TEST_DID } });
+			const { session } = await oauth.callback(
+				new URLSearchParams({ code: 'code-1', state: stateId, iss: ISSUER }),
+			);
+
+			const res = await session.handle('https://other.example.com/blob');
+			expect(res.status).toBe(200);
+			expect(capturedHeaders?.get('authorization')).toBeNull();
+			expect(capturedHeaders?.get('dpop')).toBeNull();
+		});
+
+		it('should not refresh or delete session on 401 invalid_token from a cross-origin redirect', async () => {
+			let refreshCount = 0;
+			const { sessions, completeLogin } = await createTestClient({
+				onTokenRequest(params) {
+					if (params.get('grant_type') === 'refresh_token') {
+						refreshCount += 1;
+					}
+				},
+				onResourceRequest() {
+					const res = new Response(null, {
+						status: 401,
+						headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' },
+					});
+					Object.defineProperty(res, 'redirected', { value: true });
+					Object.defineProperty(res, 'url', { value: 'https://cdn.example.com/presigned' });
+					return res;
+				},
+			});
+
+			const { session } = await completeLogin();
+			const res = await session.handle('/xrpc/com.atproto.sync.getBlob');
+
+			expect(res.status).toBe(401);
+			expect(refreshCount).toBe(0);
+			expect(sessions.get(TEST_DID)).toBeDefined();
+		});
+
+		it('should coalesce concurrent 401 invalid_token retries into a single refresh', async () => {
+			let refreshCount = 0;
+			const { completeLogin } = await createTestClient({
+				onTokenRequest(params) {
+					if (params.get('grant_type') === 'refresh_token') {
+						refreshCount += 1;
+					}
+				},
+				onResourceRequest(_url, req) {
+					if (req.headers.get('authorization') === 'DPoP access-1') {
+						return new Response(null, {
+							status: 401,
+							headers: { 'WWW-Authenticate': 'DPoP error="invalid_token"' },
+						});
+					}
+					return jsonResponse(200, { ok: true });
+				},
+			});
+
+			const { session } = await completeLogin();
+
+			const [r1, r2] = await Promise.all([
+				session.handle('/xrpc/com.atproto.server.getSession'),
+				session.handle('/xrpc/com.atproto.server.getSession'),
+			]);
+
+			expect(r1.status).toBe(200);
+			expect(r2.status).toBe(200);
+			expect(refreshCount).toBe(1);
+		});
+
+		it('should not delete a newer session written by concurrent re-login on 401 retry failure', async () => {
+			const hook: { triggerRelogin?: () => Promise<void> } = {};
+			let callCount = 0;
+
+			const { sessions, completeLogin } = await createTestClient({
+				onResourceRequest: async () => {
+					callCount += 1;
+					if (callCount === 2 && hook.triggerRelogin) {
+						await hook.triggerRelogin();
+					}
+					return new Response(null, {
+						status: 401,
+						headers: { 'WWW-Authenticate': 'DPoP error="invalid_token"' },
+					});
+				},
+			});
+
+			const { session } = await completeLogin();
+			hook.triggerRelogin = async () => {
+				await completeLogin();
+			};
+
+			const res = await session.handle('/xrpc/com.atproto.server.getSession');
+			expect(res.status).toBe(401);
+			// newer session from re-login must remain intact
+			expect(sessions.get(TEST_DID)?.tokenSet.access_token).toBe('access-3');
+		});
+
+		it('should adopt updated DPoP key on existing OAuthSession after re-login', async () => {
+			const seenJwkXs: string[] = [];
+			const { completeLogin } = await createTestClient({
+				onResourceRequest(_url, req) {
+					const dpop = req.headers.get('dpop')!;
+					const headerPart = dpop.split('.')[0]!.replaceAll('-', '+').replaceAll('_', '/');
+					const header: unknown = JSON.parse(atob(headerPart));
+					assert(
+						typeof header === 'object' &&
+							header !== null &&
+							'jwk' in header &&
+							typeof header.jwk === 'object' &&
+							header.jwk !== null &&
+							'x' in header.jwk &&
+							typeof header.jwk.x === 'string',
+					);
+					seenJwkXs.push(header.jwk.x);
+					return jsonResponse(200, { ok: true });
+				},
+			});
+
+			const { session } = await completeLogin();
+			await session.handle('/xrpc/com.atproto.server.getSession');
+
+			// re-login mints a new DPoP key under the same DID
+			await completeLogin();
+			await session.handle('/xrpc/com.atproto.server.getSession');
+
+			expect(seenJwkXs).toHaveLength(2);
+			expect(seenJwkXs[0]).not.toBe(seenJwkXs[1]);
+		});
+
+		it('should not resurrect a session deleted while refresh is in flight', async () => {
+			const refreshGate = Promise.withResolvers<void>();
+			const refreshStarted = Promise.withResolvers<void>();
+
+			const { oauth, sessions, revokedTokens, completeLogin } = await createTestClient({
+				async onTokenRequest(params) {
+					if (params.get('grant_type') === 'refresh_token') {
+						refreshStarted.resolve();
+						await refreshGate.promise;
+					}
+				},
+			});
+
+			await completeLogin();
+
+			const refreshPromise = oauth.restore(TEST_DID, { refresh: true });
+			await refreshStarted.promise;
+
+			// sign out while refresh is in flight
+			await oauth.revoke(TEST_DID);
+			expect(sessions.get(TEST_DID)).toBeUndefined();
+
+			refreshGate.resolve();
+			await expect(refreshPromise).rejects.toThrow(TokenRefreshError);
+
+			// session must remain deleted and orphaned refreshed token revoked
+			expect(sessions.get(TEST_DID)).toBeUndefined();
+			expect(revokedTokens).toContain('refresh-2');
+		});
+
+		it('should not immediately mark short-lived tokens stale', async () => {
+			let refreshCount = 0;
+			const { oauth, completeLogin } = await createTestClient({
+				onTokenRequest(params) {
+					if (params.get('grant_type') === 'authorization_code') {
+						return jsonResponse(200, {
+							access_token: 'short-access',
+							refresh_token: 'short-refresh',
+							token_type: 'DPoP',
+							expires_in: 30,
+							scope: 'atproto',
+							sub: TEST_DID,
+						});
+					}
+					if (params.get('grant_type') === 'refresh_token') {
+						refreshCount += 1;
+					}
+				},
+			});
+
+			await completeLogin();
+			const restored = await oauth.restore(TEST_DID, { refresh: 'auto' });
+			const info = await restored.getTokenInfo('auto');
+
+			expect(info.sub).toBe(TEST_DID);
+			expect(refreshCount).toBe(0);
+		});
+
+		it('should recover from lockless invalid_grant if another process rotated the token', async () => {
+			const hook: { rotateExternally?: () => void } = {};
+
+			const { oauth, sessions, completeLogin } = await createTestClient({
+				onTokenRequest(params) {
+					if (params.get('grant_type') === 'refresh_token') {
+						hook.rotateExternally?.();
+						return jsonResponse(400, {
+							error: 'invalid_grant',
+							error_description: 'refresh token already used',
+						});
+					}
+				},
+			});
+
+			await completeLogin();
+
+			hook.rotateExternally = () => {
+				const existing = sessions.get(TEST_DID)!;
+				sessions.set(TEST_DID, {
+					...existing,
+					tokenSet: {
+						...existing.tokenSet,
+						access_token: 'rotated-by-peer',
+						refresh_token: 'rotated-refresh-by-peer',
+					},
+				});
+			};
+
+			const restored = await oauth.restore(TEST_DID, { refresh: true });
+			const info = await restored.getTokenInfo(false);
+			expect(info.sub).toBe(TEST_DID);
+			expect(sessions.get(TEST_DID)?.tokenSet.access_token).toBe('rotated-by-peer');
 		});
 	});
 });
