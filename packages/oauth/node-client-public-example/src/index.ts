@@ -69,9 +69,10 @@ const timeout = setTimeout(() => {
 }, 5 * 60_000);
 
 // create OAuth client with loopback metadata (no client_id needed!)
-const oauth = new OAuthClient({
+// register a portless loopback URI so the client_id stays stable across ephemeral ports
+using oauth = new OAuthClient({
 	metadata: {
-		redirect_uris: [redirectUri],
+		redirect_uris: ['http://127.0.0.1/callback'],
 		scope: [scope.rpc({ lxm: ['app.bsky.actor.getProfile'], aud: '*' })],
 	},
 
@@ -111,7 +112,7 @@ console.log(`\nopen this URL in your browser to authorize:\n${url.href}\n`);
 const params = await deferred.promise;
 clearTimeout(timeout);
 
-const { session } = await oauth.callback(params, { redirectUri });
+const { session } = await oauth.callback(params);
 
 console.log('authenticated');
 

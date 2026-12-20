@@ -11,12 +11,16 @@ import {
 import { NodeDnsHandleResolver } from '@atcute/identity-resolver-node';
 import { isActorIdentifier } from '@atcute/lexicons/syntax';
 import {
+	AuthMethodUnsatisfiableError,
 	type AuthorizeTarget,
 	type ClientAssertionPrivateJwk,
 	MemoryStore,
 	OAuthCallbackError,
 	OAuthClient,
 	type StoredState,
+	TokenInvalidError,
+	TokenRefreshError,
+	TokenRevokedError,
 } from '@atcute/oauth-node-client';
 
 import { type Context, Hono } from 'hono';
@@ -168,6 +172,15 @@ const setSessionId = async (c: Context, sessionId: string, secure: boolean): Pro
 	});
 };
 
+const isSessionInvalidError = (err: unknown): boolean => {
+	return (
+		err instanceof TokenRefreshError ||
+		err instanceof TokenRevokedError ||
+		err instanceof TokenInvalidError ||
+		err instanceof AuthMethodUnsatisfiableError
+	);
+};
+
 const clearSessionId = (c: Context, secure: boolean): void => {
 	deleteCookie(c, SESSION_COOKIE, {
 		httpOnly: true,
@@ -215,8 +228,10 @@ app.get('/', async (c) => {
 	<a href="/protected">open protected page</a>
 	<a href="/logout">logout</a>
 </div>`;
-		} catch {
-			clearSessionId(c, secure);
+		} catch (err) {
+			if (isSessionInvalidError(err)) {
+				clearSessionId(c, secure);
+			}
 		}
 	}
 
@@ -302,9 +317,12 @@ app.get('/protected', async (c) => {
 		let session;
 		try {
 			session = await oauth.restore(sessionId, { refresh: 'auto' });
-		} catch {
-			clearSessionId(c, secure);
-			return c.redirect('/', 302);
+		} catch (err) {
+			if (isSessionInvalidError(err)) {
+				clearSessionId(c, secure);
+				return c.redirect('/', 302);
+			}
+			throw err;
 		}
 
 		const rpc = new Client({ handler: session });

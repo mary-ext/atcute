@@ -155,7 +155,7 @@ const oauth = new OAuthClient({
 		sessions: new MemoryStore(),
 		// states are keyed by OAuth state value - should have ~10 minute TTL.
 		// MemoryStore works for development; use Redis or similar in production.
-		states: new MemoryStore(),
+		states: new MemoryStore({ maxSize: 1000, ttl: 10 * 60_000, ttlAutopurge: true }),
 	},
 	// optional: custom lock for coordinating token refresh across processes.
 	// defaults to in-memory, which works for single-process deployments.
@@ -316,15 +316,12 @@ import {
 } from '@atcute/identity-resolver';
 import { NodeDnsHandleResolver } from '@atcute/identity-resolver-node';
 
-// use any available port for the callback server
-const port = 8080;
-const redirectUri = `http://127.0.0.1:${port}/callback`;
-
 const oauth = new OAuthClient({
 	metadata: {
 		// no client_id needed - built automatically as:
-		// http://localhost?redirect_uri=http://127.0.0.1:8080/callback&scope=...
-		redirect_uris: [redirectUri],
+		// http://localhost?redirect_uri=http://127.0.0.1/callback&scope=...
+		// register portless loopback URIs so the client_id stays stable across ephemeral ports
+		redirect_uris: ['http://127.0.0.1/callback'],
 		scope: [scope.rpc({ lxm: ['app.bsky.actor.getProfile'], aud: '*' })],
 	},
 	// no keyset - this makes it a public client
@@ -348,6 +345,13 @@ const oauth = new OAuthClient({
 			},
 		}),
 	}),
+});
+
+// bind any ephemeral port at login time and pass it via redirectUri
+const port = 8080;
+const { url } = await oauth.authorize({
+	target: { type: 'account', identifier: 'alice.bsky.social' },
+	redirectUri: `http://127.0.0.1:${port}/callback`,
 });
 ```
 
