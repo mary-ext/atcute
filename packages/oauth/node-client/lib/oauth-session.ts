@@ -1,7 +1,7 @@
 import type { FetchHandlerObject } from '@atcute/client';
 import type { Did } from '@atcute/lexicons';
 import { type DpopPrivateJwk, createDpopFetch } from '@atcute/oauth-crypto';
-import type { AtprotoOAuthScope } from '@atcute/oauth-types';
+import type { AtprotoAuthorizationServerMetadata, AtprotoOAuthScope } from '@atcute/oauth-types';
 
 import { TokenInvalidError, TokenRevokedError } from './errors.ts';
 import type { OAuthServerAgent } from './oauth-server-agent.ts';
@@ -62,6 +62,11 @@ export class OAuthSession implements FetchHandlerObject {
 	/** user's DID. */
 	get did(): Did {
 		return this.sub;
+	}
+
+	/** authorization server metadata for this session. */
+	get serverMetadata(): AtprotoAuthorizationServerMetadata {
+		return this.server.serverMetadata;
 	}
 
 	private createDpopFetch(key: DpopPrivateJwk): typeof globalThis.fetch {
