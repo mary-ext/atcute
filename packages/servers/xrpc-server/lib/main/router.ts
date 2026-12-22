@@ -140,8 +140,8 @@ export class XRPCRouter {
 		}
 	}
 
-	#observeSocketError(error: unknown, request: Request): void {
-		if (request.signal.aborted) {
+	#observeSocketError(error: unknown, request: Request, signal: AbortSignal): void {
+		if (request.signal.aborted || signal.aborted) {
 			return;
 		}
 		if (error instanceof XRPCSubscriptionError) {
@@ -437,8 +437,9 @@ export class XRPCRouter {
 								return;
 							}
 
+							// closing can abort the signal, so look at it before then
+							this.#observeSocketError(err, request, signal);
 							ws.close(1011, `internal server error`);
-							this.#observeSocketError(err, request);
 						}
 					},
 					subprotocol.echo !== undefined ? { protocol: subprotocol.echo } : undefined,

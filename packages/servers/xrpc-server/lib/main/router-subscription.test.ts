@@ -40,6 +40,10 @@ const decodeFrame = (frame: string | Uint8Array): unknown => {
 	return remainder.length > 0 ? [first, decode(remainder)] : first;
 };
 
+const waitForAbort = (signal: AbortSignal): Promise<void> => {
+	return new Promise((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+};
+
 describe('upgrade', () => {
 	it.each([
 		['no upgrade headers', {}],
@@ -365,6 +369,26 @@ describe('errors', () => {
 			await subscribe(PATH, { signal: controller.signal })
 		).closed;
 
+		expect(onSocketError).not.toHaveBeenCalled();
+	});
+
+	it('does not report errors caused by the client disconnecting', async () => {
+		const onSocketError = vi.fn();
+		const { router, subscribe } = setup({ onSocketError });
+
+		router.addSubscription(schema, {
+			// oxlint-disable-next-line require-yield
+			async *handler({ signal }) {
+				await waitForAbort(signal);
+				throw new Error('cancelled');
+			},
+		});
+
+		const session = await subscribe(PATH);
+		session.disconnect();
+
+		// lets the rejection travel from the handler to the router
+		await new Promise((resolve) => setImmediate(resolve));
 		expect(onSocketError).not.toHaveBeenCalled();
 	});
 
