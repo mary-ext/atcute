@@ -170,6 +170,59 @@ describe('cursor', () => {
 	});
 
 	it.each([
+		{ name: 'an empty store', initial: undefined, cursor: null },
+		{ name: 'a sequence', initial: 19, cursor: '19' },
+		{ name: 'a timestamp', initial: 1.7e15, cursor: '1700000000000000' },
+	])('does not redeliver the event being handled when resuming from $name', async ({ initial, cursor }) => {
+		await using server = await startServer();
+		const stream = subscribeEvents({
+			service: server.url,
+			cursor: createStore(initial),
+			ws: FAST_RECONNECT,
+		});
+
+		const first = stream.next();
+		const before = await server.accept();
+		before.socket.send(commitFrame(20));
+		await expect(first).resolves.toMatchObject({ value: { seq: 20 } });
+
+		// 20 isn't saved until the next event is asked for
+		before.socket.close();
+		const after = await server.accept();
+		expect(after.url.searchParams.get('cursor')).toBe(cursor);
+
+		after.socket.send(commitFrame(20));
+		after.socket.send(commitFrame(21));
+		await expect(stream.next()).resolves.toMatchObject({ value: { seq: 21 } });
+
+		await stream.return();
+	});
+
+	it('does not redeliver the event being handled after earlier ones were saved', async () => {
+		await using server = await startServer();
+		const store = createStore(19);
+		const stream = subscribeEvents({ service: server.url, cursor: store, ws: FAST_RECONNECT });
+
+		const first = stream.next();
+		const before = await server.accept();
+		before.socket.send(commitFrame(20));
+		before.socket.send(commitFrame(21));
+		await first;
+		await expect(stream.next()).resolves.toMatchObject({ value: { seq: 21 } });
+		expect(savesOf(store)).toEqual([20]);
+
+		before.socket.close();
+		const after = await server.accept();
+		expect(after.url.searchParams.get('cursor')).toBe('20');
+		for (const seq of [20, 21, 22]) {
+			after.socket.send(commitFrame(seq));
+		}
+		await expect(stream.next()).resolves.toMatchObject({ value: { seq: 22 } });
+
+		await stream.return();
+	});
+
+	it.each([
 		{ name: 'ahead', stored: 150, next: 200 },
 		{ name: 'back', stored: 5, next: 6 },
 	])('can be moved $name through the store', async ({ stored, next }) => {

@@ -85,6 +85,8 @@ export const subscribeEvents = async function* (
 	const store = typeof cursor === 'object' ? cursor : memoryCursorStore(cursor);
 
 	let lastSeq: number | undefined;
+	/** what the store held when we last touched it */
+	let storedCursor: number | undefined;
 	let unsavedSeq: number | undefined;
 	let lastSavedAt = 0;
 
@@ -99,6 +101,7 @@ export const subscribeEvents = async function* (
 		unsavedSeq = undefined;
 
 		await store.save(seq);
+		storedCursor = seq;
 		lastSavedAt = Date.now();
 	};
 
@@ -114,8 +117,14 @@ export const subscribeEvents = async function* (
 			// keep the store authoritative
 			await flush();
 			const resumeFrom = await store.load();
-			// sequences are far below any timestamp, comparing them would drop every event
-			lastSeq = resumeFrom !== undefined && resumeFrom < TIMESTAMP_CURSOR_MIN ? resumeFrom : undefined;
+
+			// the consumer might still be handling an event that isn't saved yet. it stays a duplicate, unless
+			// the store was changed to resume from elsewhere
+			if (resumeFrom !== storedCursor) {
+				// sequences are far below any timestamp, comparing them would drop every event
+				lastSeq = resumeFrom !== undefined && resumeFrom < TIMESTAMP_CURSOR_MIN ? resumeFrom : undefined;
+				storedCursor = resumeFrom;
+			}
 
 			return {
 				collections,
