@@ -1,96 +1,57 @@
 import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
-import type { Did, Nsid } from '@atcute/lexicons';
 import { fromBase64Url } from '@atcute/multibase';
 import { decodeUtf8From, encodeUtf8 } from '@atcute/uint8array';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createServiceJwt } from './jwt-creator.ts';
 
-describe('createServiceJwt', () => {
-	const issuerDid: Did = 'did:web:issuer.example.com';
-	const audienceDid: Did = 'did:web:audience.example.com';
-	const lxm: Nsid = 'com.example.method';
+afterEach(() => {
+	vi.useRealTimers();
+});
 
-	it('creates a JWT token with secp256k1 keypair', async () => {
-		const keypair = await Secp256k1PrivateKeyExportable.createKeypair();
-
-		const now = Math.floor(Date.now() / 1_000);
-
+describe('createServiceJwt()', () => {
+	it.each([
+		['ES256K', Secp256k1PrivateKeyExportable],
+		['ES256', P256PrivateKeyExportable],
+	])('creates a token signed with %s', async (alg, PrivateKey) => {
+		const keypair = await PrivateKey.createKeypair();
 		const jwt = await createServiceJwt({
-			keypair: keypair,
-			issuer: issuerDid,
-			audience: audienceDid,
-			lxm: lxm,
-			issuedAt: now,
-			expiresIn: 60,
+			keypair,
+			issuer: 'did:web:issuer.example.com',
+			audience: 'did:web:audience.example.com',
+			lxm: 'com.example.method',
+			issuedAt: 1_700_000_000,
+			expiresIn: 90,
 		});
 
-		expect(jwt).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+		const [header, payload, signature] = jwt.split('.');
 
-		const [headerB64, payloadB64, signatureB64] = jwt.split('.');
-
-		const header = JSON.parse(decodeUtf8From(fromBase64Url(headerB64!)));
-		const payload = JSON.parse(decodeUtf8From(fromBase64Url(payloadB64!)));
-
-		expect(header).toEqual({ typ: 'JWT', alg: 'ES256K' });
-		expect(payload).toEqual({
-			aud: audienceDid,
-			exp: now + 60,
-			iat: now,
-			iss: issuerDid,
-			jti: expect.stringMatching(/^[A-Za-z0-9_-]+$/),
-			lxm: lxm,
+		expect(JSON.parse(decodeUtf8From(fromBase64Url(header!)))).toEqual({ typ: 'JWT', alg });
+		expect(JSON.parse(decodeUtf8From(fromBase64Url(payload!)))).toEqual({
+			iss: 'did:web:issuer.example.com',
+			aud: 'did:web:audience.example.com',
+			lxm: 'com.example.method',
+			iat: 1_700_000_000,
+			exp: 1_700_000_090,
+			jti: expect.stringMatching(/^[\w-]{24}$/),
 		});
-
-		const signature = fromBase64Url(signatureB64!);
-		const message = encodeUtf8(`${headerB64}.${payloadB64}`);
-
-		const result = await keypair.verify(signature, message, {
-			allowMalleableSig: true,
-		});
-
-		expect(result).toBe(true);
+		expect(await keypair.verify(fromBase64Url(signature!), encodeUtf8(`${header}.${payload}`))).toBe(true);
 	});
 
-	it('creates a JWT token with p256 keypair', async () => {
-		const keypair = await P256PrivateKeyExportable.createKeypair();
-
-		const now = Math.floor(Date.now() / 1_000);
+	it('creates tokens lasting a minute from now by default', async () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_999 });
 
 		const jwt = await createServiceJwt({
-			keypair: keypair,
-			audience: audienceDid,
-			issuer: issuerDid,
-			lxm: lxm,
-			issuedAt: now,
-			expiresIn: 60,
+			keypair: await P256PrivateKeyExportable.createKeypair(),
+			issuer: 'did:web:issuer.example.com',
+			audience: 'did:web:audience.example.com',
+			lxm: 'com.example.method',
 		});
 
-		expect(jwt).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-
-		const [headerB64, payloadB64, signatureB64] = jwt.split('.');
-
-		const header = JSON.parse(decodeUtf8From(fromBase64Url(headerB64!)));
-		const payload = JSON.parse(decodeUtf8From(fromBase64Url(payloadB64!)));
-
-		expect(header).toEqual({ typ: 'JWT', alg: 'ES256' });
-		expect(payload).toEqual({
-			aud: audienceDid,
-			exp: now + 60,
-			iat: now,
-			iss: issuerDid,
-			jti: expect.stringMatching(/^[A-Za-z0-9_-]+$/),
-			lxm: lxm,
+		expect(JSON.parse(decodeUtf8From(fromBase64Url(jwt.split('.')[1]!)))).toMatchObject({
+			iat: 1_700_000_000,
+			exp: 1_700_000_060,
 		});
-
-		const signature = fromBase64Url(signatureB64!);
-		const message = encodeUtf8(`${headerB64}.${payloadB64}`);
-
-		const result = await keypair.verify(signature, message, {
-			allowMalleableSig: true,
-		});
-
-		expect(result).toBe(true);
 	});
 });

@@ -30,7 +30,6 @@
 	"devDependencies": {
 		"@atcute/atproto": "workspace:^",
 		"@atcute/cbor": "workspace:^",
-		"@atcute/lexicons": "workspace:^",
 		"@atcute/xrpc-server": "workspace:^",
 		"@remix-run/node-fetch-server": "^1.1.0",
 		"@types/node": "^26.6.11",

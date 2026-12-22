@@ -1009,9 +1009,6 @@ importers:
       '@atcute/cbor':
         specifier: workspace:^
         version: link:../../utilities/cbor
-      '@atcute/lexicons':
-        specifier: workspace:^
-        version: link:../../lexicons/lexicons
       '@atcute/xrpc-server':
         specifier: workspace:^
         version: link:../xrpc-server

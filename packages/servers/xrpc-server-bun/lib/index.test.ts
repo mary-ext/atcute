@@ -1,493 +1,237 @@
 import { describe, expect, it } from 'bun:test';
 
-import { type ComAtprotoLabelDefs, ComAtprotoLabelSubscribeLabels } from '@atcute/atproto';
+import { ComAtprotoLabelSubscribeLabels } from '@atcute/atproto';
 import { decode, decodeFirst } from '@atcute/cbor';
-import { XRPCRouter } from '@atcute/xrpc-server';
+import { type SubscriptionHandler, XRPCRouter } from '@atcute/xrpc-server';
 
-import { createBunWebSocket } from './index.ts';
+import { type CreateBunWebSocketOptions, createBunWebSocket } from './index.ts';
 
-const decodeFrame = (buffer: Uint8Array): { header: any; body: any } => {
-	const [header, remainder] = decodeFirst(buffer);
-	const body = decode(remainder);
+// this covers the same ground as the tests of the node adapter. they aren't shared since they run under different
+// test runners, and helpers can't be imported from another package
 
-	return { header, body };
+type Handler = SubscriptionHandler<typeof ComAtprotoLabelSubscribeLabels.mainSchema>;
+
+const PATH = '/xrpc/com.atproto.label.subscribeLabels';
+
+const labels = (seq: number) => ({
+	$type: 'com.atproto.label.subscribeLabels#labels' as const,
+	labels: [],
+	seq,
+});
+
+/** what a client receives for `labels(seq)` */
+const labelsFrame = (seq: number) => ({ header: { op: 1, t: '#labels' }, body: { labels: [], seq } });
+
+const decodeMessage = (data: unknown): unknown => {
+	if (!(data instanceof Uint8Array)) {
+		return data;
+	}
+
+	// bun hands out node buffers, which decode to more buffers
+	const [header, remainder] = decodeFirst(new Uint8Array(data));
+	return { header, body: decode(remainder) };
 };
 
-const toUint8Array = (data: unknown): Uint8Array => {
-	if (data instanceof Uint8Array) {
-		return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-	}
-	if (data instanceof ArrayBuffer) {
-		return new Uint8Array(data);
-	}
-
-	throw new Error(`expected binary WebSocket frame`);
+const waitForAbort = (signal: AbortSignal): Promise<void> => {
+	return new Promise((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
 };
 
-describe('createBunWebSocket', () => {
-	it('handles subscription', async () => {
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({ websocket: ws.adapter });
+const setup = (handler: Handler, options?: CreateBunWebSocketOptions) => {
+	const ws = createBunWebSocket(options);
+	const router = new XRPCRouter({ websocket: ws.adapter, handleHealthCheck: () => new Response('ok') });
+	router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, { handler });
 
-		const labels: ComAtprotoLabelDefs.Label[] = [
-			{
-				uri: 'at://did:plc:test/app.bsky.feed.post/123',
-				src: 'did:web:example.com',
-				val: 'spam',
-				cts: '2024-01-01T00:00:00Z',
-			},
-		];
+	return ws.wrap(router);
+};
 
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {
-				yield {
-					$type: 'com.atproto.label.subscribeLabels#labels',
-					labels: labels,
-					seq: 1,
-				};
-			},
+const connect = (server: { port?: number }, protocols?: string[]) => {
+	const socket = new WebSocket(`ws://localhost:${server.port}${PATH}`, protocols);
+	const first = Promise.withResolvers<unknown>();
+	const closed = Promise.withResolvers<{ received: unknown[]; failed: boolean }>();
+
+	const received: unknown[] = [];
+	let failed = false;
+
+	socket.onmessage = ({ data }) => {
+		received.push(decodeMessage(data));
+		first.resolve(received[0]);
+	};
+	socket.onerror = () => {
+		failed = true;
+	};
+	socket.onclose = () => closed.resolve({ received, failed });
+
+	return { socket, first: first.promise, closed: closed.promise };
+};
+
+describe('subscriptions', () => {
+	it('delivers everything the handler yields before closing', async () => {
+		const wrapped = setup(async function* () {
+			for (let seq = 0; seq < 512; seq++) {
+				yield labels(seq);
+			}
 		});
+		using server = Bun.serve({ ...wrapped, port: 0 });
 
-		using server = Bun.serve({
-			...ws.wrap(router),
-			port: 0,
-		});
-
-		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
-
-		const frames: any[] = [];
-		await new Promise<void>((resolve, reject) => {
-			client.onmessage = (event) => {
-				frames.push(decodeFrame(toUint8Array(event.data)));
-			};
-			client.onclose = () => {
-				resolve();
-			};
-			client.onerror = () => {
-				reject(new Error('WebSocket error'));
-			};
-		});
-
-		expect(frames).toEqual([
-			{
-				header: { op: 1, t: '#labels' },
-				body: {
-					seq: 1,
-					labels: [
-						{
-							cts: '2024-01-01T00:00:00Z',
-							src: 'did:web:example.com',
-							uri: 'at://did:plc:test/app.bsky.feed.post/123',
-							val: 'spam',
-						},
-					],
-				},
-			},
-		]);
-	});
-
-	it('negotiates and echoes xrpc.v1.json subprotocol with text frames', async () => {
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({ websocket: ws.adapter });
-
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {
-				yield {
-					$type: 'com.atproto.label.subscribeLabels#labels',
-					labels: [],
-					seq: 1,
-				};
-			},
-		});
-
-		using server = Bun.serve({
-			...ws.wrap(router),
-			port: 0,
-		});
-
-		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`, [
-			'xrpc.v1.json',
-		]);
-
-		const frames: unknown[] = [];
-		let selectedProtocol = '';
-
-		await new Promise<void>((resolve, reject) => {
-			client.onopen = () => {
-				selectedProtocol = client.protocol;
-			};
-			client.onmessage = (event) => {
-				frames.push(event.data);
-			};
-			client.onclose = () => {
-				resolve();
-			};
-			client.onerror = () => {
-				reject(new Error('WebSocket error'));
-			};
-		});
-
-		expect(selectedProtocol).toBe('xrpc.v1.json');
-		expect(frames).toEqual([
-			JSON.stringify({
-				$type: 'message',
-				payload: {
-					$type: 'com.atproto.label.subscribeLabels#labels',
-					labels: [],
-					seq: 1,
-				},
-			}),
-		]);
-	});
-
-	it('does not echo unrecognized subprotocols', async () => {
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({ websocket: ws.adapter });
-
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {
-				yield {
-					$type: 'com.atproto.label.subscribeLabels#labels',
-					labels: [],
-					seq: 1,
-				};
-			},
-		});
-
-		using server = Bun.serve({
-			...ws.wrap(router),
-			port: 0,
-		});
-
-		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`, [
-			'acme.unknown.proto',
-		]);
-
-		let opened = false;
-		let errored = false;
-
-		await new Promise<void>((resolve) => {
-			client.onopen = () => {
-				opened = true;
-			};
-			client.onerror = () => {
-				errored = true;
-			};
-			client.onclose = () => {
-				resolve();
-			};
-		});
-
-		expect(opened).toBe(false);
-		expect(errored).toBe(true);
-	});
-
-	it('flushes synchronous subscription output before closing', async () => {
-		const messageCount = 512;
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({ websocket: ws.adapter });
-
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {
-				for (let seq = 0; seq < messageCount; seq++) {
-					yield {
-						$type: 'com.atproto.label.subscribeLabels#labels',
-						labels: [],
-						seq: seq,
-					};
-				}
-			},
-		});
-
-		using server = Bun.serve({
-			...ws.wrap(router),
-			port: 0,
-		});
-
-		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
-
-		const sequences: number[] = [];
-		await new Promise<void>((resolve, reject) => {
-			client.onmessage = (event) => {
-				const { body } = decodeFrame(toUint8Array(event.data));
-				sequences.push(body.seq);
-			};
-			client.onclose = () => {
-				resolve();
-			};
-			client.onerror = () => {
-				reject(new Error('WebSocket error'));
-			};
-		});
-
-		expect(sequences).toEqual(Array.from({ length: messageCount }, (_, index) => index));
-	});
-
-	it('stops sending when client disconnects', async () => {
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({ websocket: ws.adapter });
-
-		const handlerDone = Promise.withResolvers<void>();
-		let wasAborted = false;
-
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler({ signal }) {
-				try {
-					yield {
-						$type: 'com.atproto.label.subscribeLabels#labels',
-						seq: 0,
-						labels: [],
-					};
-					yield {
-						$type: 'com.atproto.label.subscribeLabels#labels',
-						seq: 1,
-						labels: [],
-					};
-
-					await new Promise<void>((resolve) => {
-						if (signal.aborted) {
-							resolve();
-						} else {
-							signal.addEventListener('abort', () => resolve(), { once: true });
-						}
-					});
-				} finally {
-					wasAborted = signal.aborted;
-					handlerDone.resolve();
-				}
-			},
-		});
-
-		using server = Bun.serve({
-			...ws.wrap(router),
-			port: 0,
-		});
-
-		const client = new WebSocket(`ws://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
-
-		const frames: any[] = [];
-		await new Promise<void>((resolve, reject) => {
-			client.onmessage = (event) => {
-				frames.push(decodeFrame(toUint8Array(event.data)));
-
-				if (frames.length === 2) {
-					client.close();
-					resolve();
-				}
-			};
-			client.onerror = () => {
-				reject(new Error('WebSocket error'));
-			};
-		});
-
-		await handlerDone.promise;
-
-		expect(wasAborted).toBe(true);
-		expect(frames).toEqual([
-			{ header: { op: 1, t: '#labels' }, body: { labels: [], seq: 0 } },
-			{ header: { op: 1, t: '#labels' }, body: { labels: [], seq: 1 } },
-		]);
-	});
-
-	it('routes normal HTTP requests and rejects non-upgrade subscription requests', async () => {
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({
-			websocket: ws.adapter,
-			handleHealthCheck: () => Response.json({ status: 'ok' }),
-		});
-
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {},
-		});
-
-		using server = Bun.serve({
-			...ws.wrap(router),
-			port: 0,
-		});
-
-		{
-			const response = await fetch(`http://localhost:${server.port}/xrpc/_health`);
-			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ status: 'ok' });
-		}
-
-		{
-			const response = await fetch(`http://localhost:${server.port}/xrpc/com.atproto.label.subscribeLabels`);
-			expect(response.status).toBe(400);
-		}
-	});
-
-	it('throws when adapter.upgrade is called before wrap().fetch sets server', async () => {
-		const ws = createBunWebSocket();
-
-		let caught: unknown;
-		try {
-			await ws.adapter.upgrade(new Request('http://localhost/xrpc/com.example.sub'), () => {});
-		} catch (err) {
-			caught = err;
-		}
-
-		expect(caught).toBeInstanceOf(Error);
-		if (caught instanceof Error) {
-			expect(caught.message).toBe('server not defined yet');
-		}
-	});
-
-	it('returns 400 when server.upgrade fails', async () => {
-		const ws = createBunWebSocket();
-		const router = new XRPCRouter({ websocket: ws.adapter });
-
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {},
-		});
-
-		const wrapped = ws.wrap(router);
-		const fakeServer = createMockServer<Parameters<typeof wrapped.fetch>[1]>(() => false);
-
-		const response = await wrapped.fetch(
-			new Request('http://localhost/xrpc/com.atproto.label.subscribeLabels', {
-				headers: {
-					connection: 'upgrade',
-					upgrade: 'websocket',
-				},
-			}),
-			fakeServer,
-		);
-
-		expect(response.status).toBe(400);
-		expect(await response.json()).toEqual({
-			error: 'InvalidRequest',
-			message: 'WebSocket upgrade failed',
+		expect(await connect(server).closed).toEqual({
+			received: Array.from({ length: 512 }, (_, seq) => labelsFrame(seq)),
+			failed: false,
 		});
 	});
 
-	it('pauses on highWaterMark in drain() and resumes once bufferedAmount drops below lowWaterMark', async () => {
-		const ws = createBunWebSocket({ highWaterMark: 100, lowWaterMark: 20 });
-		const router = new XRPCRouter({ websocket: ws.adapter });
-
-		let yieldedCount = 0;
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {
-				yieldedCount++;
-				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 0 };
-				yieldedCount++;
-				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 1 };
-			},
+	it('echoes the negotiated subprotocol', async () => {
+		const wrapped = setup(async function* () {
+			yield labels(1);
 		});
+		using server = Bun.serve({ ...wrapped, port: 0 });
 
-		const wrapped = ws.wrap(router);
-		let upgradedData: unknown;
-		const fakeServer = createMockServer<Parameters<typeof wrapped.fetch>[1]>((_req, opts) => {
-			upgradedData = opts?.data;
-			return true;
-		});
+		const { socket, closed } = connect(server, ['acme.unknown.proto', 'xrpc.v1.json']);
+		const opened = Promise.withResolvers<string>();
+		socket.onopen = () => opened.resolve(socket.protocol);
 
-		await wrapped.fetch(
-			new Request('http://localhost/xrpc/com.atproto.label.subscribeLabels', {
-				headers: { connection: 'upgrade', upgrade: 'websocket' },
-			}),
-			fakeServer,
-		);
-
-		let buffered = 200;
-		const sent: Uint8Array[] = [];
-		const firstFrameSent = Promise.withResolvers<void>();
-		let closedCode: number | undefined;
-
-		const fakeWs = createMockWebSocket<Parameters<NonNullable<typeof wrapped.websocket.open>>[0]>({
-			data: upgradedData,
-			readyState: 1,
-			sendBinary(data) {
-				sent.push(data);
-				if (sent.length === 1) {
-					firstFrameSent.resolve();
-				}
-			},
-			getBufferedAmount() {
-				return buffered;
-			},
-			close(code) {
-				closedCode = code;
-			},
-		});
-
-		const openPromise = wrapped.websocket.open!(fakeWs);
-
-		await firstFrameSent.promise;
-		// generator should be paused inside drain() after yielding frame 0
-		expect(yieldedCount).toBe(1);
-
-		buffered = 10;
-		await openPromise;
-
-		expect(sent.map((frame) => decodeFrame(frame).body.seq)).toEqual([0, 1]);
-		expect(closedCode).toBe(1000);
+		expect((await closed).received).toEqual([JSON.stringify({ $type: 'message', payload: labels(1) })]);
+		expect(await opened.promise).toBe('xrpc.v1.json');
 	});
 
-	it('unblocks drain() when client disconnects while backpressured', async () => {
-		const ws = createBunWebSocket({ highWaterMark: 100, lowWaterMark: 20 });
-		const router = new XRPCRouter({ websocket: ws.adapter });
+	it('does not echo unknown subprotocols', async () => {
+		const wrapped = setup(async function* () {});
+		using server = Bun.serve({ ...wrapped, port: 0 });
 
-		let yieldedSecond = false;
-		router.addSubscription(ComAtprotoLabelSubscribeLabels.mainSchema, {
-			async *handler() {
-				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 0 };
-				yieldedSecond = true;
-				yield { $type: 'com.atproto.label.subscribeLabels#labels', labels: [], seq: 1 };
-			},
+		// clients have to fail the handshake when none of what they offered is selected
+		expect(await connect(server, ['acme.unknown.proto']).closed).toEqual({ received: [], failed: true });
+	});
+
+	it('aborts the handler when the client disconnects', async () => {
+		const stopped = Promise.withResolvers<unknown>();
+		const wrapped = setup(async function* ({ signal }) {
+			yield labels(0);
+			await waitForAbort(signal);
+			stopped.resolve(signal.reason);
 		});
+		using server = Bun.serve({ ...wrapped, port: 0 });
 
-		const wrapped = ws.wrap(router);
-		let upgradedData: unknown;
-		const fakeServer = createMockServer<Parameters<typeof wrapped.fetch>[1]>((_req, opts) => {
-			upgradedData = opts?.data;
-			return true;
-		});
+		const client = connect(server);
+		await client.first;
+		client.socket.close(4000);
 
-		await wrapped.fetch(
-			new Request('http://localhost/xrpc/com.atproto.label.subscribeLabels', {
-				headers: { connection: 'upgrade', upgrade: 'websocket' },
-			}),
-			fakeServer,
-		);
-
-		const firstFrameSent = Promise.withResolvers<void>();
-		const fakeWs = createMockWebSocket<Parameters<NonNullable<typeof wrapped.websocket.open>>[0]>({
-			data: upgradedData,
-			readyState: 1,
-			sendBinary() {
-				firstFrameSent.resolve();
-			},
-			getBufferedAmount() {
-				return 200;
-			},
-			close() {},
-		});
-
-		const openPromise = wrapped.websocket.open!(fakeWs);
-
-		await firstFrameSent.promise;
-		await wrapped.websocket.close!(fakeWs, 1000, '');
-
-		await openPromise;
-		expect(yieldedSecond).toBe(false);
+		expect(await stopped.promise).toEqual(new Error('WebSocket connection closed with code 4000'));
 	});
 });
 
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- adapts a partial mock to Bun's Server type
-const createMockServer = <TServer>(upgrade: (req: Request, opts?: { data: unknown }) => boolean): TServer => {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- partial mock of Bun.Server
-	return { upgrade } as unknown as TServer;
+describe('requests', () => {
+	it('reach the router if they are not upgrades', async () => {
+		const wrapped = setup(async function* () {});
+		using server = Bun.serve({ ...wrapped, port: 0 });
+
+		const health = await fetch(`http://localhost:${server.port}/xrpc/_health`);
+		expect(await health.text()).toBe('ok');
+
+		const response = await fetch(`http://localhost:${server.port}${PATH}`);
+		expect(response.status).toBe(400);
+	});
+
+	it('are rejected when bun fails to upgrade them', async () => {
+		const wrapped = setup(async function* () {});
+
+		const response = await wrapped.fetch(
+			upgradeRequest(),
+			mockServer(() => false),
+		);
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: 'InvalidRequest', message: 'WebSocket upgrade failed' });
+	});
+
+	it('cannot be upgraded before the server is known', async () => {
+		const { adapter } = createBunWebSocket();
+
+		const error = await Promise.resolve(adapter.upgrade(upgradeRequest(), () => {})).catch(
+			(err: unknown) => err,
+		);
+
+		expect(error).toEqual(new Error('server not defined yet'));
+	});
+});
+
+/** opens a mock connection reporting these amounts as buffered, the last one forever */
+const openBuffered = async (amounts: number[]) => {
+	const reads: number[] = [];
+	const yielded: { seq: number; reads: number[] }[] = [];
+
+	const wrapped = setup(
+		async function* () {
+			for (let seq = 0; seq < 2; seq++) {
+				yielded.push({ seq, reads: [...reads] });
+				yield labels(seq);
+			}
+		},
+		{ highWaterMark: 100, lowWaterMark: 20 },
+	);
+
+	let data: unknown;
+	await wrapped.fetch(
+		upgradeRequest(),
+		mockServer((_request, options) => {
+			data = options?.data;
+			return true;
+		}),
+	);
+
+	const sent = Promise.withResolvers<void>();
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- partial mock of Bun.ServerWebSocket
+	const ws = {
+		data,
+		readyState: 1,
+		sendBinary: () => sent.resolve(),
+		getBufferedAmount() {
+			const amount = amounts[Math.min(reads.length, amounts.length - 1)]!;
+			reads.push(amount);
+			return amount;
+		},
+		close() {},
+	} as unknown as Parameters<NonNullable<typeof wrapped.websocket.open>>[0];
+
+	return {
+		yielded,
+		sent: sent.promise,
+		done: Promise.resolve(wrapped.websocket.open!(ws)),
+		disconnect: () => wrapped.websocket.close!(ws, 1000, ''),
+	};
 };
 
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- adapts a partial mock to Bun's ServerWebSocket type
-const createMockWebSocket = <TWebSocket>(mock: {
-	data: unknown;
-	readyState: number;
-	sendBinary(data: Uint8Array): void;
-	getBufferedAmount(): number;
-	close(code?: number, reason?: string): void;
-}): TWebSocket => {
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- partial mock of Bun.ServerWebSocket
-	return mock as unknown as TWebSocket;
+describe('backpressure', () => {
+	it('pauses past the high water mark, until below the low water mark', async () => {
+		const { yielded, done } = await openBuffered([200, 200, 50, 10]);
+		await done;
+
+		expect(yielded).toEqual([
+			{ seq: 0, reads: [] },
+			{ seq: 1, reads: [200, 200, 50, 10] },
+		]);
+	});
+
+	it('does not pause at or below the high water mark', async () => {
+		const { yielded, done } = await openBuffered([100]);
+		await done;
+
+		expect(yielded[1]).toEqual({ seq: 1, reads: [100] });
+	});
+
+	it('stops waiting when the client disconnects', async () => {
+		const { yielded, sent, done, disconnect } = await openBuffered([200]);
+
+		await sent;
+		await disconnect();
+		await done;
+
+		expect(yielded).toHaveLength(1);
+	});
+});
+
+const upgradeRequest = (): Request => {
+	return new Request(`http://localhost${PATH}`, { headers: { connection: 'upgrade', upgrade: 'websocket' } });
+};
+
+const mockServer = (upgrade: (request: Request, options?: { data: unknown }) => boolean) => {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- partial mock of Bun.Server
+	return { upgrade } as unknown as Parameters<ReturnType<typeof setup>['fetch']>[1];
 };
