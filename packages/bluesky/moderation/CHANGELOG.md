@@ -35,6 +35,33 @@
   }
   ```
 
+  `getDisplayRestrictions(decision, context)` is replaced by a resolver per surface:
+
+  | v5 `DisplayContext` | v6                                       |
+  | ------------------- | ---------------------------------------- |
+  | `ContentList`       | `resolveContent(decision, 'list')`       |
+  | `ContentView`       | `resolveContent(decision, 'view')`       |
+  | `ContentMedia`      | `resolveContent(decision, 'view').media` |
+  | `ProfileList`       | `resolveProfile(decision, 'list')`       |
+  | `ProfileView`       | `resolveProfile(decision, 'view')`       |
+  | `ProfileMedia`      | `resolveProfile(decision, 'view').media` |
+  | `ProfileBio`        | `resolveProfile(decision, 'view').text`  |
+
+  `blurs` and `noOverride` are now `cover.causes` and `cover.noOverride`, where `noOverride` gives
+  the reason instead of `true`. `mergeDisplayRestrictions()` is replaced by `mergeCovers()`.
+
+  decisions are now plain arrays of causes, and cause types are strings:
+
+  | v5 `ModerationCauseType` | v6 `type`         | `source`                                                       |
+  | ------------------------ | ----------------- | -------------------------------------------------------------- |
+  | `Label`                  | `'label'`         | unchanged                                                      |
+  | `Blocking`               | `'blocking'`      | unchanged                                                      |
+  | `BlockedBy`              | `'blocked-by'`    | none                                                           |
+  | `MutedPermanent`         | `'muted'`         | `null` → `{ type: 'direct' }`, list → `{ type: 'list', list }` |
+  | `MutedTemporary`         | `'muted'`         | `{ type: 'temporary' }`                                        |
+  | `MutedKeyword`           | `'muted-keyword'` | unchanged                                                      |
+  | `Hidden`                 | `'hidden'`        | none                                                           |
+
 ### Minor Changes
 
 - 6a44bb7: add `getLabelStrings()`, `lookupLabelDefinition()`, `resolveLabelPreference()`, and
