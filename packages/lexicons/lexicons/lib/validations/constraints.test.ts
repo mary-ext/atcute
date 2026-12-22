@@ -142,6 +142,9 @@ describe('constraint messages', () => {
 		[v.constrain(v.array(v.string()), [v.arrayLength(2, 3)]), [], 'an array between 2 and 3 item(s)'],
 		[v.constrain(v.integer(), [v.integerRange(6, 12)]), 0, 'an integer between 6 and 12'],
 		[v.constrain(v.integer(), [v.integerRange(6)]), 0, 'an integer of at least 6'],
+		[v.constrain(v.integer(), [v.integerRange(0)]), -1, 'an integer of at least 0'],
+		[v.constrain(v.integer(), [v.integerRange(0, 5)]), 6, 'an integer between 0 and 5'],
+		[v.constrain(v.integer(), [v.integerRange(-Infinity, 5)]), 6, 'an integer of at most 5'],
 		[v.constrain(v.integer(), [v.integerRange(6, 6)]), 0, 'an integer of exactly 6'],
 	])('%#: $2', (schema, input, message) => {
 		expect(getErrorMessage(schema, input)).toContain(`(expected ${message})`);

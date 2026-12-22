@@ -689,16 +689,14 @@ export const integerRange: {
 		msg() {
 			let message = `expected an integer `;
 
-			if (min > 0) {
-				if (max === min) {
-					message += `of exactly ${min}`;
-				} else if (max !== Infinity) {
-					message += `between ${min} and ${max}`;
-				} else {
-					message += `of at least ${min}`;
-				}
-			} else {
+			if (max === min) {
+				message += `of exactly ${min}`;
+			} else if (min === -Infinity) {
 				message += `of at most ${max}`;
+			} else if (max === Infinity) {
+				message += `of at least ${min}`;
+			} else {
+				message += `between ${min} and ${max}`;
 			}
 
 			return message;
