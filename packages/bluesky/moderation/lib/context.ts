@@ -88,7 +88,7 @@ export const createScope = (
 	context: ModerationContext,
 	subjectKind: SubjectKind,
 	owner: AccountSubject | undefined,
-	isOwnSubject?: boolean,
+	{ isOwnSubject, post }: { isOwnSubject?: boolean | undefined; post?: PostSubject | undefined } = {},
 ): ModerationScope => {
 	const isMe = owner !== undefined && owner.did === context.viewerDid;
 
@@ -98,6 +98,7 @@ export const createScope = (
 		owner,
 		isMe,
 		isOwnSubject: isOwnSubject ?? isMe,
+		post,
 	};
 };
 
@@ -167,6 +168,8 @@ type ModerateSubjectOptions = SubjectDispatch & {
 	labels: readonly Label[] | undefined;
 	account?: AccountSubject | undefined;
 	ownerDid?: Did | undefined;
+	/** post embedding the subject; ownership of the top-level subject follows its author */
+	post?: PostSubject | undefined;
 };
 
 const invokeSubjectHook = (
@@ -212,14 +215,17 @@ const invokeSubjectHook = (
 };
 
 export const moderateSubject = (options: ModerateSubjectOptions): ModerationCause[] => {
-	const { context, kind, labels, account, ownerDid } = options;
+	const { context, kind, labels, account, ownerDid, post } = options;
 	const causes: ModerationCause[] = [];
 	const sink: CauseSink = (cause) => {
 		causes.push(cause);
 	};
 
 	const owner = account ?? (ownerDid !== undefined ? { did: ownerDid } : undefined);
-	const scope = createScope(context, kind, owner);
+	const scope = createScope(context, kind, owner, {
+		isOwnSubject: post !== undefined ? post.author.did === context.viewerDid : undefined,
+		post,
+	});
 
 	dispatchLabels(labels, 'content', scope, sink);
 

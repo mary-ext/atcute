@@ -328,7 +328,7 @@ export const getCoverKey = (cover: Cover): string => {
  *
  * @example
  * 	const postUi = resolveContent(moderatePost(post, ctx), 'view');
- * 	const extUi = resolveContent(moderateExternalView(embed.external, ctx), 'view');
+ * 	const extUi = resolveContent(moderateExternalView(embed.external, ctx, { post }), 'view');
  * 	const cardCover = mergeCovers(postUi.media, extUi.cover, extUi.media);
  *
  * @param covers covers to merge; falsy values are skipped

@@ -34,7 +34,7 @@ export {
 	type KeywordMatch,
 } from './features/keyword-filters.ts';
 
-export { moderateExternalView } from './subjects/external-view.ts';
+export { moderateExternalView, type ModerateExternalViewOptions } from './subjects/external-view.ts';
 export { moderateFeedGenerator } from './subjects/feed-generator.ts';
 export { moderateList } from './subjects/list.ts';
 export { moderateNotification } from './subjects/notification.ts';

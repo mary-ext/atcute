@@ -359,9 +359,12 @@ export interface ModerationScope {
 	 * whether the top-level subject belongs to the viewer
 	 *
 	 * differs from `isMe` for embedded subjects (e.g. a quoted post by someone else inside the viewer's own
-	 * post has `isMe: false` and `isOwnSubject: true`).
+	 * post has `isMe: false` and `isOwnSubject: true`), including external views moderated with their embedding
+	 * post.
 	 */
 	isOwnSubject: boolean;
+	/** post embedding the external view, when given to `moderateExternalView` */
+	post?: PostSubject | undefined;
 }
 
 /** context metadata passed to label hooks */

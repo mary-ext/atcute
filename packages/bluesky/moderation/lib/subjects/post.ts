@@ -3,7 +3,7 @@ import { type AppBskyEmbedRecord, unwrapRecordEmbed } from '@atcute/bluesky';
 import { createScope, dispatchAccount, dispatchLabels, moderateSubject } from '../context.ts';
 import type { CauseSink, ModerationContext, ModerationDecision, PostSubject } from '../types.ts';
 
-const normalizePost = (post: PostSubject | AppBskyEmbedRecord.ViewRecord): PostSubject => {
+export const normalizePost = (post: PostSubject | AppBskyEmbedRecord.ViewRecord): PostSubject => {
 	if ('record' in post) {
 		return post;
 	}
@@ -29,8 +29,8 @@ const normalizePost = (post: PostSubject | AppBskyEmbedRecord.ViewRecord): PostS
  * moderates a post (or quoted post record), its author, and its quoted post
  *
  * causes from an embedded quoted post are included as downgraded (they filter lists, but do not cover or
- * badge the quoting post); pass the embedded `ViewRecord` directly to moderate the quote card itself.
- * external embed views are not moderated here; use `moderateExternalView`.
+ * badge the quoting post); pass the embedded `ViewRecord` directly to moderate the quote card itself. labels
+ * and owners of external embed views are not evaluated here; use `moderateExternalView`.
  *
  * @example
  * 	const postDecision = moderatePost(post, ctx);
@@ -63,13 +63,13 @@ export const moderatePost = (
 
 		switch (link.$type) {
 			case 'app.bsky.embed.record#viewRecord': {
-				const quoteScope = createScope(context, 'post', link.author, isOwnSubject);
+				const quoteScope = createScope(context, 'post', link.author, { isOwnSubject });
 				dispatchLabels(link.labels, 'content', quoteScope, downgradedSink);
 				dispatchAccount(link.author, quoteScope, downgradedSink);
 				break;
 			}
 			case 'app.bsky.embed.record#viewBlocked': {
-				const quoteScope = createScope(context, 'post', link.author, isOwnSubject);
+				const quoteScope = createScope(context, 'post', link.author, { isOwnSubject });
 				dispatchAccount(link.author, quoteScope, downgradedSink);
 				break;
 			}

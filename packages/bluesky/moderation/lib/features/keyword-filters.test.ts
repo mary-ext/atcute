@@ -1,4 +1,4 @@
-import type { AppBskyActorDefs } from '@atcute/bluesky';
+import type { AppBskyActorDefs, AppBskyEmbedRecord } from '@atcute/bluesky';
 import type { $type, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
@@ -737,6 +737,79 @@ describe('withKeywordFilters on external views', () => {
 		expect(
 			moderateExternalView(fromFollowed, ctxWithWord('spoiler', { expiresAt: '2000-01-01T00:00:00.000Z' })),
 		).toHaveLength(0);
+	});
+
+	it('does not match card text again when the embedding post already checks it', () => {
+		const bob = m.profileView({ handle: 'bob.test' });
+		const embed = m.externalEmbedView({ title: 'spoiler review' });
+		const post = m.postView({ record: m.post({ text: 'read this' }), author: bob, embed });
+		const quote: AppBskyEmbedRecord.ViewRecord = {
+			uri: post.uri,
+			cid: post.cid,
+			author: bob,
+			value: post.record,
+			embeds: [embed],
+			indexedAt: post.indexedAt,
+		};
+		const ctx = ctxWithWord('spoiler');
+
+		for (const parent of [post, quote]) {
+			expect(moderatePost(parent, ctx)).toMatchObject([{ type: 'muted-keyword' }]);
+			expect(moderateExternalView(embed.external, ctx, { post: parent })).toHaveLength(0);
+		}
+		expect(moderateExternalView(embed.external, ctx)).toHaveLength(1);
+	});
+
+	it('still matches hydrated text and gallery alts that the embedding post does not check', () => {
+		const post = m.postView({
+			record: m.post({ text: 'look' }),
+			author: m.profileView({ handle: 'bob.test' }),
+			embed: m.externalEmbedView({ title: 'Photos', description: 'Trip' }),
+		});
+		const gallery: ExternalViewSubject = {
+			$type: 'app.bsky.embed.external#viewGallery',
+			uri: 'https://example.com/gallery',
+			title: 'Photos',
+			description: 'Trip',
+			items: [
+				{
+					$type: 'app.bsky.embed.external#viewGalleryImage',
+					alt: 'spoiler scene',
+					fullsize: 'https://example.com/0.jpg',
+					thumbnail: 'https://example.com/0-thumb.jpg',
+				},
+			],
+		};
+		const ctx = ctxWithWord('spoiler');
+
+		expect(moderatePost(post, ctx)).toHaveLength(0);
+		expect(moderateExternalView(gallery, ctx, { post })).toHaveLength(1);
+		expect(
+			moderateExternalView({ ...gallery, title: 'spoiler photos', items: [] }, ctx, { post }),
+		).toHaveLength(1);
+	});
+
+	it('uses the embedding post’s author for viewer ownership and exclude-following', () => {
+		// differs from the post's card text, so only author-based exemptions can suppress it
+		const view = m.externalEmbedView({
+			title: 'spoiler review',
+			associatedRefs: [m.strongRef({ uri: 'at://did:web:carla.test/site.standard.document/1' })],
+		}).external;
+		const record = m.post({ text: 'read this' });
+		const own = m.postView({ record, author: m.profileView({ handle: 'alice.test' }) });
+		const followed = m.postView({
+			record,
+			author: m.profileView({
+				handle: 'bob.test',
+				viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
+			}),
+		});
+		const unfollowed = m.postView({ record, author: m.profileView({ handle: 'bob.test' }) });
+		const excludeFollowing = ctxWithWord('spoiler', { actorTarget: 'exclude-following' });
+
+		expect(moderateExternalView(view, ctxWithWord('spoiler'), { post: own })).toHaveLength(0);
+		expect(moderateExternalView(view, excludeFollowing, { post: followed })).toHaveLength(0);
+		expect(moderateExternalView(view, excludeFollowing, { post: unfollowed })).toHaveLength(1);
 	});
 });
 

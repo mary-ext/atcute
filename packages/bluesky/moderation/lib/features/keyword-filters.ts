@@ -13,6 +13,7 @@ import type { GenericUri } from '@atcute/lexicons';
 
 import {
 	type AccountSubject,
+	type ExternalViewSubject,
 	type KeywordFilter,
 	type ModerationFeature,
 	ModerationPriority,
@@ -329,19 +330,24 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 				return;
 			}
 
-			const set = selectFilterSet(compiled, Boolean(scope.owner?.viewer?.following));
+			const author = scope.post !== undefined ? scope.post.author : scope.owner;
+			const set = selectFilterSet(compiled, Boolean(author?.viewer?.following));
 			if (!set.hasContent) {
 				return;
 			}
 
 			const now = Date.now();
-			let match = matchKeywordFiltersAt(
-				set.filters,
-				`${view.title} ${view.description}`,
-				EMPTY_ARRAY,
-				false,
-				now,
-			);
+			let match: KeywordFilter | null = null;
+			// matching text the post was already checked for would cover the card again after revealing the post
+			if (scope.post === undefined || !isPostCardText(scope.post, view)) {
+				match = matchKeywordFiltersAt(
+					set.filters,
+					`${view.title} ${view.description}`,
+					EMPTY_ARRAY,
+					false,
+					now,
+				);
+			}
 			if (match === null && 'items' in view) {
 				match = checkAltKeywordFilters(set.filters, view.items, now);
 			}
@@ -351,6 +357,16 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 			}
 		},
 	};
+};
+
+/** checks whether a view's title and description are the ones on the post's own link card */
+const isPostCardText = (post: PostSubject, view: ExternalViewSubject): boolean => {
+	const media = post.embed ? unwrapEmbed(post.embed).media : undefined;
+	return (
+		media?.$type === 'app.bsky.embed.external#view' &&
+		media.external.title === view.title &&
+		media.external.description === view.description
+	);
 };
 
 const extractPostTags = (record: AppBskyFeedPost.Main): readonly string[] => {

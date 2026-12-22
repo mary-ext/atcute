@@ -1,5 +1,5 @@
 import type { ComAtprotoLabelDefs } from '@atcute/atproto';
-import type { Did } from '@atcute/lexicons';
+import type { Did, Handle } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
 
@@ -178,5 +178,57 @@ describe.each(ALL_VIEWS)('moderateExternalView ($type)', (view) => {
 			makeContext(undefined),
 		);
 		expect(summarizeDecision(signedOut)).toEqual({ content: { filter: true, media: true } });
+	});
+});
+
+const postBy = (handle: Handle) => {
+	return m.postView({ record: m.post({ text: 'read this' }), author: m.profileView({ handle }) });
+};
+
+describe('moderateExternalView with an embedding post', () => {
+	const view: ExternalViewSubject = {
+		...base,
+		labels: [externalLabel('porn')],
+		associatedRefs: [docRef(OWNER)],
+		associatedProfiles: [m.profileView({ handle: 'bob.test', viewer: m.actorViewerState({ muted: true }) })],
+	};
+
+	it('never filters cards on the viewer’s own post, while keeping label covers', () => {
+		const decision = moderateExternalView(view, makeContext(), { post: postBy('alice.test') });
+		expect(summarizeDecision(decision)).toEqual({ content: { media: true } });
+	});
+
+	it('evaluates the backing owner when someone else posts the card', () => {
+		const post = postBy('carla.test');
+
+		expect(moderateExternalView(view, makeContext(), { post })).toEqual(
+			moderateExternalView(view, makeContext()),
+		);
+		// the viewer's own article gets no exemption inside another account's post
+		expect(summarizeDecision(moderateExternalView(view, makeContext(OWNER), { post }))).toEqual({
+			content: { filter: true, media: true },
+		});
+	});
+
+	it('exposes the post and its ownership to feature hooks', () => {
+		const seen: unknown[] = [];
+		const post = postBy('alice.test');
+		const ctx = createModerationContext({
+			viewerDid: VIEWER,
+			features: [
+				{
+					externalView(_view, { isMe, isOwnSubject, post }) {
+						seen.push({ isMe, isOwnSubject, uri: post?.uri });
+					},
+				},
+			],
+		});
+
+		moderateExternalView(view, ctx, { post });
+		moderateExternalView(view, ctx);
+		expect(seen).toEqual([
+			{ isMe: false, isOwnSubject: true, uri: post.uri },
+			{ isMe: false, isOwnSubject: false, uri: undefined },
+		]);
 	});
 });

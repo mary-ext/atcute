@@ -174,13 +174,15 @@ if (content.cover) {
 ### external embeds and merging covers
 
 `moderatePost` does not evaluate labels on external embed views; moderate them with
-`moderateExternalView` and combine covers with `mergeCovers`:
+`moderateExternalView` and combine covers with `mergeCovers`. pass the embedding post so that
+keywords it was already checked for don't cover the card again, and so that cards on the viewer's
+own posts are treated as their own:
 
 ```ts
 import { mergeCovers, moderateExternalView, resolveContent } from '@atcute/bluesky-moderation';
 
 const postMedia = resolveContent(postDecision, 'view').media;
-const ext = resolveContent(moderateExternalView(embed.external, ctx), 'view');
+const ext = resolveContent(moderateExternalView(embed.external, ctx, { post }), 'view');
 
 const cardCover = mergeCovers(postMedia, ext.cover, ext.media);
 ```
