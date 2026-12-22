@@ -134,9 +134,10 @@ bio. use `isHidden` to check whether a resolved state is filtered or covered wit
 
 each `Cover` carries its priority-sorted `causes` and a `noOverride` reason.
 
-use `getCoverKey()` to reset reveal state when the cover changes, `getCauseKey()` to key or
-deduplicate individual causes (e.g. alert/inform pills), and `getLabelStrings()` to pick localized
-copy for custom labeler definitions:
+use `getCoverKey()` to reset reveal state when the cover changes, `getBadgeKey()` to key and
+deduplicate alert/inform badges (the same label can apply to both an account and its post),
+`getCauseKey()` to identify individual causes, and `getLabelStrings()` to pick localized copy for
+custom labeler definitions:
 
 ```ts
 import { getCoverKey, getLabelStrings } from '@atcute/bluesky-moderation';

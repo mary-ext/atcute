@@ -10,6 +10,7 @@ import {
 	ModerationPriority,
 	createKeywordPattern,
 	createModerationContext,
+	getBadgeKey,
 	getCauseKey,
 	getCoverKey,
 	interpretLabelValueDefinition,
@@ -342,7 +343,7 @@ describe('shouldFilter and isHidden', () => {
 	});
 });
 
-describe('mergeCovers, getCauseKey, and getCoverKey', () => {
+describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 	it('skips falsy entries, returns null when empty, and sorts merged causes by priority', () => {
 		expect(mergeCovers()).toBeNull();
 		expect(mergeCovers(null, undefined, false)).toBeNull();
@@ -568,5 +569,33 @@ describe('mergeCovers, getCauseKey, and getCoverKey', () => {
 		const customWithSubject = makeCustomNote({ subject: postUri });
 		const customWithoutSubject = makeCustomNote({ subject: undefined });
 		expect(getCauseKey(customWithSubject)).not.toBe(getCauseKey(customWithoutSubject));
+	});
+
+	it('shares badge keys between equal labels on different subjects only', () => {
+		const profileUri: ResourceUri = `at://${BOB}/app.bsky.actor.profile/self`;
+		const bob = m.profileView({
+			handle: 'bob.test',
+			viewer: m.actorViewerState({ muted: true }),
+			labels: [
+				m.label({ val: 'porn', uri: BOB }),
+				m.label({ val: 'porn', uri: profileUri }),
+				m.label({ val: 'porn', uri: BOB, src: BOB }),
+			],
+		});
+		const decision = moderateProfile(bob, makeContext(true));
+		const labels = decision.filter((cause) => cause.type === 'label');
+		const [account, selfApplied, profile] = labels;
+
+		expect(labels.map((cause) => [cause.target, cause.source])).toEqual([
+			['account', LABELER],
+			['account', null],
+			['profile', LABELER],
+		]);
+		expect(getBadgeKey(account!)).toBe(getBadgeKey(profile!));
+		expect(getCauseKey(account!)).not.toBe(getCauseKey(profile!));
+		expect(getBadgeKey(account!)).not.toBe(getBadgeKey(selfApplied!));
+
+		const muted = decision.find((cause) => cause.type === 'muted')!;
+		expect(getBadgeKey(muted)).toBe(getCauseKey(muted));
 	});
 });

@@ -272,14 +272,31 @@ const getBuiltinCauseKey = (cause: ModerationCause): string | undefined => {
 /**
  * returns a stable identity key for a moderation cause
  *
- * useful as a UI list key or for deduplicating causes across merged decisions. custom causes fall back to
- * their `type` and `subject`.
+ * useful for deduplicating causes across merged decisions; use {@link getBadgeKey} for badges. custom causes
+ * fall back to their `type` and `subject`.
  *
  * @param cause cause to key
  * @returns stable key string
  */
 export const getCauseKey = (cause: ModerationCause): string => {
 	return getBuiltinCauseKey(cause) ?? `${cause.type}\0${cause.subject ?? ''}`;
+};
+
+/**
+ * returns a key shared by causes whose badges read the same
+ *
+ * unlike {@link getCauseKey}, the same label from the same labeler on different subjects (such as an account
+ * and its profile record) shares a key. other causes use their `getCauseKey()`.
+ *
+ * @param cause cause to key
+ * @returns badge key string
+ */
+export const getBadgeKey = (cause: ModerationCause): string => {
+	if (cause.type === 'label') {
+		return `label\0${cause.label.src}\0${cause.label.val}`;
+	}
+
+	return getCauseKey(cause);
 };
 
 /**

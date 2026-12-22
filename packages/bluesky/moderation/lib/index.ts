@@ -45,6 +45,7 @@ export { moderateStarterPack } from './subjects/starter-pack.ts';
 export { moderateStatus } from './subjects/status.ts';
 
 export {
+	getBadgeKey,
 	getCauseKey,
 	getCoverKey,
 	isHidden,
