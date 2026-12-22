@@ -9,7 +9,7 @@ const _mainSchema = /*#__PURE__*/ v.query('network.bsky.jetstream.getBlock', {
 		 *
 		 * @minimum 0
 		 */
-		blockIndex: /*#__PURE__*/ v.integer(),
+		blockIndex: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 		/** The sealed segment filename, e.g. seg_000000002a.jss. */
 		segment: /*#__PURE__*/ v.string(),
 	}),

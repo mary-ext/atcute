@@ -21,37 +21,61 @@ const _mainSchema = /*#__PURE__*/ v.query('network.bsky.jetstream.getImportStatu
 			/** Current phase: parse_bucket (Phase A+B) or apply (Phase C). */
 			phase: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string<'apply' | 'parse_bucket' | (string & {})>()),
 			/** @minimum 0 */
-			rowsCorruptOffset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsCorruptOffset: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			rowsMatchedAllVersions: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsMatchedAllVersions: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			rowsMatchedSpecific: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsMatchedSpecific: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			rowsMutated: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsMutated: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			rowsRejected: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsRejected: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			rowsTotal: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsTotal: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			rowsValid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			rowsValid: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/**
 			 * Segments processed so far in Phase C.
 			 *
 			 * @minimum 0
 			 */
-			segmentsApplied: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			segmentsApplied: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			segmentsExamined: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			segmentsExamined: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			segmentsPatched: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			segmentsPatched: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/**
 			 * Segments Phase C will process (after resume-skips).
 			 *
 			 * @minimum 0
 			 */
-			segmentsToApply: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			segmentsToApply: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** @minimum 0 */
-			specificCidsUnmatched: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			specificCidsUnmatched: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/** Lifecycle state. */
 			state: /*#__PURE__*/ v.string<'complete' | 'failed' | 'running' | (string & {})>(),
 			submittedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),

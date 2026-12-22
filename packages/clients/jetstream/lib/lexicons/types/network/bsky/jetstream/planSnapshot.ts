@@ -9,13 +9,13 @@ const _blockRangeSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	first: /*#__PURE__*/ v.integer(),
+	first: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * Index of the last block in the range.
 	 *
 	 * @minimum 0
 	 */
-	last: /*#__PURE__*/ v.integer(),
+	last: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _mainSchema = /*#__PURE__*/ v.procedure('network.bsky.jetstream.planSnapshot', {
 	params: null,
@@ -27,13 +27,17 @@ const _mainSchema = /*#__PURE__*/ v.procedure('network.bsky.jetstream.planSnapsh
 			 *
 			 * @minimum 0
 			 */
-			afterSeq: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			afterSeq: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/**
 			 * Stop at this sequence number. Events above it are not included.
 			 *
 			 * @minimum 0
 			 */
-			beforeSeq: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			beforeSeq: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/**
 			 * Collection NSIDs or namespace wildcards such as app.bsky.feed.*; constrains commit events only.
 			 * Non-commit kinds are unaffected, so combine with kinds=commit for a commits-only collection plan.
@@ -80,14 +84,16 @@ const _mainSchema = /*#__PURE__*/ v.procedure('network.bsky.jetstream.planSnapsh
 			 *
 			 * @minimum 0
 			 */
-			plannedThroughSeq: /*#__PURE__*/ v.integer(),
+			plannedThroughSeq: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
+				/*#__PURE__*/ v.integerRange(0),
+			]),
 			/**
 			 * The end of the sealed archive for this snapshot, capped by beforeSeq when provided. Use this value as
 			 * beforeSeq on later pages so the snapshot does not move while it is being downloaded.
 			 *
 			 * @minimum 0
 			 */
-			sealedTipSeq: /*#__PURE__*/ v.integer(),
+			sealedTipSeq: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 			get segments() {
 				return /*#__PURE__*/ v.array(segmentSchema);
 			},
@@ -115,11 +121,11 @@ const _segmentSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	index: /*#__PURE__*/ v.integer(),
+	index: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	maxSeq: /*#__PURE__*/ v.integer(),
+	maxSeq: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	minSeq: /*#__PURE__*/ v.integer(),
+	minSeq: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * How to download this segment. For segment, download the whole file with getSegment. For blocks, download
 	 * the ranges listed in blocks with getBlock.
@@ -131,17 +137,17 @@ const _segmentSchema = /*#__PURE__*/ v.object({
 const _statsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('network.bsky.jetstream.planSnapshot#stats')),
 	/** @minimum 0 */
-	blocksMatched: /*#__PURE__*/ v.integer(),
+	blocksMatched: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * Number of items counted toward the server's per-page plan limit.
 	 *
 	 * @minimum 0
 	 */
-	entries: /*#__PURE__*/ v.integer(),
+	entries: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	segmentsExamined: /*#__PURE__*/ v.integer(),
+	segmentsExamined: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	segmentsMatched: /*#__PURE__*/ v.integer(),
+	segmentsMatched: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 
 type blockRange$schematype = typeof _blockRangeSchema;
