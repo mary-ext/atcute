@@ -444,6 +444,17 @@ describe.each(impls)('%s', (_, impl) => {
 			}
 		});
 
+		it('rejects an invalid byte at every position of short strings', () => {
+			for (let length = 1; length <= 36; length++) {
+				for (let index = 0; index < length; index++) {
+					const input = new Uint8Array(length).fill(0x61);
+					input[index] = 0x80;
+
+					expect(() => impl.decodeUtf8From(input), `${index} of ${length}`).toThrow(TypeError);
+				}
+			}
+		});
+
 		it('decodes and validates only the requested range', () => {
 			const buf = bytes(0xff, 0x61, 0x62, 0xff);
 

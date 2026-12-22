@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,15 +14,25 @@ const inputs = [
 	{ label: 'combining', text: 'e\u0301', expected: 1 },
 	{ label: 'CRLF', text: 'a\r\nb', expected: 3 },
 	{ label: 'hangul', text: '\uAC00\uB098\uB2E4', expected: 3 },
+	{ label: 'hangul run', text: '\uD55C'.repeat(10), expected: 10 },
+	{ label: 'hangul LV + V jamo', text: '\uAC00\u1161', expected: 1 },
+	{ label: 'hangul LVT + T jamo', text: '\uAC01\u11A8', expected: 1 },
+	{ label: 'hangul syllable + combining', text: '\uAC00\u0301', expected: 1 },
+	{ label: 'hangul split by ascii', text: '\uAC00a\uB098', expected: 3 },
+	// Latin-1 Extended_Pictographic (©, ®) joining via GB11 ZWJ
+	{ label: 'ZWJ + copyright', text: '\u{1F600}\u200D\u00A9', expected: 1 },
+	{ label: 'ZWJ + registered', text: '\u{1F600}\u200D\u00AE', expected: 1 },
+	{ label: 'copyright + ZWJ + emoji', text: '\u00A9\u200D\u{1F600}', expected: 1 },
+	// Indic conjuncts (GB9c) and Prepend (GB9b)
+	{ label: 'devanagari conjunct', text: '\u0915\u094D\u0937', expected: 1 },
+	{ label: 'prepend + ascii', text: '\u0600a', expected: 1 },
 	// precomposed latin-1 takes the non-ASCII exact path: each code unit is its own cluster
 	{ label: 'latin-1 precomposed', text: 'caf\u00E9 r\u00E9sum\u00E9', expected: 11 },
 	{ label: 'latin-1 high', text: '\u00FF\u00C0\u00E9', expected: 3 },
 ];
 
-it('getGraphemeLength', () => {
-	for (const { text, expected } of inputs) {
-		expect(getGraphemeLength(text)).toBe(expected);
-	}
+it.each(inputs)('getGraphemeLength: $label', ({ text, expected }) => {
+	expect(getGraphemeLength(text)).toBe(expected);
 });
 
 it('isGraphemeLengthInRange', () => {
@@ -80,7 +91,9 @@ const parseGraphemeBreakTest = (path: string): { text: string; clusters: number;
 	return cases;
 };
 
-const conformanceCases = parseGraphemeBreakTest('src/unicode/data/GraphemeBreakTest.txt');
+const conformanceCases = parseGraphemeBreakTest(
+	path.join(import.meta.dirname, '../src/unicode/data/GraphemeBreakTest.txt'),
+);
 
 describe('Unicode GraphemeBreakTest conformance (js)', () => {
 	it.each(conformanceCases)('line $line', ({ text, clusters }) => {

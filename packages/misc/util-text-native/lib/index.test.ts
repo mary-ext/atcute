@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-	getGraphemeLength as getGraphemeLengthNode,
-	hasNative,
-	isGraphemeLengthInRange as isGraphemeLengthInRangeNode,
-} from './index.node.ts';
-import { getGraphemeLength, isGraphemeLengthInRange } from './index.ts';
+import { getGraphemeLength, hasNative, isGraphemeLengthInRange } from './index.node.ts';
+
+// the fallback used when there's no prebuilt binary is tested in @atcute/util-text
 
 // the native binding copies into a 4096-unit stack buffer and only heap-allocates beyond that, so
 // these cover both sides of that boundary. non-ASCII keeps the JS wrapper from short-circuiting
@@ -46,111 +44,75 @@ const inputs = [
 	{ label: 'long astral (heap)', text: '\u{1F600}'.repeat(5000), expected: 5000 },
 ];
 
-it('getGraphemeLength', () => {
-	for (const { text, expected } of inputs) {
-		expect(getGraphemeLength(text)).toBe(expected);
-	}
-});
-
-it('isGraphemeLengthInRange', () => {
-	expect(isGraphemeLengthInRange('hello', 0, 10)).toBe(true);
-	expect(isGraphemeLengthInRange('hello', 1, 5)).toBe(true);
-	expect(isGraphemeLengthInRange('', 1, 5)).toBe(false);
-	expect(isGraphemeLengthInRange('', 0, 0)).toBe(true);
-	expect(isGraphemeLengthInRange('', 0, -1)).toBe(false);
-	expect(isGraphemeLengthInRange('a', 1, 0)).toBe(false);
-	expect(isGraphemeLengthInRange('hello', 0, 4)).toBe(false);
-	expect(isGraphemeLengthInRange('hello', 6, 10)).toBe(false);
-	expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
-	expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
-});
-
 describe.skipIf(!hasNative)('native', () => {
-	it('getGraphemeLength', () => {
-		for (const { text, expected } of inputs) {
-			expect(getGraphemeLengthNode(text)).toBe(expected);
-		}
+	it.each(inputs)('getGraphemeLength: $label', ({ text, expected }) => {
+		expect(getGraphemeLength(text)).toBe(expected);
 	});
 
 	it('isGraphemeLengthInRange', () => {
-		expect(isGraphemeLengthInRangeNode('hello', 0, 10)).toBe(true);
-		expect(isGraphemeLengthInRangeNode('hello', 1, 5)).toBe(true);
-		expect(isGraphemeLengthInRangeNode('', 1, 5)).toBe(false);
-		expect(isGraphemeLengthInRangeNode('', 0, 0)).toBe(true);
-		expect(isGraphemeLengthInRangeNode('', 0, -1)).toBe(false);
-		expect(isGraphemeLengthInRangeNode('a', 1, 0)).toBe(false);
-		expect(isGraphemeLengthInRangeNode('hello', 0, 4)).toBe(false);
-		expect(isGraphemeLengthInRangeNode('hello', 6, 10)).toBe(false);
-		expect(isGraphemeLengthInRangeNode('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
-		expect(isGraphemeLengthInRangeNode('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
+		expect(isGraphemeLengthInRange('hello', 0, 10)).toBe(true);
+		expect(isGraphemeLengthInRange('hello', 1, 5)).toBe(true);
+		expect(isGraphemeLengthInRange('', 1, 5)).toBe(false);
+		expect(isGraphemeLengthInRange('', 0, 0)).toBe(true);
+		expect(isGraphemeLengthInRange('', 0, -1)).toBe(false);
+		expect(isGraphemeLengthInRange('a', 1, 0)).toBe(false);
+		expect(isGraphemeLengthInRange('hello', 0, 4)).toBe(false);
+		expect(isGraphemeLengthInRange('hello', 6, 10)).toBe(false);
+		expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
+		expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
 
 		// adaptive prefix copy boundary: string exceeds initial prefix cap (max + max/2 + 32)
 		// while still being within range (single giant cluster or exact grapheme count)
 		const midCluster = 'a' + '\u0301'.repeat(200);
-		expect(isGraphemeLengthInRangeNode(midCluster, 1, 50)).toBe(true);
-		expect(isGraphemeLengthInRangeNode(midCluster, 2, 50)).toBe(false);
+		expect(isGraphemeLengthInRange(midCluster, 1, 50)).toBe(true);
+		expect(isGraphemeLengthInRange(midCluster, 2, 50)).toBe(false);
 		const adaptiveSplit = 'a'.repeat(104) + '\u{1F44B}\u{1F3FB}';
-		expect(isGraphemeLengthInRangeNode(adaptiveSplit, 105, 105)).toBe(true);
-		expect(isGraphemeLengthInRangeNode(adaptiveSplit, 0, 50)).toBe(false);
+		expect(isGraphemeLengthInRange(adaptiveSplit, 105, 105)).toBe(true);
+		expect(isGraphemeLengthInRange(adaptiveSplit, 0, 50)).toBe(false);
 
 		// long strings exercise the native heap path past the 4096-unit stack buffer; non-ASCII and a
 		// non-trivial min/max keep the JS wrapper from short-circuiting before the native call
 		const longBmp = '\u3042'.repeat(5000); // 5000 graphemes across 5000 utf16 units
-		expect(isGraphemeLengthInRangeNode(longBmp, 0, 300)).toBe(false);
-		expect(isGraphemeLengthInRangeNode(longBmp, 0, 4999)).toBe(false);
-		expect(isGraphemeLengthInRangeNode(longBmp, 5000, 5000)).toBe(true);
-		expect(isGraphemeLengthInRangeNode('\u{1F600}'.repeat(5000), 0, 300)).toBe(false);
+		expect(isGraphemeLengthInRange(longBmp, 0, 300)).toBe(false);
+		expect(isGraphemeLengthInRange(longBmp, 0, 4999)).toBe(false);
+		expect(isGraphemeLengthInRange(longBmp, 5000, 5000)).toBe(true);
+		expect(isGraphemeLengthInRange('\u{1F600}'.repeat(5000), 0, 300)).toBe(false);
 
 		// an overflowing string that is a single cluster must not be rejected from its prefix
 		const giantCluster = 'a' + '́'.repeat(5000); // 1 grapheme across 5001 utf16 units
-		expect(isGraphemeLengthInRangeNode(giantCluster, 0, 1)).toBe(true);
-		expect(isGraphemeLengthInRangeNode(giantCluster, 1, 1)).toBe(true);
+		expect(isGraphemeLengthInRange(giantCluster, 0, 1)).toBe(true);
+		expect(isGraphemeLengthInRange(giantCluster, 1, 1)).toBe(true);
 
 		// a surrogate pair split at the 4096-unit prefix boundary must not over-count and reject:
 		// 4092 ASCII + wave + skin-tone modifier = 4093 graphemes, the modifier pair straddling it
 		const splitBoundary = 'a'.repeat(4092) + '👋🏻';
-		expect(isGraphemeLengthInRangeNode(splitBoundary, 4093, 4093)).toBe(true);
-		expect(isGraphemeLengthInRangeNode(splitBoundary, 0, 4092)).toBe(false);
+		expect(isGraphemeLengthInRange(splitBoundary, 4093, 4093)).toBe(true);
+		expect(isGraphemeLengthInRange(splitBoundary, 0, 4092)).toBe(false);
 	});
 
-	it('getGraphemeLength safely fails on invalid input', () => {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-		const getGraphemeLengthNodeAny = getGraphemeLengthNode as any;
+	it.each([[[]], [[1337]], [[null]], [[new Uint8Array(10)]]])(
+		'getGraphemeLength rejects the arguments %j',
+		(args) => {
+			expect(() => Reflect.apply(getGraphemeLength, undefined, args)).toThrow(TypeError);
+		},
+	);
 
-		expect(() => getGraphemeLengthNodeAny(1337)).toThrow(TypeError);
-		expect(() => getGraphemeLengthNodeAny(new Uint8Array(10))).toThrow(TypeError);
-		expect(() => getGraphemeLengthNodeAny(null)).toThrow(TypeError);
-		expect(() => getGraphemeLengthNodeAny()).toThrow(TypeError);
-	});
-
-	it('isGraphemeLengthInRangeNode safely fails on invalid input', () => {
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-		const isGraphemeLengthInRangeNodeAny = isGraphemeLengthInRangeNode as any;
-
-		const invalidArg1 = [1337, new Uint8Array(10), null];
-		const invalidArg2 = ['wow', new Uint8Array(10), null];
-		const invalidArg3 = ['wow', new Uint8Array(10), null];
-
-		for (const arg1 of invalidArg1) {
-			for (const arg2 of invalidArg2) {
-				for (const arg3 of invalidArg3) {
-					expect(() => isGraphemeLengthInRangeNodeAny('wow', 0, arg3)).toThrow(TypeError);
-					expect(() => isGraphemeLengthInRangeNodeAny('wow', arg2, arg3)).toThrow(TypeError);
-					expect(() => isGraphemeLengthInRangeNodeAny(arg1, 0, arg3)).toThrow(TypeError);
-					expect(() => isGraphemeLengthInRangeNodeAny(arg1, arg2, arg3)).toThrow(TypeError);
-				}
-
-				expect(() => isGraphemeLengthInRangeNodeAny(arg1, arg2, 4096)).toThrow(TypeError);
-				expect(() => isGraphemeLengthInRangeNodeAny(arg1, arg2)).toThrow(TypeError);
-			}
-
-			expect(() => isGraphemeLengthInRangeNodeAny(arg1, 0)).toThrow(TypeError);
-			expect(() => isGraphemeLengthInRangeNodeAny(arg1)).toThrow(TypeError);
-		}
-
-		expect(() => isGraphemeLengthInRangeNodeAny()).toThrow(TypeError);
-		expect(() => isGraphemeLengthInRangeNodeAny('wow')).toThrow(TypeError);
-		expect(() => isGraphemeLengthInRangeNodeAny('wow', 0)).toThrow(TypeError);
+	it.each([
+		[[]],
+		[['wow']],
+		[['wow', 0]],
+		[[1337, 0, 4096]],
+		[[null, 0, 4096]],
+		// longer than the maximum, which would otherwise return before calling into the binding
+		[[new Uint8Array(10), 0, 5]],
+		[['wow', 'wow', 4096]],
+		[['wow', null, 4096]],
+		[['wow', new Uint8Array(10), 4096]],
+		[['wow', 0, 'wow']],
+		[['wow', 0, null]],
+		[['wow', 0, new Uint8Array(10)]],
+	])('isGraphemeLengthInRange rejects the arguments %j', (args) => {
+		expect(() => Reflect.apply(isGraphemeLengthInRange, undefined, args)).toThrow(TypeError);
 	});
 });
 
@@ -193,17 +155,13 @@ const parseGraphemeBreakTest = (path: string): { text: string; clusters: number;
 	return cases;
 };
 
-const conformanceCases = parseGraphemeBreakTest('src/unicode/data/GraphemeBreakTest.txt');
-
-describe('Unicode GraphemeBreakTest conformance (js)', () => {
-	it.each(conformanceCases)('line $line', ({ text, clusters }) => {
-		expect(getGraphemeLength(text)).toBe(clusters);
-	});
-});
+const conformanceCases = parseGraphemeBreakTest(
+	path.join(import.meta.dirname, '../src/unicode/data/GraphemeBreakTest.txt'),
+);
 
 describe.skipIf(!hasNative)('Unicode GraphemeBreakTest conformance (native)', () => {
 	it.each(conformanceCases)('line $line', ({ text, clusters }) => {
-		expect(getGraphemeLengthNode(text)).toBe(clusters);
+		expect(getGraphemeLength(text)).toBe(clusters);
 	});
 });
 
