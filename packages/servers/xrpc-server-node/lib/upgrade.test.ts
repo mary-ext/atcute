@@ -85,15 +85,21 @@ describe('requests', () => {
 	});
 
 	it.each([
-		{ path: '/xrpc/com.example.unknown', status: 404 },
-		{ path: `${PATH}?cursor=invalid`, status: 400 },
-	])('to $path get the response of the router', async ({ path, status }) => {
+		{ path: '/xrpc/com.example.unknown', status: 404, body: 'Not Found' },
+		{
+			path: `${PATH}?cursor=invalid`,
+			status: 400,
+			body: expect.stringContaining('"error":"InvalidRequest"'),
+		},
+	])('to $path get the response of the router', async ({ path, status, body }) => {
 		await using server = await startServer(noop);
 
 		const response = await sendRaw(server.port, upgradeRequest(path));
+		const [head, ...rest] = response.split('\r\n\r\n');
 
-		expect(response).toMatch(new RegExp(`^HTTP/1\\.1 ${status} `));
-		expect(response).toMatch(/^content-type: /m);
+		expect(head).toMatch(new RegExp(`^HTTP/1\\.1 ${status} `));
+		expect(head).toMatch(/^content-type: /m);
+		expect(rest.join('\r\n\r\n')).toEqual(body);
 	});
 
 	it('are rejected if they are not upgrades', async () => {

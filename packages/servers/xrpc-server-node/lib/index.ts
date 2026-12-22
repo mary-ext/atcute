@@ -141,13 +141,16 @@ export const createNodeWebSocket = ({
 						void handler(connection);
 					});
 				} else {
-					socket.end(
+					const body = new Uint8Array(await response.arrayBuffer());
+
+					socket.write(
 						`HTTP/1.1 ${response.status} ${response.statusText}\r\n` +
 							Array.from(response.headers.entries())
 								.map(([k, v]) => `${k}: ${v}`)
 								.join('\r\n') +
 							'\r\n\r\n',
 					);
+					socket.end(body);
 				}
 			} catch {
 				// event emitters do not await async listeners; keep parsing and routing failures
