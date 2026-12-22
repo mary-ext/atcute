@@ -1,5 +1,16 @@
 # @atcute/oauth-browser-client
 
+## 7.0.1
+
+### Patch Changes
+
+- f30c8dc: fail queued requests immediately once a session is found to be revoked, instead of each
+  one retrying the refresh and waiting up to 2 seconds
+- 9392ee7: throw from `OAuthUserAgent#handle()` when refreshing a rejected token fails temporarily
+  or is aborted, instead of returning the 401 as if the session was revoked
+
+  the 401 is still returned when the session is deleted, revoked, or cannot be refreshed.
+
 ## 7.0.0
 
 ### Major Changes
