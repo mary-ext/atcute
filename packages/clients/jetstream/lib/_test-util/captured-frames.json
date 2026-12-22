@@ -1,0 +1,86 @@
+{
+	"account": {
+		"$type": "message",
+		"payload": {
+			"$type": "network.bsky.jetstream.subscribeEvents#account",
+			"account": {
+				"active": true,
+				"did": "did:plc:jfqqdoyvyb534vwvi2eo5ijj",
+				"seq": 36751245644,
+				"time": "2026-12-22T17:06:13.964Z"
+			},
+			"did": "did:plc:jfqqdoyvyb534vwvi2eo5ijj",
+			"seq": 29214409086,
+			"time": "2026-12-22T17:06:14.119449Z",
+			"witnessedAt": "2026-12-22T17:06:14.119449Z"
+		}
+	},
+	"commit_create": {
+		"$type": "message",
+		"payload": {
+			"$type": "network.bsky.jetstream.subscribeEvents#commit",
+			"cid": "bafyreibzpuqggidju6wjhcjyaixqw6foh3ignjgovor5lrabrblbk42i4q",
+			"collection": "app.bsky.graph.follow",
+			"did": "did:plc:3t66fntfcffbfdermyi6iybw",
+			"operation": "create",
+			"record": {
+				"$type": "app.bsky.graph.follow",
+				"createdAt": "2026-12-22T17:06:13.447Z",
+				"subject": "did:plc:4wtavjxpr3ehwz6xyolnu4bi"
+			},
+			"rev": "3n5bjyxt5ov2c",
+			"rkey": "3n5bjyxszrv2c",
+			"seq": 29214408967,
+			"time": "2026-12-22T17:06:13.863447Z",
+			"witnessedAt": "2026-12-22T17:06:13.863447Z"
+		}
+	},
+	"commit_delete": {
+		"$type": "message",
+		"payload": {
+			"$type": "network.bsky.jetstream.subscribeEvents#commit",
+			"collection": "app.bsky.feed.like",
+			"did": "did:plc:a3fqhuztzm47ifxkbzvsstge",
+			"operation": "delete",
+			"rev": "3n5bjyy5fag2x",
+			"rkey": "3n5bjcjlcnb2a",
+			"seq": 29214409047,
+			"time": "2026-12-22T17:06:14.088103Z",
+			"witnessedAt": "2026-12-22T17:06:14.088103Z"
+		}
+	},
+	"identity": {
+		"$type": "message",
+		"payload": {
+			"$type": "network.bsky.jetstream.subscribeEvents#identity",
+			"did": "did:plc:ucirandrppndxgavwa7yj4tp",
+			"identity": {
+				"did": "did:plc:ucirandrppndxgavwa7yj4tp",
+				"seq": 36751245566,
+				"time": "2026-12-22T17:06:13.730Z"
+			},
+			"seq": 29214409006,
+			"time": "2026-12-22T17:06:13.984723Z",
+			"witnessedAt": "2026-12-22T17:06:13.984723Z"
+		}
+	},
+	"sync": {
+		"$type": "message",
+		"payload": {
+			"$type": "network.bsky.jetstream.subscribeEvents#sync",
+			"did": "did:web:integral-khanjar.test.pds.did.bot",
+			"seq": 29190005717,
+			"sync": {
+				"blocks": {
+					"$bytes": "OqJlcm9vdHOB2CpYJQABcRIg0xbiSw2NgRfoyOLpFj6vXX6DwCkNWJtzTNHdeVRRjYNndmVyc2lvbgGRAgFxEiDTFuJLDY2BF+jI4ukWPq9dfoPAKQ1Ym3NM0d15VFGNg6ZjZGlkeClkaWQ6d2ViOmludGVncmFsLWtoYW5qYXIudGVzdC5wZHMuZGlkLmJvdGNyZXZtM241YWVhMnB5cTRteWNzaWdYQG1ZKkWAkDlsvWW+OoALFvK09uG5pNlzcV5sVx6QxvjQFGbCR+CQypNVMAXmussW0pmo/YuykGyxxL22Df5Gq9tkZGF0YdgqWCUAAXESIPwAyON25sVjUXCXWrpzE0jUcSUX7bu5z4d3bAZcZjA4ZHByZXbYKlglAAFxEiAWFuNq1wwyYhYdX5QjBF3Ye6ycjpEdzU9rWG+15/hsfWd2ZXJzaW9uAw"
+				},
+				"did": "did:web:integral-khanjar.test.pds.did.bot",
+				"rev": "3n5aea2pyq4my",
+				"seq": 36737527033,
+				"time": "2026-12-22T05:50:09Z"
+			},
+			"time": "2026-12-22T05:50:09.699663Z",
+			"witnessedAt": "2026-12-22T05:50:09.699663Z"
+		}
+	}
+}

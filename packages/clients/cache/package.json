@@ -27,9 +27,6 @@
 	"dependencies": {
 		"@atcute/lexicons": "workspace:^"
 	},
-	"devDependencies": {
-		"@atcute/bluesky": "workspace:^"
-	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"
 	}

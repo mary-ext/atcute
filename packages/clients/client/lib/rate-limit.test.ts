@@ -1,177 +1,165 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FetchHandler } from './fetch-handler.ts';
-import { parseRateLimitHeaders, retryFetchHandler } from './rate-limit.ts';
+import { type RetryFetchHandlerOptions, parseRateLimitHeaders, retryFetchHandler } from './rate-limit.ts';
 
-describe('parseRateLimitHeaders', () => {
+const NOW = 1_700_000_000;
+
+const rateLimitHeaders = (reset: number) => ({
+	'ratelimit-limit': '3000',
+	'ratelimit-remaining': '0',
+	'ratelimit-reset': String(reset),
+});
+
+describe('parseRateLimitHeaders()', () => {
 	it('parses well-formed headers', () => {
-		const headers = new Headers({
-			'ratelimit-limit': '3000',
-			'ratelimit-remaining': '2999',
-			'ratelimit-reset': '1700000000',
-			'ratelimit-policy': '3000;w=300',
-		});
+		const headers = new Headers(rateLimitHeaders(NOW));
+		const expected = { limit: 3000, remaining: 0, reset: new Date(NOW * 1000), policy: null };
 
-		expect(parseRateLimitHeaders(headers)).toEqual({
-			limit: 3000,
-			remaining: 2999,
-			reset: new Date(1700000000 * 1000),
-			policy: '3000;w=300',
-		});
+		expect(parseRateLimitHeaders(headers)).toEqual(expected);
+
+		headers.set('ratelimit-policy', '3000;w=300');
+		expect(parseRateLimitHeaders(headers)).toEqual({ ...expected, policy: '3000;w=300' });
 	});
 
-	it('returns null policy when absent', () => {
-		const headers = new Headers({
-			'ratelimit-limit': '3000',
-			'ratelimit-remaining': '0',
-			'ratelimit-reset': '1700000000',
-		});
+	it.each(Object.keys(rateLimitHeaders(NOW)))('returns null when %s is missing or malformed', (name) => {
+		const headers = new Headers(rateLimitHeaders(NOW));
 
-		expect(parseRateLimitHeaders(headers)?.policy).toBeNull();
-	});
+		headers.set(name, 'lots');
+		expect(parseRateLimitHeaders(headers)).toBe(null);
 
-	it('returns null when a required header is missing', () => {
-		const headers = new Headers({
-			'ratelimit-limit': '3000',
-			'ratelimit-remaining': '2999',
-		});
-
-		expect(parseRateLimitHeaders(headers)).toBeNull();
-	});
-
-	it('returns null on malformed values', () => {
-		const headers = new Headers({
-			'ratelimit-limit': 'lots',
-			'ratelimit-remaining': '2999',
-			'ratelimit-reset': '1700000000',
-		});
-
-		expect(parseRateLimitHeaders(headers)).toBeNull();
+		headers.delete(name);
+		expect(parseRateLimitHeaders(headers)).toBe(null);
 	});
 });
 
-const rateLimited = () => new Response('rate limited', { status: 429, headers: { 'retry-after': '0' } });
-const ok = () => new Response('ok', { status: 200 });
+const respond = (status: number, headers?: Record<string, string>) => new Response('', { status, headers });
 
-describe('retryFetchHandler', () => {
-	it('retries 429 responses and returns the eventual success', async () => {
-		const inner = vi
-			.fn<FetchHandler>()
-			.mockResolvedValueOnce(rateLimited())
-			.mockResolvedValueOnce(rateLimited())
-			.mockResolvedValueOnce(ok());
+const shouldRetry = (response: Response) => response.status === 503;
 
-		const handler = retryFetchHandler({ handler: inner });
-		const response = await handler('/xrpc/com.atproto.repo.createRecord', { method: 'post' });
-
-		expect(response.status).toBe(200);
-		expect(inner).toHaveBeenCalledTimes(3);
+describe('retryFetchHandler()', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ now: NOW * 1000 });
 	});
 
-	it('gives up after maxRetries and returns the last response', async () => {
-		const inner = vi.fn<FetchHandler>().mockResolvedValue(rateLimited());
-
-		const handler = retryFetchHandler({ handler: inner, maxRetries: 2 });
-		const response = await handler('/xrpc/com.atproto.repo.createRecord', { method: 'post' });
-
-		expect(response.status).toBe(429);
-		expect(inner).toHaveBeenCalledTimes(3);
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
 	});
+
+	/** sends a request, letting time pass until it settles; gives the status, retry delays and request count */
+	const send = async (
+		responses: (() => Response)[],
+		options?: Omit<RetryFetchHandlerOptions, 'handler'>,
+		init: RequestInit = {},
+	) => {
+		const delays: number[] = [];
+		let requests = 0;
+
+		const handler: FetchHandler = async () => {
+			return responses[Math.min(requests++, responses.length - 1)]!();
+		};
+
+		const promise = retryFetchHandler({
+			handler,
+			onRetry: (_response, attempt, delay) => {
+				expect(attempt).toBe(delays.length);
+				delays.push(delay);
+			},
+			...options,
+		})('/xrpc/com.example.method', init);
+
+		await vi.runAllTimersAsync();
+
+		const elapsed = Date.now() - NOW * 1000;
+		return { status: (await promise).status, delays, elapsed, requests };
+	};
 
 	it('does not retry successful responses', async () => {
-		const inner = vi.fn<FetchHandler>().mockResolvedValue(ok());
+		await expect(send([() => respond(200)])).resolves.toMatchObject({ status: 200, requests: 1 });
+	});
 
-		const handler = retryFetchHandler({ handler: inner });
-		await handler('/xrpc/com.atproto.repo.getRecord', { method: 'get' });
+	it('retries until a response succeeds, waiting as told each time', async () => {
+		const result = await send([
+			() => respond(429, { 'retry-after': '2' }),
+			() => respond(429, { 'retry-after': new Date((NOW + 5) * 1000).toUTCString() }),
+			() => respond(429, rateLimitHeaders(NOW + 9)),
+			() => respond(200),
+		]);
 
-		expect(inner).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({ status: 200, delays: [2_000, 3_000, 4_000], elapsed: 9_000, requests: 4 });
+	});
+
+	it('prefers Retry-After over RateLimit-Reset', async () => {
+		const result = await send([
+			() => respond(429, { 'retry-after': '2', ...rateLimitHeaders(NOW + 9) }),
+			() => respond(200),
+		]);
+
+		expect(result.delays).toEqual([2_000]);
+	});
+
+	it('gives up after maxRetries, returning the last response', async () => {
+		const result = await send([() => respond(429, { 'retry-after': '1' })], { maxRetries: 2 });
+
+		expect(result).toMatchObject({ status: 429, requests: 3 });
+	});
+
+	it.each([
+		['Retry-After', { 'retry-after': '61' }],
+		['RateLimit-Reset', rateLimitHeaders(NOW + 61)],
+	])('gives up when %s asks to wait longer than maxDelay', async (_name, headers) => {
+		const result = await send([() => respond(429, headers)], { maxDelay: 60_000 });
+
+		expect(result).toMatchObject({ status: 429, requests: 1, elapsed: 0 });
+	});
+
+	it('backs off exponentially with jitter, up to maxDelay, when not told how long to wait', async () => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+		const result = await send([() => respond(429)], { fallbackDelay: 1_000, maxDelay: 3_000 });
+
+		expect(result.delays).toEqual([500, 1_000, 1_500]);
+	});
+
+	it('only retries when told how long to wait if fallbackDelay is null', async () => {
+		const options = { fallbackDelay: null };
+
+		await expect(send([() => respond(429)], options)).resolves.toMatchObject({ status: 429, requests: 1 });
+		await expect(
+			send([() => respond(429, { 'retry-after': '1' }), () => respond(200)], options),
+		).resolves.toMatchObject({ status: 200, requests: 2 });
 	});
 
 	it('does not retry requests with a streamed body', async () => {
-		const inner = vi.fn<FetchHandler>().mockResolvedValue(rateLimited());
+		const result = await send([() => respond(429, { 'retry-after': '0' })], undefined, {
+			body: new ReadableStream(),
+		});
 
-		const handler = retryFetchHandler({ handler: inner });
-		const body = new ReadableStream<Uint8Array>();
-		const response = await handler('/xrpc/com.atproto.repo.uploadBlob', { method: 'post', body });
-
-		expect(response.status).toBe(429);
-		expect(inner).toHaveBeenCalledTimes(1);
-	});
-
-	it('does not retry without a timing signal when fallbackDelay is null', async () => {
-		const inner = vi.fn<FetchHandler>().mockResolvedValue(new Response('rate limited', { status: 429 }));
-
-		const handler = retryFetchHandler({ handler: inner, fallbackDelay: null });
-		const response = await handler('/xrpc/com.atproto.repo.getRecord', { method: 'get' });
-
-		expect(response.status).toBe(429);
-		expect(inner).toHaveBeenCalledTimes(1);
-	});
-
-	it('still retries on a timing signal when fallbackDelay is null', async () => {
-		const inner = vi
-			.fn<FetchHandler>()
-			.mockResolvedValueOnce(new Response('rate limited', { status: 429, headers: { 'retry-after': '0' } }))
-			.mockResolvedValueOnce(ok());
-
-		const handler = retryFetchHandler({ handler: inner, fallbackDelay: null });
-		const response = await handler('/xrpc/com.atproto.repo.getRecord', { method: 'get' });
-
-		expect(response.status).toBe(200);
-		expect(inner).toHaveBeenCalledTimes(2);
-	});
-
-	it('gives up when an authoritative delay exceeds maxDelay', async () => {
-		const inner = vi
-			.fn<FetchHandler>()
-			.mockResolvedValue(new Response('rate limited', { status: 429, headers: { 'retry-after': '300' } }));
-
-		const handler = retryFetchHandler({ handler: inner, maxDelay: 60_000 });
-		const response = await handler('/xrpc/com.atproto.repo.getRecord', { method: 'get' });
-
-		expect(response.status).toBe(429);
-		expect(inner).toHaveBeenCalledTimes(1);
+		expect(result).toMatchObject({ status: 429, requests: 1 });
 	});
 
 	it('honors a custom shouldRetry predicate', async () => {
-		const inner = vi
-			.fn<FetchHandler>()
-			.mockResolvedValueOnce(new Response('unavailable', { status: 503, headers: { 'retry-after': '0' } }))
-			.mockResolvedValueOnce(ok());
-
-		const handler = retryFetchHandler({
-			handler: inner,
-			shouldRetry: (response) => response.status === 503,
-		});
-		const response = await handler('/xrpc/com.atproto.repo.getRecord', { method: 'get' });
-
-		expect(response.status).toBe(200);
-		expect(inner).toHaveBeenCalledTimes(2);
+		await expect(
+			send([() => respond(503, { 'retry-after': '0' }), () => respond(429)], { shouldRetry }),
+		).resolves.toMatchObject({ status: 429, requests: 2 });
 	});
 
-	it('reports the delay through onRetry', async () => {
-		const inner = vi.fn<FetchHandler>().mockResolvedValueOnce(rateLimited()).mockResolvedValueOnce(ok());
-
-		const onRetry = vi.fn();
-		const handler = retryFetchHandler({ handler: inner, onRetry });
-		await handler('/xrpc/com.atproto.repo.getRecord', { method: 'get' });
-
-		expect(onRetry).toHaveBeenCalledTimes(1);
-		expect(onRetry).toHaveBeenCalledWith(expect.any(Response), 0, 0);
-	});
-
-	it('aborts a pending retry when the signal fires', async () => {
-		const inner = vi
-			.fn<FetchHandler>()
-			.mockResolvedValue(new Response('rate limited', { status: 429, headers: { 'retry-after': '30' } }));
-
+	it('stops waiting when the signal aborts', async () => {
+		const handler = vi.fn<FetchHandler>(async () => respond(429, { 'retry-after': '30' }));
 		const controller = new AbortController();
-		const handler = retryFetchHandler({ handler: inner });
-		const promise = handler('/xrpc/com.atproto.repo.getRecord', { method: 'get', signal: controller.signal });
+		const reason = new Error('aborted');
 
-		controller.abort(new Error('aborted'));
+		const promise = retryFetchHandler({ handler })('/', { signal: controller.signal });
+		const settled = expect(promise).rejects.toBe(reason);
 
-		await expect(promise).rejects.toThrow('aborted');
-		expect(inner).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(vi.getTimerCount()).toBe(1);
+
+		controller.abort(reason);
+		await settled;
+
+		expect(vi.getTimerCount()).toBe(0);
+		expect(handler).toHaveBeenCalledTimes(1);
 	});
 });

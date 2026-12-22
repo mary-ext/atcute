@@ -1,44 +1,21 @@
-import type { IncomingMessage } from 'node:http';
-
 import { FirehoseError } from '@atcute/firehose';
 
-import { describe, expect, it } from 'vitest';
-import { type WebSocket, WebSocketServer } from 'ws';
+import { describe, expect, it, vi } from 'vitest';
 
+// captured from jetstream.us-east.bsky.network
+import capturedFrames from './_test-util/captured-frames.json' with { type: 'json' };
+import { FAST_RECONNECT, type TestServer, startServer as startWsServer } from './_test-util/ws-server.ts';
 import type { CursorStore } from './cursor.ts';
-import { type SubscribeEventsMessage, subscribeEvents } from './subscribe-events.ts';
+import {
+	type SubscribeEventsMessage,
+	type SubscribeEventsOptions,
+	subscribeEvents,
+} from './subscribe-events.ts';
 
-const WS_OPTIONS = { minReconnectionDelay: 10, maxReconnectionDelay: 20, minUptime: 10 };
-
-const startServer = (onConnection: (socket: WebSocket, index: number) => void) => {
-	const server = new WebSocketServer({
-		port: 0,
-		handleProtocols: (protocols) => (protocols.has('xrpc.v1.json') ? 'xrpc.v1.json' : false),
-	});
-
-	const address = server.address();
-	if (typeof address === 'string' || address === null) {
-		throw new Error(`unexpected ws address`);
-	}
-
-	const requests: URLSearchParams[] = [];
-
-	server.on('connection', (socket: WebSocket, request: IncomingMessage) => {
-		const index = requests.length;
-		requests.push(new URL(request.url!, 'ws://127.0.0.1').searchParams);
-
-		onConnection(socket, index);
-	});
-
-	return {
-		requests,
-		service: `ws://127.0.0.1:${address.port}`,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
-};
+const startServer = () => startWsServer({ handleProtocols: () => 'xrpc.v1.json' });
 
 const messageFrame = (payload: Record<string, unknown>): string => {
-	return JSON.stringify({ $type: 'message', payload: payload });
+	return JSON.stringify({ $type: 'message', payload });
 };
 
 const commitFrame = (seq: number): string => {
@@ -56,326 +33,266 @@ const commitFrame = (seq: number): string => {
 	});
 };
 
-const infoFrame = (): string => {
-	return messageFrame({
-		$type: 'network.bsky.jetstream.subscribeEvents#info',
-		name: 'OutdatedCursor',
-	});
-};
+const infoFrame = messageFrame({
+	$type: 'network.bsky.jetstream.subscribeEvents#info',
+	name: 'OutdatedCursor',
+});
+const unknownFrame = messageFrame({ $type: 'network.bsky.jetstream.subscribeEvents#future', seq: 99 });
+const errorFrame = JSON.stringify({ $type: 'error', error: 'ConsumerTooSlow', message: 'go away' });
 
-const errorFrame = (error: string): string => {
-	return JSON.stringify({ $type: 'error', error, message: 'go away' });
-};
+/** answers each connection with the frames scripted for it, hanging up on all but the last */
+const play = async (server: TestServer, script: string[][]): Promise<(string | null)[]> => {
+	const cursors: (string | null)[] = [];
 
-const perConnection = (batches: string[][]) => {
-	return (socket: WebSocket, index: number) => {
-		for (const frame of batches[index] ?? []) {
+	for (const [index, frames] of script.entries()) {
+		const { socket, url } = await server.accept();
+		cursors.push(url.searchParams.get('cursor'));
+
+		for (const frame of frames) {
 			socket.send(frame);
 		}
 
-		if (index < batches.length - 1) {
-			setTimeout(() => socket.close(), 30);
+		if (index < script.length - 1) {
+			socket.close();
 		}
-	};
+	}
+
+	return cursors;
 };
 
-const take = async (stream: AsyncIterable<SubscribeEventsMessage>, count: number) => {
-	const received: SubscribeEventsMessage[] = [];
+const take = async (stream: AsyncIterable<SubscribeEventsMessage>, count: number): Promise<number[]> => {
+	const seqs: number[] = [];
 
 	for await (const message of stream) {
-		received.push(message);
-
-		if (received.length === count) {
+		if (seqs.push(message.seq) === count) {
 			break;
 		}
 	}
 
-	return received;
+	return seqs;
 };
 
-const spyCursorStore = (initialSeq?: number) => {
-	const saves: number[] = [];
+/** takes `count` events off a scripted server; gives their sequences, and the cursor of each connection */
+const run = async (script: string[][], count: number, options?: Partial<SubscribeEventsOptions>) => {
+	await using server = await startServer();
+	const stream = subscribeEvents({ service: server.url, ws: FAST_RECONNECT, ...options });
 
-	const store: CursorStore = {
-		load: () => initialSeq,
-		save: (seq) => void saves.push(seq),
-	};
-
-	return { saves, store };
+	const [seqs, cursors] = await Promise.all([take(stream, count), play(server, script)]);
+	return { seqs, cursors };
 };
 
-describe('subscribeEvents', () => {
-	it('drops the events redelivered by inclusive replay', async () => {
-		const { service, close } = startServer((socket) => {
-			for (const seq of [1, 2, 2, 1, 3]) {
-				socket.send(commitFrame(seq));
-			}
-		});
+const createStore = (initialSeq?: number) => {
+	let stored = initialSeq;
 
-		const stream = subscribeEvents({ service, ws: WS_OPTIONS });
-		const received = await take(stream, 3);
+	return {
+		load: vi.fn(() => stored),
+		save: vi.fn((seq: number) => void (stored = seq)),
+	} satisfies CursorStore;
+};
 
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([1, 2, 3]);
+const savesOf = (store: ReturnType<typeof createStore>) => store.save.mock.calls.map(([seq]) => seq);
+
+describe('delivery', () => {
+	it.each(Object.entries(capturedFrames))('delivers a captured %s frame', async (_name, frame) => {
+		await using server = await startServer();
+		const onError = vi.fn();
+		const stream = subscribeEvents({ service: server.url, onError });
+
+		const next = stream.next();
+		const { socket } = await server.accept();
+		socket.send(JSON.stringify(frame));
+		// ends the test early if the frame is dropped
+		socket.send(commitFrame(Number.MAX_SAFE_INTEGER));
+
+		await expect(next).resolves.toEqual({ done: false, value: frame.payload });
+		expect(onError).not.toHaveBeenCalled();
+
+		await stream.return();
 	});
 
-	it('omits the cursor until an event arrives, then resumes from it', async () => {
-		const { requests, service, close } = startServer(perConnection([[], [commitFrame(7)], [commitFrame(8)]]));
+	it('drops events redelivered by inclusive replay', async () => {
+		const { seqs } = await run([[1, 2, 2, 1, 3].map(commitFrame)], 3);
 
-		const stream = subscribeEvents({ service, ws: WS_OPTIONS });
-		const received = await take(stream, 2);
-
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([7, 8]);
-		expect(requests.map((params) => params.get('cursor'))).toEqual([null, null, '7']);
+		expect(seqs).toEqual([1, 2, 3]);
 	});
 
-	it('routes info advisories to onInfo without delivering them', async () => {
-		const { service, close } = startServer((socket) => {
-			socket.send(infoFrame());
-			socket.send(commitFrame(4));
-		});
+	it('routes info advisories to onInfo', async () => {
+		const onInfo = vi.fn();
+		const { seqs } = await run([[infoFrame, commitFrame(4)]], 1, { onInfo });
 
-		const infos: string[] = [];
-
-		const stream = subscribeEvents({
-			service,
-			ws: WS_OPTIONS,
-			onInfo: (info) => void infos.push(info.name),
-		});
-		const received = await take(stream, 1);
-
-		await close();
-		expect(infos).toEqual(['OutdatedCursor']);
-		expect(received.map((message) => message.seq)).toEqual([4]);
+		expect(seqs).toEqual([4]);
+		expect(onInfo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'OutdatedCursor' }));
 	});
 
-	it('skips frames from a newer lexicon without moving the cursor', async () => {
-		const { requests, service, close } = startServer(
-			perConnection([
-				[messageFrame({ $type: 'network.bsky.jetstream.subscribeEvents#future', seq: 99 })],
-				[commitFrame(2)],
-			]),
-		);
+	it('reports error frames and keeps streaming', async () => {
+		const onError = vi.fn();
+		const { seqs } = await run([[errorFrame], [commitFrame(1)]], 1, { onError });
 
-		const stream = subscribeEvents({ service, ws: WS_OPTIONS });
-		const received = await take(stream, 1);
+		expect(seqs).toEqual([1]);
+		expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(FirehoseError));
+		expect(onError.mock.calls[0]![0]).toMatchObject({ error: 'ConsumerTooSlow' });
+	});
+});
 
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([2]);
-		expect(requests.map((params) => params.get('cursor'))).toEqual([null, null]);
+describe('cursor', () => {
+	it.each([
+		{
+			name: 'omits it until an event arrives, then resumes from it',
+			script: [[], [commitFrame(7)], [commitFrame(8)]],
+			cursors: [null, null, '7'],
+			seqs: [7, 8],
+		},
+		{
+			name: 'starts from the given sequence',
+			cursor: 5,
+			script: [[commitFrame(9)], [commitFrame(10)]],
+			cursors: ['5', '9'],
+			seqs: [9, 10],
+		},
+		{
+			name: 'is not moved by frames from a newer lexicon',
+			script: [[unknownFrame], [commitFrame(2)]],
+			cursors: [null, null],
+			seqs: [2],
+		},
+	])('$name', async ({ cursor, script, cursors, seqs }) => {
+		await expect(run(script, seqs.length, { cursor })).resolves.toEqual({ seqs, cursors });
 	});
 
-	it('resumes from the cursor store, throttles saves, and flushes on exit', async () => {
-		const { requests, service, close } = startServer((socket) => {
-			for (const seq of [13, 14, 15]) {
-				socket.send(commitFrame(seq));
-			}
-		});
+	it.each([
+		{ name: 'ahead', stored: 150, next: 200 },
+		{ name: 'back', stored: 5, next: 6 },
+	])('can be moved $name through the store', async ({ stored, next }) => {
+		await using server = await startServer();
+		const store = createStore(19);
+		const stream = subscribeEvents({ service: server.url, cursor: store, ws: FAST_RECONNECT });
 
-		const { saves, store } = spyCursorStore(12);
+		const first = stream.next();
+		const before = await server.accept();
+		expect(before.url.searchParams.get('cursor')).toBe('19');
+		before.socket.send(commitFrame(20));
+		await expect(first).resolves.toMatchObject({ value: { seq: 20 } });
 
-		const stream = subscribeEvents({
-			service,
+		store.load.mockReturnValue(stored);
+		before.socket.close();
+
+		const after = await server.accept();
+		expect(after.url.searchParams.get('cursor')).toBe(String(stored));
+		after.socket.send(commitFrame(next));
+		await expect(stream.next()).resolves.toMatchObject({ value: { seq: next } });
+
+		await stream.return();
+	});
+
+	it('is loaded from the store, and flushed to it on exit', async () => {
+		const store = createStore(12);
+		const { cursors } = await run([[13, 14, 15].map(commitFrame)], 3, {
 			cursor: store,
 			cursorSaveInterval: 60_000,
-			ws: WS_OPTIONS,
 		});
-		const received = await take(stream, 3);
 
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([13, 14, 15]);
-		expect(requests[0]!.get('cursor')).toBe('12');
-		// the final cursor update requires another iteration
-		expect(saves).toEqual([13, 14]);
+		expect(cursors).toEqual(['12']);
+		// the consumer broke off while handling 15, so it has to be delivered again
+		expect(savesOf(store)).toEqual([13, 14]);
 	});
 
-	it('treats a sequence number as a cursor store', async () => {
-		const { requests, service, close } = startServer(perConnection([[commitFrame(9)], [commitFrame(10)]]));
+	it('is saved after every event when the interval is zero', async () => {
+		const store = createStore();
+		await run([[1, 2, 3, 4].map(commitFrame)], 4, { cursor: store, cursorSaveInterval: 0 });
 
-		const stream = subscribeEvents({ service, cursor: 5, ws: WS_OPTIONS });
-		const received = await take(stream, 2);
-
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([9, 10]);
-		expect(requests.map((params) => params.get('cursor'))).toEqual(['5', '9']);
+		expect(savesOf(store)).toEqual([1, 2, 3]);
 	});
 
-	it('consults the cursor store on every connection attempt', async () => {
-		const { requests, service, close } = startServer(perConnection([[commitFrame(20)], [commitFrame(200)]]));
-
-		let stored: number | undefined = 19;
-
-		const store: CursorStore = {
-			load: () => stored,
-			save: () => {},
-		};
-
-		const stream = subscribeEvents({ service, cursor: store, ws: WS_OPTIONS });
-		const iterator = stream[Symbol.asyncIterator]();
-
-		expect(await iterator.next()).toMatchObject({ done: false, value: { seq: 20 } });
-		stored = 150;
-		expect(await iterator.next()).toMatchObject({ done: false, value: { seq: 200 } });
-
-		await iterator.return?.();
-		await close();
-		expect(requests.map((params) => params.get('cursor'))).toEqual(['19', '150']);
-	});
-
-	it('persists throttled progress before reconnecting', async () => {
-		const { requests, service, close } = startServer(
-			perConnection([[commitFrame(30), commitFrame(31)], [commitFrame(32)]]),
-		);
-
-		const saves: number[] = [];
-		let stored: number | undefined;
-
-		const store: CursorStore = {
-			load: () => stored,
-			save: (seq) => {
-				saves.push(seq);
-				stored = seq;
-			},
-		};
-
-		const stream = subscribeEvents({
-			service,
+	it('is flushed before reconnecting', async () => {
+		const store = createStore();
+		const { cursors } = await run([[commitFrame(30), commitFrame(31)], [commitFrame(32)]], 3, {
 			cursor: store,
 			cursorSaveInterval: 60_000,
-			ws: WS_OPTIONS,
 		});
-		const received = await take(stream, 3);
 
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([30, 31, 32]);
-		expect(saves).toEqual([30, 31]);
-		expect(requests.map((params) => params.get('cursor'))).toEqual([null, '31']);
+		expect(cursors).toEqual([null, '31']);
+		expect(savesOf(store)).toEqual([30, 31]);
 	});
 
-	it('serializes the filters as query parameters', async () => {
-		const { requests, service, close } = startServer((socket) => {
-			socket.send(commitFrame(1));
-		});
+	it.each([
+		['saving the cursor', undefined],
+		['reporting a store which fails to save', new Error(`storage is full`)],
+	])('rejects with the abort reason after %s', async (_name, failure) => {
+		await using server = await startServer();
+
+		const controller = new AbortController();
+		const reason = new Error(`stop`);
+		const store = createStore();
+		const onError = vi.fn();
 
 		const stream = subscribeEvents({
-			service,
+			service: server.url,
+			cursor: store,
+			cursorSaveInterval: 60_000,
+			signal: controller.signal,
+			onError,
+		});
+
+		const first = stream.next();
+		const { socket, closed } = await server.accept();
+		socket.send(commitFrame(5));
+		socket.send(commitFrame(6));
+
+		await first;
+		await expect(stream.next()).resolves.toMatchObject({ value: { seq: 6 } });
+		expect(savesOf(store)).toEqual([5]);
+
+		if (failure !== undefined) {
+			store.save.mockImplementation(() => {
+				throw failure;
+			});
+		}
+
+		controller.abort(reason);
+		await expect(stream.next()).rejects.toBe(reason);
+		await closed;
+
+		expect(savesOf(store)).toEqual([5, 6]);
+		expect(onError.mock.calls).toEqual(failure !== undefined ? [[failure]] : []);
+	});
+});
+
+describe('filters', () => {
+	it('are sent as query parameters', async () => {
+		await using server = await startServer();
+		const stream = subscribeEvents({
+			service: server.url,
 			collections: ['app.bsky.feed.like', 'app.bsky.feed.*'],
 			dids: ['did:plc:eygmaihciaxprqvxpfvl6flk'],
 			kinds: ['commit'],
 			maxMessageSizeBytes: 4096,
-			ws: WS_OPTIONS,
 		});
-		await take(stream, 1);
 
-		await close();
+		const next = stream.next();
+		const { socket, url } = await server.accept();
+		expect([...url.searchParams]).toEqual([
+			['collections', 'app.bsky.feed.like'],
+			['collections', 'app.bsky.feed.*'],
+			['dids', 'did:plc:eygmaihciaxprqvxpfvl6flk'],
+			['kinds', 'commit'],
+			['maxMessageSizeBytes', '4096'],
+		]);
 
-		const params = requests[0]!;
-		expect(params.getAll('collections')).toEqual(['app.bsky.feed.like', 'app.bsky.feed.*']);
-		expect(params.getAll('dids')).toEqual(['did:plc:eygmaihciaxprqvxpfvl6flk']);
-		expect(params.getAll('kinds')).toEqual(['commit']);
-		expect(params.get('maxMessageSizeBytes')).toBe('4096');
+		socket.send(commitFrame(1));
+		await next;
+		await stream.return();
 	});
 
-	it('omits the filters the caller left out', async () => {
-		const { requests, service, close } = startServer((socket) => {
-			socket.send(commitFrame(1));
-		});
+	it('are left out by default', async () => {
+		await using server = await startServer();
+		const stream = subscribeEvents({ service: server.url });
 
-		await take(subscribeEvents({ service, ws: WS_OPTIONS }), 1);
+		const next = stream.next();
+		const { socket, url } = await server.accept();
+		expect(url.search).toBe('');
 
-		await close();
-		expect([...requests[0]!.keys()]).toEqual([]);
-	});
-
-	it('treats error frames as recoverable and keeps streaming', async () => {
-		const { service, close } = startServer(
-			perConnection([[errorFrame('ConsumerTooSlow')], [commitFrame(1)]]),
-		);
-
-		const errors: unknown[] = [];
-
-		const stream = subscribeEvents({
-			service,
-			ws: WS_OPTIONS,
-			onError: (err) => void errors.push(err),
-		});
-		const received = await take(stream, 1);
-
-		await close();
-		expect(received.map((message) => message.seq)).toEqual([1]);
-		expect(errors).toHaveLength(1);
-		expect(errors[0]).toBeInstanceOf(FirehoseError);
-		expect(errors[0]).toMatchObject({ error: 'ConsumerTooSlow' });
-	});
-
-	it('flushes the cursor store when the signal aborts', async () => {
-		const { service, close } = startServer((socket) => {
-			socket.send(commitFrame(5));
-			socket.send(commitFrame(6));
-		});
-
-		const { saves, store } = spyCursorStore();
-		const controller = new AbortController();
-		const reason = new Error(`stop`);
-
-		const stream = subscribeEvents({
-			service,
-			cursor: store,
-			cursorSaveInterval: 60_000,
-			signal: controller.signal,
-			ws: WS_OPTIONS,
-		});
-
-		const iterator = stream[Symbol.asyncIterator]();
-		expect(await iterator.next()).toMatchObject({ done: false, value: { seq: 5 } });
-		expect(await iterator.next()).toMatchObject({ done: false, value: { seq: 6 } });
-		expect(saves).toEqual([5]);
-
-		controller.abort(reason);
-		await expect(iterator.next()).rejects.toBe(reason);
-
-		await close();
-		expect(saves).toEqual([5, 6]);
-	});
-
-	it('reports a failing flush instead of masking why iteration ended', async () => {
-		const { service, close } = startServer((socket) => {
-			socket.send(commitFrame(5));
-			socket.send(commitFrame(6));
-		});
-
-		const failure = new Error(`storage is full`);
-		const store: CursorStore = {
-			load: () => undefined,
-			save: (seq) => {
-				if (seq === 6) {
-					throw failure;
-				}
-			},
-		};
-
-		const errors: unknown[] = [];
-		const controller = new AbortController();
-		const reason = new Error(`stop`);
-
-		const stream = subscribeEvents({
-			service,
-			cursor: store,
-			cursorSaveInterval: 60_000,
-			signal: controller.signal,
-			ws: WS_OPTIONS,
-			onError: (err) => void errors.push(err),
-		});
-
-		const iterator = stream[Symbol.asyncIterator]();
-		await iterator.next();
-		await iterator.next();
-
-		controller.abort(reason);
-		await expect(iterator.next()).rejects.toBe(reason);
-
-		await close();
-		expect(errors).toEqual([failure]);
+		socket.send(commitFrame(1));
+		await next;
+		await stream.return();
 	});
 });

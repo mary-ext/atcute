@@ -1,516 +1,273 @@
 import * as v from '@atcute/lexicons/validations';
 
-import { assertType, describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { Client, ClientValidationError } from './client.ts';
+import { Client, ClientResponseError, ClientValidationError, isXRPCErrorPayload, ok } from './client.ts';
 import type { FetchHandler } from './fetch-handler.ts';
 
-const headersContaining = (expected: Record<string, string>) => ({
-	asymmetricMatch(actual: unknown) {
-		if (!(actual instanceof Headers)) {
-			return false;
-		}
-		for (const [key, value] of Object.entries(expected)) {
-			if (actual.get(key) !== value) {
-				return false;
-			}
-		}
-		return true;
-	},
-	toString() {
-		return `Headers containing ${JSON.stringify(expected)}`;
-	},
+/** client answering every request with `respond()`, recording each request as it'd go over the wire */
+const setup = (
+	respond: () => Response = () => Response.json({}),
+	options?: { proxy: `did:web:${string}#${string}` },
+) => {
+	const requests: Request[] = [];
+	const handler: FetchHandler = async (pathname, init) => {
+		requests.push(new Request(new URL(pathname, 'https://pds.example.com'), init));
+		return respond();
+	};
+
+	return { client: new Client({ handler, ...options }), requests };
+};
+
+const querySchema = v.query('com.example.query', {
+	params: v.object({ id: v.constrain(v.string(), [v.stringLength(1, 10)]) }),
+	output: { type: 'lex', schema: v.object({ value: v.integer() }) },
 });
 
-describe('params serializer', () => {
-	const handler = vi.fn<FetchHandler>(() => Promise.resolve(new Response('hello')));
-	const rpc = new Client({ handler });
-
-	it('serializes strings', async () => {
-		{
-			await rpc.get('com.atproto.sync.getBlob', {
-				as: 'blob',
-				params: {
-					did: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					cid: 'bafkreiesgyo7ukzqhs5mmtulvovzrbbru7ztvopwdwfsvllu553qgfmxd4',
-				},
-			});
-
-			expect(handler).toBeCalledWith(
-				expect.stringMatching(/[?&]did=did%3Aplc%3Aia76kvnndjutgedggx2ibrem(?:&|$)/),
-				expect.objectContaining({ method: 'get' }),
-			);
-		}
-
-		{
-			await rpc.get('com.atproto.sync.getBlocks', {
-				as: 'blob',
-				params: {
-					did: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					cids: ['bafyreibluyqpqno2ixrhdkztquyarpug7k6t4en6ug7g3sw6fonzzmakbq'],
-				},
-			});
-
-			expect(handler).toBeCalledWith(
-				expect.stringMatching(/[?&]cids=bafyreibluyqpqno2ixrhdkztquyarpug7k6t4en6ug7g3sw6fonzzmakbq(?:&|$)/),
-				expect.objectContaining({ method: 'get' }),
-			);
-		}
-
-		{
-			await rpc.get('com.atproto.sync.getBlocks', {
-				as: 'blob',
-				params: {
-					did: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					cids: [
-						'bafyreibluyqpqno2ixrhdkztquyarpug7k6t4en6ug7g3sw6fonzzmakbq',
-						'bafyreibyxku6r4rxecexijdmq2v5zogize6giv2ztnrnsx6teu5trmphtq',
-					],
-				},
-			});
-
-			expect(handler).toBeCalledWith(
-				expect.stringMatching(
-					/[?&]cids=bafyreibluyqpqno2ixrhdkztquyarpug7k6t4en6ug7g3sw6fonzzmakbq&cids=bafyreibyxku6r4rxecexijdmq2v5zogize6giv2ztnrnsx6teu5trmphtq(?:&|$)/,
-				),
-				expect.objectContaining({ method: 'get' }),
-			);
-		}
-	});
-
-	it('serializes numbers', async () => {
-		{
-			await rpc.get('com.atproto.repo.listRecords', {
-				as: 'bytes',
-				params: {
-					repo: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					collection: 'app.bsky.feed.post',
-					limit: 30,
-				},
-			});
-
-			expect(handler).toBeCalledWith(
-				expect.stringMatching(/[?&]limit=30(?:&|$)/),
-				expect.objectContaining({ method: 'get' }),
-			);
-		}
-	});
-
-	it('serializes booleans', async () => {
-		{
-			await rpc.get('com.atproto.repo.listRecords', {
-				as: 'bytes',
-				params: {
-					repo: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					collection: 'app.bsky.feed.post',
-					reverse: true,
-				},
-			});
-
-			expect(handler).toBeCalledWith(
-				expect.stringMatching(/[?&]reverse=true(?:&|$)/),
-				expect.objectContaining({ method: 'get' }),
-			);
-		}
-
-		{
-			await rpc.get('com.atproto.repo.listRecords', {
-				as: 'bytes',
-				params: {
-					repo: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					collection: 'app.bsky.feed.post',
-					reverse: false,
-				},
-			});
-
-			expect(handler).toBeCalledWith(
-				expect.stringMatching(/[?&]reverse=false(?:&|$)/),
-				expect.objectContaining({ method: 'get' }),
-			);
-		}
-	});
+const procedureSchema = v.procedure('com.example.procedure', {
+	params: null,
+	input: { type: 'lex', schema: v.object({ text: v.constrain(v.string(), [v.stringLength(1, 100)]) }) },
+	output: { type: 'lex', schema: v.object({ success: v.boolean() }) },
 });
 
-describe('proxy', () => {
-	it('sets the proxy header', async () => {
-		const handler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({})));
-		const rpc = new Client({ handler, proxy: 'did:web:api.bsky.chat#bsky_chat' });
+const blobSchema = v.query('com.example.blob', { params: null, output: { type: 'blob' } });
+const emptySchema = v.procedure('com.example.empty', { params: null, input: null, output: null });
 
-		await rpc.get('com.atproto.server.describeServer');
+describe('requests', () => {
+	it('serializes params', async () => {
+		const { client, requests } = setup();
 
-		expect(handler).toBeCalledWith(
-			'/xrpc/com.atproto.server.describeServer',
-			expect.objectContaining({
-				method: 'get',
-				headers: new Headers({ 'atproto-proxy': 'did:web:api.bsky.chat#bsky_chat' }),
-			}),
-		);
-	});
-});
-
-describe('call method with validation', () => {
-	it('validates and executes a successful query', async () => {
-		const handler = vi.fn<FetchHandler>(() =>
-			Promise.resolve(
-				Response.json({
-					did: 'did:plc:test',
-					availableUserDomains: [],
-				}),
-			),
-		);
-		const client = new Client({ handler });
-
-		const schema = v.query('com.atproto.server.describeServer', {
-			params: null,
-			output: {
-				type: 'lex',
-				schema: v.object({
-					did: v.didString(),
-					availableUserDomains: v.array(v.string()),
-				}),
+		await client.get('com.atproto.repo.listRecords', {
+			params: {
+				repo: 'did:plc:ia76kvnndjutgedggx2ibrem',
+				collection: 'app.bsky.feed.post',
+				limit: 30,
+				reverse: false,
+				cursor: undefined,
 			},
 		});
+		await client.get('com.atproto.sync.getBlocks', {
+			as: 'bytes',
+			params: { did: 'did:plc:ia76kvnndjutgedggx2ibrem', cids: ['bafyreia', 'bafyreib'] },
+		});
+		await client.get('com.atproto.server.describeServer');
 
-		const response = await client.call(schema);
-
-		expect(response.ok).toBe(true);
-		if (response.ok) {
-			expect(response.data.did).toBe('did:plc:test');
-			expect(response.data.availableUserDomains).toEqual([]);
-		}
-
-		expect(handler).toBeCalledWith(
-			'/xrpc/com.atproto.server.describeServer',
-			expect.objectContaining({ method: 'get' }),
-		);
+		expect(requests.map((request) => request.url)).toEqual([
+			'https://pds.example.com/xrpc/com.atproto.repo.listRecords?repo=did%3Aplc%3Aia76kvnndjutgedggx2ibrem&collection=app.bsky.feed.post&limit=30&reverse=false',
+			'https://pds.example.com/xrpc/com.atproto.sync.getBlocks?did=did%3Aplc%3Aia76kvnndjutgedggx2ibrem&cids=bafyreia&cids=bafyreib',
+			'https://pds.example.com/xrpc/com.atproto.server.describeServer',
+		]);
 	});
 
-	it('validates and executes a successful procedure', async () => {
-		const handler = vi.fn<FetchHandler>(() =>
-			Promise.resolve(
-				Response.json({
-					handle: 'test.bsky.social',
-				}),
-			),
-		);
-		const client = new Client({ handler });
+	it('sends the proxy header alongside the caller’s headers', async () => {
+		const { client, requests } = setup(undefined, { proxy: 'did:web:api.bsky.chat#bsky_chat' });
 
-		const schema = v.procedure('com.atproto.identity.resolveHandle', {
-			params: v.object({
-				handle: v.handleString(),
-			}),
-			input: null,
-			output: {
-				type: 'lex',
-				schema: v.object({
-					handle: v.handleString(),
-				}),
-			},
+		await client.get('com.atproto.server.describeServer', { headers: { 'x-custom': '1' } });
+		await client.clone({ proxy: null }).get('com.atproto.server.describeServer');
+
+		expect(requests[0]!.method).toBe('GET');
+		expect(Object.fromEntries(requests[0]!.headers)).toEqual({
+			'atproto-proxy': 'did:web:api.bsky.chat#bsky_chat',
+			'x-custom': '1',
 		});
-
-		const response = await client.call(schema, {
-			params: { handle: 'test.bsky.social' },
-		});
-
-		expect(response.ok).toBe(true);
-		if (response.ok) {
-			expect(response.data.handle).toBe('test.bsky.social');
-		}
-
-		expect(handler).toBeCalledWith(
-			expect.stringMatching(/handle=test\.bsky\.social/),
-			expect.objectContaining({ method: 'post' }),
-		);
+		expect(Object.fromEntries(requests[1]!.headers)).toEqual({});
 	});
 
-	it('throws validation error for invalid params', async () => {
-		const handler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({})));
-		const client = new Client({ handler });
+	it('sends plain objects as JSON', async () => {
+		const { client, requests } = setup(() => Response.json({ success: true }));
 
-		const schema = v.query('com.example.test.query', {
-			params: v.object({
-				limit: v.constrain(v.integer(), [v.integerRange(1, 100)]),
-			}),
-			output: null,
-		});
+		await client.call(procedureSchema, { input: { text: 'hello' } });
 
-		await expect(
-			client.call(schema, {
-				params: { limit: 200 },
-			}),
-		).rejects.toThrow(ClientValidationError);
+		expect(requests[0]!.method).toBe('POST');
+		expect(requests[0]!.headers.get('content-type')).toBe('application/json');
+		await expect(requests[0]!.json()).resolves.toEqual({ text: 'hello' });
 	});
 
-	it('throws validation error for invalid input', async () => {
-		const handler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({})));
-		const client = new Client({ handler });
+	it.each([
+		['Blob', () => new Blob(['hello'], { type: 'text/plain' }), 'text/plain'],
+		['ArrayBuffer', () => new TextEncoder().encode('hello').buffer, null],
+		['view', () => new TextEncoder().encode('hello'), null],
+		['stream', () => new Blob(['hello']).stream(), null],
+	])('sends a %s as is', async (_name, createInput, contentType) => {
+		const { client, requests } = setup();
 
-		const schema = v.procedure('com.example.test.procedure', {
-			params: null,
-			input: {
-				type: 'lex',
-				schema: v.object({
-					text: v.constrain(v.string(), [v.stringLength(1, 100)]),
-				}),
-			},
-			output: null,
-		});
+		await client.post('com.atproto.repo.uploadBlob', { input: createInput() });
 
-		await expect(
-			client.call(schema, {
-				input: { text: '' },
-			}),
-		).rejects.toThrow(ClientValidationError);
+		await expect(requests[0]!.text()).resolves.toBe('hello');
+		expect(requests[0]!.headers.get('content-type')).toBe(contentType);
 	});
 
-	it('throws validation error for invalid output', async () => {
-		const handler = vi.fn<FetchHandler>(() =>
-			Promise.resolve(
-				Response.json({
-					value: 'not a number',
-				}),
-			),
-		);
-		const client = new Client({ handler });
-
-		const schema = v.query('com.example.test.query', {
-			params: null,
-			output: {
-				type: 'lex',
-				schema: v.object({
-					value: v.integer(),
-				}),
-			},
-		});
-
-		await expect(client.call(schema)).rejects.toThrow(ClientValidationError);
-	});
-
-	it('respects format override with as option', async () => {
-		const blobData = new Blob(['test']);
-		const handler = vi.fn<FetchHandler>(() => Promise.resolve(new Response(blobData)));
-		const client = new Client({ handler });
-
-		const schema = v.query('com.example.test.query', {
-			params: null,
-			output: {
-				type: 'lex',
-				schema: v.object({ data: v.string() }),
-			},
-		});
-
-		const response = await client.call(schema, { as: 'blob' });
-
-		expect(response.ok).toBe(true);
-		if (response.ok) {
-			expect(response.data).toBeInstanceOf(Blob);
-		}
-	});
-
-	it('handles procedure with JSON input', async () => {
-		const handler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({ success: true })));
-		const client = new Client({ handler });
-
-		const schema = v.procedure('com.example.test.procedure', {
-			params: null,
-			input: {
-				type: 'lex',
-				schema: v.object({
-					message: v.string(),
-				}),
-			},
-			output: {
-				type: 'lex',
-				schema: v.object({
-					success: v.boolean(),
-				}),
-			},
-		});
-
-		await client.call(schema, {
-			input: { message: 'hello' },
-		});
-
-		expect(handler).toBeCalledWith(
-			'/xrpc/com.example.test.procedure',
-			expect.objectContaining({
-				method: 'post',
-				body: JSON.stringify({ message: 'hello' }),
-				headers: headersContaining({ 'content-type': 'application/json' }),
-			}),
-		);
-	});
-
-	it('supports namespace usage', async () => {
-		const handler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({ value: 42 })));
-		const client = new Client({ handler });
-
-		// create a namespace object with mainSchema
-		const AppBskyActorGetProfile = {
-			mainSchema: v.query('com.example.query', {
-				params: v.object({
-					actor: v.string(),
-				}),
-				output: {
-					type: 'lex',
-					schema: v.object({
-						value: v.integer(),
-					}),
-				},
-			}),
+	it('lets the caller override the headers it sets', async () => {
+		const { client, requests } = setup(undefined, { proxy: 'did:web:api.bsky.chat#bsky_chat' });
+		const headers = {
+			'atproto-proxy': 'did:web:other.example.com#other',
+			'content-type': 'application/json; charset=utf-8',
 		};
 
-		// should accept namespace directly
-		const response = await client.call(AppBskyActorGetProfile, { params: { actor: 'test.bsky.social' } });
-
-		expect(response.ok).toBe(true);
-		if (response.ok) {
-			expect(response.data.value).toBe(42);
-		}
-	});
-
-	it('has correct types for call method', async () => {
-		// query with typed output
-		const querySchema = v.query('com.example.query', {
-			params: v.object({
-				id: v.string(),
-			}),
-			output: {
-				type: 'lex',
-				schema: v.object({
-					value: v.integer(),
-				}),
-			},
+		await client.post('com.atproto.server.createSession', {
+			input: { identifier: 'alice', password: 'hunter2' },
+			headers,
 		});
 
-		const queryHandler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({ value: 42 })));
-		const queryClient = new Client({ handler: queryHandler });
-
-		const queryResponse = await queryClient.call(querySchema, { params: { id: 'test' } });
-		if (queryResponse.ok) {
-			assertType<number>(queryResponse.data.value);
-		}
-
-		// query with format overrides
-		const blobHandler = vi.fn<FetchHandler>(() => Promise.resolve(new Response(new Blob(['test']))));
-		const blobClient = new Client({ handler: blobHandler });
-
-		const queryBlobResponse = await blobClient.call(querySchema, { params: { id: 'test' }, as: 'blob' });
-		if (queryBlobResponse.ok) {
-			assertType<Blob>(queryBlobResponse.data);
-		}
-
-		const queryBytesResponse = await blobClient.call(querySchema, { params: { id: 'test' }, as: 'bytes' });
-		if (queryBytesResponse.ok) {
-			assertType<Uint8Array>(queryBytesResponse.data);
-		}
-
-		const queryStreamResponse = await blobClient.call(querySchema, { params: { id: 'test' }, as: 'stream' });
-		if (queryStreamResponse.ok) {
-			assertType<ReadableStream<Uint8Array>>(queryStreamResponse.data);
-		}
-
-		const queryNullResponse = await blobClient.call(querySchema, { params: { id: 'test' }, as: null });
-		if (queryNullResponse.ok) {
-			assertType<null>(queryNullResponse.data);
-		}
-
-		// procedure with typed input and output
-		const procedureSchema = v.procedure('com.example.procedure', {
-			params: null,
-			input: {
-				type: 'lex',
-				schema: v.object({
-					message: v.string(),
-				}),
-			},
-			output: {
-				type: 'lex',
-				schema: v.object({
-					success: v.boolean(),
-				}),
-			},
-		});
-
-		const procedureHandler = vi.fn<FetchHandler>(() => Promise.resolve(Response.json({ success: true })));
-		const procedureClient = new Client({ handler: procedureHandler });
-
-		const procedureResponse = await procedureClient.call(procedureSchema, { input: { message: 'hello' } });
-		if (procedureResponse.ok) {
-			assertType<boolean>(procedureResponse.data.success);
-		}
-
-		// procedure with no output
-		const procedureNoOutput = v.procedure('com.example.procedure2', {
-			params: null,
-			input: null,
-			output: null,
-		});
-
-		const noOutputHandler = vi.fn<FetchHandler>(() => Promise.resolve(new Response()));
-		const noOutputClient = new Client({ handler: noOutputHandler });
-
-		const noOutputResponse = await noOutputClient.call(procedureNoOutput);
-		if (noOutputResponse.ok) {
-			assertType<null>(noOutputResponse.data);
-		}
-
-		// query with blob output requires `as` to be specified
-		const blobOutputSchema = v.query('com.example.blobQuery', {
-			params: null,
-			output: {
-				type: 'blob',
-			},
-		});
-
-		const blobOutputHandler = vi.fn<FetchHandler>(() => Promise.resolve(new Response(new Blob(['test']))));
-		const blobOutputClient = new Client({ handler: blobOutputHandler });
-
-		// @ts-expect-error - `as` is required for blob output
-		await expect(blobOutputClient.call(blobOutputSchema)).rejects.toThrow(
-			'`as` option is required for endpoints returning blobs',
-		);
-
-		// with `as` specified, it works
-		const blobOutputResponse = await blobOutputClient.call(blobOutputSchema, { as: 'blob' });
-		if (blobOutputResponse.ok) {
-			assertType<Blob>(blobOutputResponse.data);
-		}
-
-		const bytesOutputResponse = await blobOutputClient.call(blobOutputSchema, { as: 'bytes' });
-		if (bytesOutputResponse.ok) {
-			assertType<Uint8Array>(bytesOutputResponse.data);
-		}
+		expect(Object.fromEntries(requests[0]!.headers)).toEqual(headers);
 	});
 });
 
-expect.addEqualityTesters([
-	function areURLSearchParamsEqual(a, b) {
-		const aIsSearchParams = a instanceof URLSearchParams;
-		const bIsSearchParams = b instanceof URLSearchParams;
+describe('responses', () => {
+	it('returns the body in the requested format', async () => {
+		const { client } = setup(() => Response.json({ value: 42 }));
+		const params = { id: 'test' };
 
-		if (aIsSearchParams && bIsSearchParams) {
-			return false;
-		}
+		const json = await ok(client.call(querySchema, { params }));
+		expectTypeOf(json).toEqualTypeOf<{ value: number }>();
+		expect(json).toEqual({ value: 42 });
 
-		if (aIsSearchParams === bIsSearchParams) {
-			return undefined;
-		}
+		const blob = await ok(client.call(querySchema, { params, as: 'blob' }));
+		expectTypeOf(blob).toEqualTypeOf<Blob>();
+		expect(await blob.text()).toBe('{"value":42}');
 
-		return false;
-	},
-	function areHeadersEqual(a, b) {
-		const aIsHeaders = a instanceof Headers;
-		const bIsHeaders = b instanceof Headers;
+		const bytes = await ok(client.call(querySchema, { params, as: 'bytes' }));
+		expectTypeOf(bytes).toEqualTypeOf<Uint8Array>();
+		expect(new TextDecoder().decode(bytes)).toBe('{"value":42}');
 
-		if (aIsHeaders && bIsHeaders) {
-			return this.equals(Object.fromEntries(a.entries()), Object.fromEntries(b.entries()));
-		}
+		const stream = await ok(client.call(querySchema, { params, as: 'stream' }));
+		expectTypeOf(stream).toEqualTypeOf<ReadableStream<Uint8Array>>();
+		expect(await new Response(stream).text()).toBe('{"value":42}');
 
-		if (aIsHeaders === bIsHeaders) {
-			return undefined;
-		}
+		const nothing = await ok(client.call(querySchema, { params, as: null }));
+		expectTypeOf(nothing).toEqualTypeOf<null>();
+		expect(nothing).toBe(null);
+	});
 
-		return false;
-	},
-]);
+	it('returns no data for endpoints without output', async () => {
+		const { client } = setup(() => new Response('ignored'));
+
+		const data = await ok(client.call(emptySchema));
+		expectTypeOf(data).toEqualTypeOf<null>();
+		expect(data).toBe(null);
+	});
+
+	it('requires a format for endpoints returning blobs', async () => {
+		const { client, requests } = setup(() => new Response('hello'));
+
+		// @ts-expect-error `as` is required for blob output
+		await expect(client.call(blobSchema)).rejects.toThrow(TypeError);
+		expect(requests).toEqual([]);
+
+		await expect(ok(client.call(blobSchema, { as: 'bytes' }))).resolves.toHaveLength(5);
+	});
+
+	it.each([
+		['text/html', 'text/html'],
+		['a missing content type', undefined],
+	])('refuses to read %s as JSON', async (_name, type) => {
+		const cancel = vi.fn();
+		const body = new ReadableStream({ cancel });
+		const { client } = setup(() => new Response(body, { headers: type ? { 'content-type': type } : {} }));
+
+		await expect(client.get('com.atproto.server.describeServer')).rejects.toThrow(TypeError);
+		// an unread body would hold on to the connection
+		expect(cancel).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns the error payload of a failed request', async () => {
+		const payload = { error: 'InvalidRequest', message: 'no such repo' };
+		const { client } = setup(() => Response.json(payload, { status: 400, headers: { 'x-id': '1' } }));
+
+		const response = await client.call(querySchema, { params: { id: 'test' } });
+
+		expect(response).toMatchObject({ ok: false, status: 400, data: payload });
+		expect(response.headers.get('x-id')).toBe('1');
+	});
+
+	it.each([
+		[
+			'malformed JSON',
+			() => new Response('{', { status: 502, headers: { 'content-type': 'application/json' } }),
+		],
+		['JSON that is not an error', () => Response.json({ message: 'oops' }, { status: 502 })],
+		['another content type', () => new Response('<html>', { status: 502 })],
+		['no body', () => new Response(null, { status: 502 })],
+	])('falls back to a generic error for %s', async (_name, respond) => {
+		const { client } = setup(respond);
+
+		await expect(client.get('com.atproto.server.describeServer')).resolves.toMatchObject({
+			ok: false,
+			status: 502,
+			data: { error: 'UnknownXRPCError', message: 'Request failed with status code 502' },
+		});
+	});
+});
+
+describe('call()', () => {
+	it('accepts a namespace', async () => {
+		const { client, requests } = setup(() => Response.json({ value: 42 }));
+
+		const response = await client.call({ mainSchema: querySchema }, { params: { id: 'test' } });
+
+		expect(response).toMatchObject({ ok: true, status: 200, data: { value: 42 } });
+		expect(requests[0]!.url).toBe('https://pds.example.com/xrpc/com.example.query?id=test');
+	});
+
+	it('validates params and input before sending anything', async () => {
+		const { client, requests } = setup();
+
+		const badParams = client.call(querySchema, { params: { id: '' } });
+		await expect(badParams).rejects.toThrow(ClientValidationError);
+		await expect(badParams).rejects.toMatchObject({ target: 'params' });
+
+		const badInput = client.call(procedureSchema, { input: { text: '' } });
+		await expect(badInput).rejects.toThrow(ClientValidationError);
+		await expect(badInput).rejects.toMatchObject({ target: 'input' });
+
+		expect(requests).toEqual([]);
+	});
+
+	it('validates output', async () => {
+		const { client } = setup(() => Response.json({ value: 'not a number' }));
+
+		const badOutput = client.call(querySchema, { params: { id: 'test' } });
+		await expect(badOutput).rejects.toThrow(ClientValidationError);
+		await expect(badOutput).rejects.toMatchObject({ target: 'output' });
+	});
+});
+
+describe('ok()', () => {
+	const success = { ok: true as const, status: 200, headers: new Headers(), data: { value: 1 } };
+	const failure = {
+		ok: false as const,
+		status: 429,
+		headers: new Headers({ 'retry-after': '1' }),
+		data: { error: 'RateLimitExceeded', message: 'slow down' },
+	};
+
+	it('unwraps successful responses', async () => {
+		expect(ok(success)).toEqual({ value: 1 });
+		await expect(ok(Promise.resolve(success))).resolves.toEqual({ value: 1 });
+	});
+
+	it('throws failed responses', async () => {
+		expect(() => ok(failure)).toThrow(ClientResponseError);
+		await expect(ok(Promise.resolve(failure))).rejects.toMatchObject({
+			message: 'RateLimitExceeded > slow down',
+			error: 'RateLimitExceeded',
+			description: 'slow down',
+			status: 429,
+			headers: failure.headers,
+		});
+	});
+});
+
+describe('isXRPCErrorPayload()', () => {
+	it.each([
+		[{ error: 'Oops' }, true],
+		[{ error: 'Oops', message: 'details' }, true],
+		[{ error: 'Oops', message: 1 }, false],
+		[{ error: 1 }, false],
+		[{ message: 'details' }, false],
+		[null, false],
+		['Oops', false],
+	])('%j -> %s', (input, expected) => {
+		expect(isXRPCErrorPayload(input)).toBe(expected);
+	});
+});

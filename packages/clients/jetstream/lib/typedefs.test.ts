@@ -4,53 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { jetstreamEventSchema } from './typedefs.ts';
 
 const did = 'did:plc:eygmaihciaxprqvxpfvl6flk';
+const upstream = { did, seq: 1, time: '2024-09-09T19:46:02.329308Z' };
 
-describe('legacy event schemas', () => {
-	it('exposes the optional v2 sequence cursor', () => {
-		const event = parse(jetstreamEventSchema, {
-			account: {
-				active: true,
-				did,
-				seq: 1,
-				time: '2024-09-09T19:46:02.329308Z',
-			},
-			cursor: 12_345,
-			did,
-			kind: 'account',
-			time_us: 1_725_911_162_329_308,
-		});
+describe('jetstreamEventSchema', () => {
+	it.each([
+		['without the v2 sequence cursor', { kind: 'account', account: { ...upstream, active: true } }],
+		['with the v2 sequence cursor', { kind: 'account', cursor: 1, account: { ...upstream, active: true } }],
+		['for an identity without a handle', { kind: 'identity', identity: upstream }],
+	])('accepts events %s', (_name, fields) => {
+		const event = { did, time_us: 1_725_911_162_329_308, ...fields };
 
-		expect(event.cursor).toBe(12_345);
-	});
-
-	it('accepts events from hosts that omit the cursor', () => {
-		const event = parse(jetstreamEventSchema, {
-			account: {
-				active: true,
-				did,
-				seq: 1,
-				time: '2024-09-09T19:46:02.329308Z',
-			},
-			did,
-			kind: 'account',
-			time_us: 1_725_911_162_329_308,
-		});
-
-		expect(event.cursor).toBeUndefined();
-	});
-
-	it('accepts identity events without a handle', () => {
-		const event = parse(jetstreamEventSchema, {
-			did,
-			identity: {
-				did,
-				seq: 1,
-				time: '2024-09-09T19:46:02.329308Z',
-			},
-			kind: 'identity',
-			time_us: 1_725_911_162_329_308,
-		});
-
-		expect(event.kind === 'identity' && event.identity.handle).toBeUndefined();
+		expect(parse(jetstreamEventSchema, event)).toEqual(event);
 	});
 });

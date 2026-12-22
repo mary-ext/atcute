@@ -122,10 +122,6 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
-    devDependencies:
-      '@atcute/bluesky':
-        specifier: workspace:^
-        version: link:../../definitions/bluesky
 
   packages/clients/client:
     dependencies:
@@ -164,9 +160,6 @@ importers:
         specifier: ^1.3.0
         version: 1.3.0
     devDependencies:
-      '@atcute/atproto':
-        specifier: workspace:^
-        version: link:../../definitions/atproto
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2

@@ -1,280 +1,174 @@
-import type { IncomingMessage } from 'node:http';
+import { ValiError } from 'valibot';
+import { describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
 
-import { decodeUtf8From } from '@atcute/uint8array';
-
-import * as v from 'valibot';
-import { describe, expect, it } from 'vitest';
-import { type RawData, WebSocket, WebSocketServer } from 'ws';
-
+import { type Connection, FAST_RECONNECT, type TestServer, startServer } from './_test-util/ws-server.ts';
 import { TapSubscription } from './tap-subscription.ts';
-import { flattenTapEvent, tapEventWireSchema, type tapRecordEventWireSchema } from './typedefs.ts';
 
-type RecordEventWire = v.InferOutput<typeof tapRecordEventWireSchema>;
-
-const createRecordEvent = (id: number): RecordEventWire => ({
+const identityEvent = (id: number) => ({
 	id,
-	type: 'record',
-	record: {
+	type: 'identity',
+	identity: {
 		did: 'did:plc:ewvi7nxzyoun6zhxrhs64oiz',
-		rev: '3k3m5z2zq2f2x',
-		collection: 'app.bsky.feed.post',
-		rkey: '3k3m5z2zq2f2x',
-		action: 'create',
-		record: { text: 'hello', $type: 'app.bsky.feed.post' },
-		cid: 'bafyreigkq6j3o7v2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2x',
-		live: true,
+		handle: 'alice.test',
+		is_active: true,
+		status: 'active',
 	},
 });
 
-const createRecordEventWithoutRecord = (id: number): RecordEventWire => ({
-	id,
-	type: 'record',
-	record: {
-		did: 'did:plc:ewvi7nxzyoun6zhxrhs64oiz',
-		rev: '3k3m5z2zq2f2x',
-		collection: 'app.bsky.feed.post',
-		rkey: '3k3m5z2zq2f2x',
-		action: 'create',
-		cid: 'bafyreigkq6j3o7v2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2x',
-		live: true,
-	},
-});
+const send = ({ socket }: Connection, message: unknown) => socket.send(JSON.stringify(message));
 
-const deleteRecordEvent = (id: number): RecordEventWire => ({
-	id,
-	type: 'record',
-	record: {
-		did: 'did:plc:ewvi7nxzyoun6zhxrhs64oiz',
-		rev: '3k3m5z2zq2f2x',
-		collection: 'app.bsky.feed.post',
-		rkey: '3k3m5z2zq2f2x',
-		action: 'delete',
-		live: true,
-	},
-});
+const receiveAck = async (connection: Connection): Promise<unknown> => JSON.parse(await connection.receive());
 
-describe('tap subscription', () => {
-	it('receives events and sends acks', async () => {
-		const server = new WebSocketServer({ port: 0 });
-		const address = server.address();
-		if (typeof address === 'string' || address === null) {
-			throw new Error(`unexpected ws address`);
-		}
+describe('messages', () => {
+	it('skips messages it cannot deliver, reporting why', async () => {
+		await using server = await startServer();
 
-		const receivedAcks: number[] = [];
+		const onError = vi.fn();
+		const events = new TapSubscription({ url: server.url, onError })[Symbol.asyncIterator]();
 
-		server.on('connection', (socket: WebSocket) => {
-			socket.send(JSON.stringify(createRecordEvent(42)));
-			socket.on('message', (data: RawData) => {
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-				const msg = JSON.parse(typeof data === 'string' ? data : decodeUtf8From(data as Uint8Array));
-				if (msg.type === 'ack') {
-					receivedAcks.push(msg.id);
-					socket.close();
-				}
-			});
-		});
+		const connection = await server.accept();
+		connection.socket.send('not json');
+		send(connection, { id: 1, type: 'future' });
+		// tap may send its events as binary messages
+		connection.socket.send(Buffer.from(JSON.stringify(identityEvent(2))));
 
-		const subscription = new TapSubscription({
-			url: `ws://127.0.0.1:${address.port}/channel`,
-		});
+		await expect(events.next()).resolves.toMatchObject({ value: { event: { id: 2, handle: 'alice.test' } } });
+		expect(onError.mock.calls).toEqual([
+			[expect.objectContaining({ message: 'failed to parse tap message' })],
+			[expect.any(ValiError)],
+		]);
 
-		const iterator = subscription[Symbol.asyncIterator]();
-		const next = await iterator.next();
-		if (next.done) {
-			throw new Error(`expected message`);
-		}
-
-		expect(next.value.event.type).toBe('record');
-		await next.value.ack();
-
-		await iterator.return?.();
-
-		await new Promise<void>((resolve) => server.close(() => resolve()));
-		expect(receivedAcks).toEqual([42]);
+		await events.return?.();
 	});
 
-	it('flushes buffered acks after reconnecting', async () => {
-		const messageCount = 64;
-		const server = new WebSocketServer({ port: 0 });
-		const address = server.address();
-		if (typeof address === 'string' || address === null) {
-			throw new Error(`unexpected ws address`);
-		}
+	it('only checks the shape it needs when validation is off', async () => {
+		await using server = await startServer();
 
-		const { promise: disconnected, resolve: resolveDisconnected } = Promise.withResolvers<void>();
-		const { promise: flushed, resolve: resolveFlushed } = Promise.withResolvers<void>();
-		const receivedAcks: number[] = [];
-		let connectionCount = 0;
+		const onError = vi.fn();
+		const events = new TapSubscription({ url: server.url, validateEvents: false, onError })[
+			Symbol.asyncIterator
+		]();
 
-		server.on('connection', (socket: WebSocket) => {
-			connectionCount++;
+		const connection = await server.accept();
+		send(connection, null);
+		send(connection, { id: 1, type: 'future' });
+		send(connection, { ...identityEvent(2), identity: { handle: 'not a handle' } });
 
-			if (connectionCount === 1) {
-				for (let id = 0; id < messageCount; id++) {
-					socket.send(JSON.stringify(createRecordEvent(id)), () => {
-						if (id === messageCount - 1) {
-							socket.close();
-						}
-					});
-				}
-				return;
-			}
-
-			socket.on('message', (data: RawData) => {
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-				const msg = JSON.parse(typeof data === 'string' ? data : decodeUtf8From(data as Uint8Array));
-				if (msg.type === 'ack') {
-					receivedAcks.push(msg.id);
-					if (receivedAcks.length === messageCount) {
-						resolveFlushed();
-					}
-				}
-			});
+		await expect(events.next()).resolves.toMatchObject({
+			value: { event: { id: 2, handle: 'not a handle' } },
 		});
+		expect(onError).toHaveBeenCalledTimes(2);
 
-		const subscription = new TapSubscription({
-			onConnectionClose: () => {
-				resolveDisconnected();
-			},
-			url: `ws://127.0.0.1:${address.port}/channel`,
-			ws: {
-				maxReconnectionDelay: 50,
-				minReconnectionDelay: 50,
-				reconnectionDelayGrowFactor: 1,
-			},
-		});
+		await events.return?.();
+	});
+});
 
-		const iterator = subscription[Symbol.asyncIterator]();
-		const messages = [];
-		for (let i = 0; i < messageCount; i++) {
-			const next = await iterator.next();
-			if (next.done) {
-				throw new Error(`expected message`);
-			}
-			messages.push(next.value);
-		}
+/** receives two messages, then loses the connection before they're acknowledged */
+const receiveThenDisconnect = async (server: TestServer) => {
+	const disconnected = Promise.withResolvers<unknown>();
+	const events = new TapSubscription({
+		url: server.url,
+		ws: FAST_RECONNECT,
+		onConnectionClose: disconnected.resolve,
+	})[Symbol.asyncIterator]();
 
-		await disconnected;
-		const acknowledgements = messages.map((message) => message.ack());
-		await Promise.all([flushed, ...acknowledgements]);
+	const connection = await server.accept();
+	send(connection, identityEvent(1));
+	send(connection, identityEvent(2));
+	const messages = [(await events.next()).value!, (await events.next()).value!];
 
-		await iterator.return?.();
-		await new Promise<void>((resolve) => server.close(() => resolve()));
+	connection.socket.close();
+	await disconnected.promise;
 
-		expect(receivedAcks).toEqual(Array.from({ length: messageCount }, (_, index) => index));
+	return { events, messages };
+};
+
+describe('acks', () => {
+	it('are sent once per message', async () => {
+		await using server = await startServer();
+		const events = new TapSubscription({ url: server.url })[Symbol.asyncIterator]();
+
+		const connection = await server.accept();
+		send(connection, identityEvent(1));
+		send(connection, identityEvent(2));
+
+		const first = (await events.next()).value!;
+		const second = (await events.next()).value!;
+		await Promise.all([first.ack(), first.ack(), second.ack()]);
+
+		await expect(receiveAck(connection)).resolves.toEqual({ type: 'ack', id: 1 });
+		await expect(receiveAck(connection)).resolves.toEqual({ type: 'ack', id: 2 });
+
+		await events.return?.();
 	});
 
+	it('are held back while disconnected, then sent in order', async () => {
+		await using server = await startServer();
+		const { events, messages } = await receiveThenDisconnect(server);
+
+		const acks = Promise.all(messages.map((message) => message.ack()));
+
+		const connection = await server.accept();
+		await acks;
+		await expect(receiveAck(connection)).resolves.toEqual({ type: 'ack', id: 1 });
+		await expect(receiveAck(connection)).resolves.toEqual({ type: 'ack', id: 2 });
+
+		await events.return?.();
+	});
+
+	it('are rejected once the subscription is closed', async () => {
+		await using server = await startServer();
+		const { events, messages } = await receiveThenDisconnect(server);
+
+		const pending = expect(messages[0]!.ack()).rejects.toThrow('closed before ack was sent');
+		await events.return?.();
+
+		await pending;
+		await expect(messages[1]!.ack()).rejects.toThrow('subscription is closed');
+	});
+});
+
+describe('authentication', () => {
 	it.each([
 		['the default websocket', undefined],
 		['a user-supplied websocket', WebSocket],
-	])('sends the admin auth header on the upgrade request with %s', async (_label, ctor) => {
-		const server = new WebSocketServer({ port: 0 });
-		const address = server.address();
-		if (typeof address === 'string' || address === null) {
-			throw new Error(`unexpected ws address`);
-		}
-
-		const { promise, resolve } = Promise.withResolvers<string | undefined>();
-		server.on('connection', (_socket: WebSocket, request: IncomingMessage) => {
-			resolve(request.headers.authorization);
-		});
-
-		const subscription = new TapSubscription({
-			url: `ws://127.0.0.1:${address.port}/channel`,
+	])('sends the admin password with %s', async (_label, ctor) => {
+		await using server = await startServer();
+		const events = new TapSubscription({
+			url: server.url,
 			adminPassword: 'hunter2',
 			ws: ctor !== undefined ? { WebSocket: ctor } : undefined,
-		});
+		})[Symbol.asyncIterator]();
 
-		const iterator = subscription[Symbol.asyncIterator]();
-		const authorization = await promise;
-
-		await iterator.return?.();
-		await new Promise<void>((resolve) => server.close(() => resolve()));
-
+		const { headers } = await server.accept();
 		// `admin:hunter2`, base64
-		expect(authorization).toBe('Basic YWRtaW46aHVudGVyMg==');
-	});
+		expect(headers.authorization).toBe('Basic YWRtaW46aHVudGVyMg==');
 
-	it('drops malformed messages', async () => {
-		const server = new WebSocketServer({ port: 0 });
-		const address = server.address();
-		if (typeof address === 'string' || address === null) {
-			throw new Error(`unexpected ws address`);
-		}
-
-		let errors = 0;
-
-		server.on('connection', (socket: WebSocket) => {
-			socket.send('not json');
-			setTimeout(() => socket.close(), 25);
-		});
-
-		const subscription = new TapSubscription({
-			url: `ws://127.0.0.1:${address.port}/channel`,
-			onError: () => {
-				errors++;
-			},
-		});
-
-		const iterator = subscription[Symbol.asyncIterator]();
-		await new Promise((resolve) => setTimeout(resolve, 75));
-		await iterator.return?.();
-
-		await new Promise<void>((resolve) => server.close(() => resolve()));
-		expect(errors).toBeGreaterThan(0);
+		await events.return?.();
 	});
 });
 
-describe('tap event schemas', () => {
-	it('accepts create events without record', () => {
-		const result = v.safeParse(tapEventWireSchema, createRecordEventWithoutRecord(1));
-		expect(result.success).toBe(true);
-		if (!result.success) {
-			return;
-		}
+describe('updateOptions()', () => {
+	it('reconnects, keeping its iterators and the ability to ack', async () => {
+		await using server = await startServer();
+		const subscription = new TapSubscription({ url: server.url });
+		const events = subscription[Symbol.asyncIterator]();
 
-		const evt = flattenTapEvent(result.output);
-		expect(evt.type).toBe('record');
-		if (evt.type !== 'record' || evt.action !== 'create') {
-			throw new Error(`unexpected event`);
-		}
+		const before = await server.accept();
+		expect(before.headers.authorization).toBe(undefined);
 
-		expect(evt.cid).toBe('bafyreigkq6j3o7v2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2xq2x');
-		expect(evt.record).toBeUndefined();
-	});
+		subscription.updateOptions({ adminPassword: 'hunter2' });
+		await before.closed;
 
-	it('accepts delete events without cid or record', () => {
-		const result = v.safeParse(tapEventWireSchema, deleteRecordEvent(2));
-		expect(result.success).toBe(true);
-		if (!result.success) {
-			return;
-		}
+		const after = await server.accept();
+		expect(after.headers.authorization).toBe('Basic YWRtaW46aHVudGVyMg==');
 
-		const evt = flattenTapEvent(result.output);
-		expect(evt.type).toBe('record');
-		if (evt.type !== 'record' || evt.action !== 'delete') {
-			throw new Error(`unexpected event`);
-		}
+		send(after, identityEvent(1));
+		await (await events.next()).value!.ack();
+		await expect(receiveAck(after)).resolves.toEqual({ type: 'ack', id: 1 });
 
-		expect('cid' in evt).toBe(false);
-		expect('record' in evt).toBe(false);
-	});
-
-	it('rejects update events missing cid', () => {
-		const result = v.safeParse(tapEventWireSchema, {
-			id: 3,
-			type: 'record',
-			record: {
-				did: 'did:plc:ewvi7nxzyoun6zhxrhs64oiz',
-				rev: '3k3m5z2zq2f2x',
-				collection: 'app.bsky.feed.post',
-				rkey: '3k3m5z2zq2f2x',
-				action: 'update',
-				live: true,
-			},
-		});
-
-		expect(result.success).toBe(false);
+		await events.return?.();
+		await after.closed;
 	});
 });
