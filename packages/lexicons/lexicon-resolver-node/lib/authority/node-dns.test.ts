@@ -44,6 +44,8 @@ describe('NodeDnsLexiconAuthorityResolver', () => {
 
 	it.each([
 		['ENOTFOUND', 'AuthorityNotFoundError'],
+		// the name exists, but has no TXT records
+		['ENODATA', 'AuthorityNotFoundError'],
 		['ESERVFAIL', 'FailedAuthorityResolutionError'],
 	])('converts %s to %s', async (code, name) => {
 		using _resolveTxt = vi

@@ -45,7 +45,12 @@ export class NodeDnsLexiconAuthorityResolver implements LexiconAuthorityResolver
 			results = await resolver.resolveTxt(`${SUBDOMAIN}.${lookupDomain}`);
 			signal?.throwIfAborted();
 		} catch (cause) {
-			if (cause instanceof Error && 'code' in cause && cause.code === 'ENOTFOUND') {
+			// ENODATA means that the name exists, but has no TXT records
+			if (
+				cause instanceof Error &&
+				'code' in cause &&
+				(cause.code === 'ENOTFOUND' || cause.code === 'ENODATA')
+			) {
 				throw new AuthorityNotFoundError(nsid);
 			}
 
