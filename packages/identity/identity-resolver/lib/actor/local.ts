@@ -64,8 +64,11 @@ export class LocalActorResolver implements ActorResolver {
 					/* empty */
 				}
 			}
-		} else if (getAtprotoHandle(doc) === actor) {
-			handle = actor;
+		} else {
+			const writtenHandle = getAtprotoHandle(doc);
+			if (writtenHandle?.toLowerCase() === actor.toLowerCase()) {
+				handle = writtenHandle;
+			}
 		}
 
 		return {

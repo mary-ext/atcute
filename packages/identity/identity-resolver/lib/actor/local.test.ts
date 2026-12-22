@@ -56,6 +56,18 @@ describe('LocalActorResolver', () => {
 		expect(resolveDocument).toHaveBeenCalledExactlyOnceWith(DID, options);
 	});
 
+	it.each([
+		['Mary.My.ID', 'at://mary.my.id', 'mary.my.id'],
+		['mary.my.id', 'at://Mary.my.id', 'Mary.my.id'],
+	] as const)('ignores case when resolving %s to a document naming %s', async (actor, alias, handle) => {
+		const { resolver } = createResolver({
+			handles: { [actor]: DID },
+			document: { alsoKnownAs: [alias] },
+		});
+
+		expect(await resolver.resolve(actor)).toMatchObject({ did: DID, handle });
+	});
+
 	it.each<[name: string, actor: Handle | Did, options: Parameters<typeof createResolver>[0]]>([
 		['the document names another handle', 'mary.my.id', { document: { alsoKnownAs: ['at://a.example'] } }],
 		['the document names no handle', DID, { document: { alsoKnownAs: [] } }],
