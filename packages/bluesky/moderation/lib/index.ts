@@ -32,6 +32,7 @@ export {
 	withKeywordFilters,
 	type KeywordInput,
 	type KeywordMatch,
+	type WithKeywordFiltersOptions,
 } from './features/keyword-filters.ts';
 
 export { moderateExternalView, type ModerateExternalViewOptions } from './subjects/external-view.ts';

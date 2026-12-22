@@ -295,6 +295,16 @@ const createKeywordCause = (subject: GenericUri, source: KeywordFilter): MutedKe
 	};
 };
 
+/** options for {@link withKeywordFilters} */
+export interface WithKeywordFiltersOptions {
+	/**
+	 * also match the posts carried by reply, mention, quote, and subscribed post notifications; off by default
+	 *
+	 * notifications don't include hydrated embeds, so the contents of quoted records are not matched.
+	 */
+	notifications?: boolean;
+}
+
 /**
  * filters posts and external views whose text, tags, alt text, link cards, or embedded records match a
  * keyword filter
@@ -302,9 +312,13 @@ const createKeywordCause = (subject: GenericUri, source: KeywordFilter): MutedKe
  * skipped for viewer-owned subjects (`scope.isOwnSubject`).
  *
  * @param filters compiled keyword filters
+ * @param options additional subjects to match
  * @returns keyword filter moderation feature
  */
-export const withKeywordFilters = (filters: readonly KeywordFilter[]): ModerationFeature => {
+export const withKeywordFilters = (
+	filters: readonly KeywordFilter[],
+	{ notifications = false }: WithKeywordFiltersOptions = {},
+): ModerationFeature => {
 	if (filters.length === 0) {
 		return {};
 	}
@@ -354,6 +368,17 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 
 			if (match !== null) {
 				sink(createKeywordCause(view.uri, match));
+			}
+		},
+		notification(notification, scope, sink) {
+			if (!notifications || scope.isOwnSubject || !isPostRecord(notification.record)) {
+				return;
+			}
+
+			const set = selectFilterSet(compiled, Boolean(notification.author.viewer?.following));
+			const match = checkPostRecordKeywordFilters(set, notification.record, undefined, Date.now());
+			if (match !== null) {
+				sink(createKeywordCause(notification.uri, match));
 			}
 		},
 	};

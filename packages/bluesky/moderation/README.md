@@ -187,6 +187,15 @@ const ext = resolveContent(moderateExternalView(embed.external, ctx, { post }), 
 const cardCover = mergeCovers(postMedia, ext.cover, ext.media);
 ```
 
+### keyword filters on notifications
+
+`withKeywordFilters` leaves notifications alone by default. enable `notifications` to also match the
+posts they carry:
+
+```ts
+withKeywordFilters(filters, { notifications: true });
+```
+
 ### custom features
 
 implement `ModerationFeature` and augment `ModerationCauseRegistry` so custom causes can appear:

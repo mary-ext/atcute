@@ -16,6 +16,7 @@ import {
 	interpretMutedWordPreferences,
 	matchKeywordFilters,
 	moderateExternalView,
+	moderateNotification,
 	moderatePost,
 	withKeywordFilters,
 } from '../index.ts';
@@ -810,6 +811,80 @@ describe('withKeywordFilters on external views', () => {
 		expect(moderateExternalView(view, ctxWithWord('spoiler'), { post: own })).toHaveLength(0);
 		expect(moderateExternalView(view, excludeFollowing, { post: followed })).toHaveLength(0);
 		expect(moderateExternalView(view, excludeFollowing, { post: unfollowed })).toHaveLength(1);
+	});
+});
+
+// #endregion
+
+// #region notifications feature
+
+const notificationContext = (value: string, flags: number = KeywordFilterFlags.ApplyContent) => {
+	return createModerationContext({
+		viewerDid: 'did:web:alice.test',
+		features: [
+			withKeywordFilters([{ pattern: createKeywordPattern({ value, whole: true }), flags }], {
+				notifications: true,
+			}),
+		],
+	});
+};
+
+describe('withKeywordFilters on notifications', () => {
+	const bob = m.profileView({ handle: 'bob.test' });
+
+	it('ignores notifications unless enabled', () => {
+		const notification = m.replyNotification({ author: bob, record: m.post({ text: 'a spoiler' }) });
+
+		expect(moderateNotification(notification, ctxWithWord('spoiler'))).toHaveLength(0);
+
+		const decision = moderateNotification(notification, notificationContext('spoiler'));
+		expect(decision).toMatchObject([{ type: 'muted-keyword', subject: notification.uri }]);
+		expect(summarizeDecision(decision)).toEqual({ content: { filter: true, cover: 'always' } });
+	});
+
+	it('matches tags and raw embeds, and skips records that are not posts', () => {
+		const ctx = notificationContext('spoiler');
+		const tagged = m.replyNotification({ author: bob, record: m.post({ text: 'hi', tags: ['spoiler'] }) });
+		const linked = m.replyNotification({
+			author: bob,
+			record: m.post({
+				text: 'hi',
+				embed: {
+					$type: 'app.bsky.embed.external',
+					external: { uri: 'https://example.com', title: 'spoiler review', description: '' },
+				},
+			}),
+		});
+
+		expect(moderateNotification(tagged, ctx)).toHaveLength(1);
+		expect(moderateNotification(linked, ctx)).toHaveLength(1);
+		expect(
+			moderateNotification(
+				{ ...tagged, reason: 'like', record: { $type: 'app.bsky.feed.like', text: 'spoiler' } },
+				ctx,
+			),
+		).toHaveLength(0);
+	});
+
+	it('honors exclude-following and viewer ownership', () => {
+		const record = m.post({ text: 'a spoiler' });
+		const followed = m.profileView({
+			handle: 'bob.test',
+			viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
+		});
+		const ctx = notificationContext(
+			'spoiler',
+			KeywordFilterFlags.ApplyContent | KeywordFilterFlags.NoFollowing,
+		);
+
+		expect(moderateNotification(m.replyNotification({ author: followed, record }), ctx)).toHaveLength(0);
+		expect(moderateNotification(m.replyNotification({ author: bob, record }), ctx)).toHaveLength(1);
+		expect(
+			moderateNotification(
+				m.replyNotification({ author: m.profileView({ handle: 'alice.test' }), record }),
+				ctx,
+			),
+		).toHaveLength(0);
 	});
 });
 
