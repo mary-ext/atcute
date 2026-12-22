@@ -14,9 +14,9 @@ const _aspectRatioSchema = /*#__PURE__*/ v.object({
 const _byteSliceSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('blog.pckt.mini.post#byteSlice')),
 	/** @minimum 0 */
-	byteEnd: /*#__PURE__*/ v.integer(),
+	byteEnd: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	byteStart: /*#__PURE__*/ v.integer(),
+	byteStart: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _externalSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('blog.pckt.mini.post#external')),
@@ -129,7 +129,9 @@ const _recordSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	end: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	end: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * sha256 of the quoted passage's text, with whitespace collapsed.
 	 *
@@ -146,7 +148,9 @@ const _recordSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	start: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	start: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 });
 const _recordWithMediaSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('blog.pckt.mini.post#recordWithMedia')),
