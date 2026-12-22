@@ -66,6 +66,7 @@ describe('didDocument', () => {
 			'controllers and authentication methods',
 			{ controller: [DID, 'did:web:other.example'], authentication: ['#atproto', SIGNING_KEY] },
 		],
+		['a single context', { '@context': 'https://www.w3.org/ns/did/v1' }],
 		['unknown fields', { hello: 'world' }],
 	])('accepts a document with %s', (_name, fields) => {
 		const document = { id: DID, ...fields };

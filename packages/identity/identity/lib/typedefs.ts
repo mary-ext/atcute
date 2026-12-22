@@ -67,7 +67,7 @@ const hasDuplicates = <T>(arr: readonly T[], key: (item: T) => unknown = (x) => 
 
 export const didDocument = v.pipe(
 	v.looseObject({
-		'@context': v.optional(v.array(rfc3968UriSchema)),
+		'@context': v.optional(v.union([rfc3968UriSchema, v.array(rfc3968UriSchema)])),
 
 		id: didString,
 
