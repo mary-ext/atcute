@@ -1,44 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 
 import { generateDpopKey } from './generate-key.ts';
 
-describe('generateDpopKey', () => {
-	it('should generate ES256 key by default', async () => {
-		const key = await generateDpopKey();
-
-		expect(key.alg).toBe('ES256');
-		expect(key.kty).toBe('EC');
-		if (key.kty === 'EC') {
-			expect(key.crv).toBe('P-256');
-		}
-		expect(key.d).toBeDefined();
+it.each([
+	['ES256 by default', undefined, { alg: 'ES256', crv: 'P-256' }],
+	['ES256 for an empty list', [], { alg: 'ES256', crv: 'P-256' }],
+	['the shortest key within a family', ['ES512', 'ES384', 'ES256'], { alg: 'ES256', crv: 'P-256' }],
+	['ES over PS and RS', ['RS256', 'PS256', 'ES384'], { alg: 'ES384', crv: 'P-384' }],
+	['the only algorithm it knows', ['ES256K', 'ES512'], { alg: 'ES512', crv: 'P-521' }],
+])('generates %s', async (_name, supportedAlgs, expected) => {
+	expect(await generateDpopKey(supportedAlgs)).toMatchObject({
+		...expected,
+		kty: 'EC',
+		x: expect.any(String),
+		y: expect.any(String),
+		d: expect.any(String),
 	});
+});
 
-	it('should prefer ES over PS over RS', async () => {
-		const key = await generateDpopKey(['RS256', 'PS256', 'ES384']);
-
-		expect(key.alg).toBe('ES384');
-	});
-
-	it('should prefer shorter key lengths within same family', async () => {
-		const key = await generateDpopKey(['ES512', 'ES384', 'ES256']);
-
-		expect(key.alg).toBe('ES256');
-	});
-
-	it('should throw when no algorithms work', async () => {
-		await expect(generateDpopKey(['INVALID_ALG'])).rejects.toThrow('no supported algorithms provided');
-	});
-
-	it('should include all required JWK fields', async () => {
-		const key = await generateDpopKey();
-
-		expect(key.kty).toBe('EC');
-		expect(key.alg).toBeDefined();
-		expect(key.d).toBeDefined();
-		if (key.kty === 'EC') {
-			expect(key.x).toBeDefined();
-			expect(key.y).toBeDefined();
-		}
-	});
+it('throws if it knows none of the algorithms', async () => {
+	await expect(generateDpopKey(['ES256K'])).rejects.toThrow('no supported algorithms provided');
 });

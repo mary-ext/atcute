@@ -1,266 +1,209 @@
-import { assert, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createDpopFetch } from './fetch.ts';
+import { decodeJwt } from '../_test-util/jwt.ts';
+import { sha256Base64Url } from '../hash/index.ts';
+
+import { type CreateDpopFetchOptions, createDpopFetch } from './fetch.ts';
 import { generateDpopKey } from './generate-key.ts';
-import type { DpopNonceCache } from './types.ts';
+import { verifyDpopProof } from './verify.ts';
 
-const createMemoryNonceCache = (): DpopNonceCache => {
-	const map = new Map<string, string>();
-	return {
-		get: (key) => map.get(key),
-		set: (key, value) => {
-			map.set(key, value);
-		},
-	};
-};
+const RESOURCE_URL = 'https://example.com/api';
+const TOKEN_URL = 'https://auth.example.com/token';
 
-const createMockResponse = (status: number, body?: unknown, headers?: Record<string, string>): Response => {
-	return new Response(body ? JSON.stringify(body) : null, {
-		status,
-		headers: {
-			'Content-Type': 'application/json',
-			...headers,
-		},
+const resourceChallenge = (nonce: string): Response => {
+	return new Response(null, {
+		status: 401,
+		headers: { 'WWW-Authenticate': 'DPoP error="use_dpop_nonce"', 'DPoP-Nonce': nonce },
 	});
 };
 
-describe('createDpopFetch', () => {
-	describe('basic DPoP proof', () => {
-		it('should add DPoP header to requests', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200, { ok: true }));
+const authChallenge = (nonce: string): Response => {
+	return Response.json({ error: 'use_dpop_nonce' }, { status: 400, headers: { 'DPoP-Nonce': nonce } });
+};
 
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
+const createErrorResponse = (pull: UnderlyingDefaultSource<Uint8Array>['pull']): Response => {
+	return new Response(new ReadableStream({ pull }), { status: 400, headers: { 'DPoP-Nonce': 'nonce-1' } });
+};
 
-			await dpopFetch('https://example.com/api');
+const streamInit = (): RequestInit => ({
+	method: 'POST',
+	body: new Blob(['hello']).stream(),
+	// @ts-expect-error -- Node fetch requires duplex for ReadableStream bodies
+	duplex: 'half',
+});
 
-			expect(mockFetch).toHaveBeenCalledTimes(1);
-			const request = mockFetch.mock.calls[0]![0];
-			assert(request instanceof Request);
-			expect(request.headers.get('DPoP')).toBeTruthy();
-		});
+const failCache = (): Promise<never> => Promise.reject(new Error('cache down'));
 
-		it('should include method and URL in DPoP proof', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200));
+/** creates a DPoP fetch that is given `responses` in order, decoding the proofs it sends */
+const setup = async (responses: Response[], options?: Partial<CreateDpopFetchOptions>) => {
+	const nonces = new Map<string, string>();
+	const requests: Request[] = [];
+	const pending = [...responses];
 
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
+	const dpopFetch = createDpopFetch({
+		key: await generateDpopKey(),
+		nonces: { get: (key) => nonces.get(key), set: (key, value) => void nonces.set(key, value) },
+		fetch: async (input) => {
+			const response = pending.shift();
+			if (!(input instanceof Request) || response === undefined) {
+				throw new Error(`unexpected fetch`);
+			}
 
-			await dpopFetch('https://example.com/api', { method: 'POST' });
-
-			const request = mockFetch.mock.calls[0]![0];
-			assert(request instanceof Request);
-			const dpopProof = request.headers.get('DPoP')!;
-
-			// DPoP proof is a JWT - verify it has 3 parts
-			expect(dpopProof.split('.').length).toBe(3);
-		});
+			requests.push(input.clone());
+			return response;
+		},
+		...options,
 	});
 
-	describe('nonce handling', () => {
-		it('should cache nonce from response', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			const mockFetch = vi
-				.fn()
-				.mockResolvedValue(createMockResponse(200, { ok: true }, { 'DPoP-Nonce': 'server-nonce-123' }));
+	const proofs = () => requests.map((request) => decodeJwt(request.headers.get('DPoP')!).payload);
 
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
+	return { dpopFetch, nonces, requests, proofs };
+};
 
-			await dpopFetch('https://example.com/api');
+describe('proof', () => {
+	it('is valid for the method and URL, leaving out the query and fragment', async () => {
+		const { dpopFetch, requests } = await setup([new Response(), new Response(), new Response()]);
 
-			expect(await nonces.get('https://example.com')).toBe('server-nonce-123');
-		});
+		await dpopFetch(RESOURCE_URL);
+		await dpopFetch(`${RESOURCE_URL}?foo=bar#section`, { method: 'POST' });
+		await dpopFetch(`${RESOURCE_URL}#section?foo=bar`, { method: 'PUT' });
 
-		it('should use cached nonce in subsequent requests', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			await nonces.set('https://example.com', 'cached-nonce');
-
-			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200));
-
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
-
-			await dpopFetch('https://example.com/api');
-
-			// the proof should contain the cached nonce
-			// (we can't easily verify the JWT contents, but we can verify the request was made)
-			expect(mockFetch).toHaveBeenCalledTimes(1);
-		});
-
-		it('should retry with new nonce on use_dpop_nonce error (resource server)', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-
-			const mockFetch = vi
-				.fn()
-				.mockResolvedValueOnce(
-					createMockResponse(
-						401,
-						{},
-						{
-							'WWW-Authenticate': 'DPoP error="use_dpop_nonce"',
-							'DPoP-Nonce': 'new-nonce',
-						},
-					),
-				)
-				.mockResolvedValueOnce(createMockResponse(200, { ok: true }));
-
-			const dpopFetch = createDpopFetch({ key, nonces, isAuthServer: false, fetch: mockFetch });
-
-			const response = await dpopFetch('https://example.com/api');
-
-			expect(mockFetch).toHaveBeenCalledTimes(2);
-			expect(response.status).toBe(200);
-			expect(await nonces.get('https://example.com')).toBe('new-nonce');
-		});
-
-		it('should stop reading oversized auth server errors', async () => {
-			const key = await generateDpopKey();
-
-			let pulls = 0;
-			const body = new ReadableStream<Uint8Array>({
-				pull(controller) {
-					if (++pulls > 100) {
-						controller.close();
-						return;
-					}
-					controller.enqueue(new Uint8Array(1024).fill(0x20));
-				},
-			});
-
-			const mockFetch = vi
-				.fn()
-				.mockResolvedValue(new Response(body, { status: 400, headers: { 'DPoP-Nonce': 'new-nonce' } }));
-
-			const dpopFetch = createDpopFetch({
-				key,
-				nonces: createMemoryNonceCache(),
-				isAuthServer: true,
-				fetch: mockFetch,
-			});
-
-			const response = await dpopFetch('https://auth.example.com/token', { method: 'POST' });
-
-			expect(response.status).toBe(400);
-			expect(mockFetch).toHaveBeenCalledTimes(1);
-			expect(pulls).toBeLessThan(20);
-		});
-
-		it('should retry with new nonce on use_dpop_nonce error (auth server)', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-
-			const mockFetch = vi
-				.fn()
-				.mockResolvedValueOnce(
-					createMockResponse(400, { error: 'use_dpop_nonce' }, { 'DPoP-Nonce': 'new-nonce' }),
-				)
-				.mockResolvedValueOnce(createMockResponse(200, { access_token: 'token' }));
-
-			const dpopFetch = createDpopFetch({ key, nonces, isAuthServer: true, fetch: mockFetch });
-
-			const response = await dpopFetch('https://auth.example.com/token', { method: 'POST' });
-
-			expect(mockFetch).toHaveBeenCalledTimes(2);
-			expect(response.status).toBe(200);
-		});
-
-		it('should propagate unexpected body stream errors during use_dpop_nonce detection', async () => {
-			const key = await generateDpopKey();
-			const streamError = new Error('boom');
-			const body = new ReadableStream<Uint8Array>({
-				pull() {
-					throw streamError;
-				},
-			});
-
-			const mockFetch = vi
-				.fn()
-				.mockResolvedValue(new Response(body, { status: 400, headers: { 'DPoP-Nonce': 'new-nonce' } }));
-
-			const dpopFetch = createDpopFetch({
-				key,
-				nonces: createMemoryNonceCache(),
-				isAuthServer: true,
-				fetch: mockFetch,
-			});
-
-			await expect(dpopFetch('https://auth.example.com/token', { method: 'POST' })).rejects.toThrow('boom');
-		});
+		for (const [index, method] of ['GET', 'POST', 'PUT'].entries()) {
+			const proof = requests[index]!.headers.get('DPoP');
+			await expect(verifyDpopProof(proof, { method, url: RESOURCE_URL })).resolves.toBeDefined();
+		}
+		// only the proof leaves them out
+		expect(requests[1]!.url).toBe(`${RESOURCE_URL}?foo=bar#section`);
 	});
 
-	describe('access token hash (ath)', () => {
-		it('should include ath when Authorization header has DPoP token', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200));
+	it('is bound to the access token only for the DPoP scheme', async () => {
+		const { dpopFetch, proofs, requests } = await setup([new Response(), new Response()]);
 
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
+		await dpopFetch(RESOURCE_URL, { headers: { Authorization: 'DPoP my-token' } });
+		await dpopFetch(RESOURCE_URL, { headers: { Authorization: 'Bearer my-token' } });
 
-			await dpopFetch('https://example.com/api', {
-				headers: { Authorization: 'DPoP access-token-here' },
-			});
+		expect(requests[0]!.headers.get('Authorization')).toBe('DPoP my-token');
+		expect(proofs().map(({ ath }) => ath)).toEqual([await sha256Base64Url('my-token'), undefined]);
+	});
+});
 
-			// verify request was made with DPoP header
-			const request = mockFetch.mock.calls[0]![0];
-			assert(request instanceof Request);
-			expect(request.headers.get('DPoP')).toBeTruthy();
-			expect(request.headers.get('Authorization')).toBe('DPoP access-token-here');
-		});
+describe('nonce', () => {
+	it('is remembered per origin and used from then on', async () => {
+		const { dpopFetch, proofs } = await setup([
+			new Response(null, { headers: { 'DPoP-Nonce': 'nonce-1' } }),
+			new Response(),
+			new Response(),
+		]);
+
+		await dpopFetch(RESOURCE_URL);
+		await dpopFetch('https://example.com/other');
+		await dpopFetch('https://another.example.com/api');
+
+		expect(proofs().map(({ nonce }) => nonce)).toEqual([undefined, 'nonce-1', undefined]);
 	});
 
-	describe('error cases', () => {
-		it('should throw if key alg not supported by server', async () => {
-			const key = await generateDpopKey(['ES256']);
-			const nonces = createMemoryNonceCache();
+	it.each([
+		['a resource server', RESOURCE_URL, false, resourceChallenge],
+		['an authorization server', TOKEN_URL, true, authChallenge],
+		['a server of unknown kind, as a resource', RESOURCE_URL, undefined, resourceChallenge],
+		['a server of unknown kind, as an authorization server', TOKEN_URL, undefined, authChallenge],
+	])('is adopted by retrying once for %s', async (_name, url, isAuthServer, challenge) => {
+		const { dpopFetch, nonces, proofs, requests } = await setup(
+			[challenge('nonce-1'), new Response('ok', { headers: { 'DPoP-Nonce': 'nonce-2' } })],
+			{ isAuthServer },
+		);
 
-			expect(() =>
-				createDpopFetch({
-					key,
-					nonces,
-					supportedAlgs: ['RS256', 'RS512'], // server doesn't support ES256
-				}),
-			).toThrow('not supported by server');
+		const response = await dpopFetch(url, {
+			method: 'POST',
+			headers: { Authorization: 'DPoP my-token' },
+			body: 'hello',
 		});
+
+		expect(await response.text()).toBe('ok');
+		expect(await Promise.all(requests.map((request) => request.text()))).toEqual(['hello', 'hello']);
+		expect(nonces.get(new URL(url).origin)).toBe('nonce-2');
+
+		const [first, second] = proofs();
+		expect([first.nonce, second.nonce]).toEqual([undefined, 'nonce-1']);
+		expect(second.ath).toBe(first.ath);
+		expect(second.jti).not.toBe(first.jti);
 	});
 
-	describe('URL handling', () => {
-		it('should strip query string from htu', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200));
+	it.each<[name: string, isAuthServer: boolean, response: Response]>([
+		['the kind of challenge is for resource servers', true, resourceChallenge('nonce-1')],
+		['the kind of challenge is for authorization servers', false, authChallenge('nonce-1')],
+		['no nonce came with the challenge', true, Response.json({ error: 'use_dpop_nonce' }, { status: 400 })],
+		[
+			'the error is about something else',
+			true,
+			Response.json({ error: 'invalid_grant' }, { status: 400, headers: { 'DPoP-Nonce': 'nonce-1' } }),
+		],
+		[
+			'the error is not JSON',
+			true,
+			new Response('Bad Request', { status: 400, headers: { 'DPoP-Nonce': 'nonce-1' } }),
+		],
+	])('does not cause a retry if %s', async (_name, isAuthServer, challenge) => {
+		const { dpopFetch, requests } = await setup([challenge], { isAuthServer });
 
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
-
-			await dpopFetch('https://example.com/api?foo=bar&baz=qux');
-
-			expect(mockFetch).toHaveBeenCalledTimes(1);
-			// the htu in the JWT should not include query string
-			// (verified implicitly by successful request)
-		});
-
-		it('should strip fragment from htu', async () => {
-			const jwk = await generateDpopKey();
-			const key = jwk;
-			const nonces = createMemoryNonceCache();
-			const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200));
-
-			const dpopFetch = createDpopFetch({ key, nonces, fetch: mockFetch });
-
-			await dpopFetch('https://example.com/api#section');
-
-			expect(mockFetch).toHaveBeenCalledTimes(1);
-		});
+		// the body has to stay readable for the caller
+		expect(await dpopFetch(TOKEN_URL, { method: 'POST' })).toBe(challenge);
+		expect(challenge.bodyUsed).toBe(false);
+		expect(requests).toHaveLength(1);
 	});
+
+	it.each<[name: string, args: () => Parameters<typeof fetch>]>([
+		['a stream', () => [RESOURCE_URL, streamInit()]],
+		['a Request', () => [new Request(RESOURCE_URL, { method: 'POST', body: 'hello' })]],
+	])('does not cause a retry if the body was %s', async (_name, args) => {
+		const { dpopFetch, nonces, requests } = await setup([resourceChallenge('nonce-1')]);
+
+		expect((await dpopFetch(...args())).status).toBe(401);
+		expect(requests).toHaveLength(1);
+		expect(nonces.get('https://example.com')).toBe('nonce-1');
+	});
+
+	it('is optional when its cache is down', async () => {
+		const { dpopFetch, requests } = await setup(
+			[resourceChallenge('nonce-1'), new Response(null, { headers: { 'DPoP-Nonce': 'nonce-2' } })],
+			{ nonces: { get: failCache, set: failCache } },
+		);
+
+		expect((await dpopFetch(RESOURCE_URL)).status).toBe(200);
+		expect(requests).toHaveLength(2);
+	});
+});
+
+describe('authorization server errors', () => {
+	it('are not read past a limit', async () => {
+		let pulls = 0;
+		const { dpopFetch, requests } = await setup([
+			createErrorResponse((controller) => {
+				if (++pulls > 100) {
+					controller.close();
+					return;
+				}
+				controller.enqueue(new Uint8Array(1024).fill(0x20));
+			}),
+		]);
+
+		expect((await dpopFetch(TOKEN_URL, { method: 'POST' })).status).toBe(400);
+		expect(requests).toHaveLength(1);
+		expect(pulls).toBeLessThan(20);
+	});
+
+	it('propagate failures to read them', async () => {
+		const { dpopFetch } = await setup([
+			createErrorResponse(() => {
+				throw new Error('boom');
+			}),
+		]);
+
+		await expect(dpopFetch(TOKEN_URL, { method: 'POST' })).rejects.toThrow('boom');
+	});
+});
+
+it('refuses a key the server does not support', async () => {
+	await expect(setup([], { supportedAlgs: ['RS256', 'RS512'] })).rejects.toThrow('not supported by server');
+	await expect(setup([], { supportedAlgs: ['RS256', 'ES256'] })).resolves.toBeDefined();
 });

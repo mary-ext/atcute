@@ -30,9 +30,5 @@
 		"@atcute/oauth-types": "workspace:^",
 		"nanoid": "^6.0.2",
 		"valibot": "^1.6.0"
-	},
-	"devDependencies": {
-		"@atcute/multibase": "workspace:^",
-		"@atcute/uint8array": "workspace:^"
 	}
 }

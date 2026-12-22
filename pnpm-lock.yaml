@@ -751,6 +751,10 @@ importers:
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
+    devDependencies:
+      '@atcute/oauth-crypto':
+        specifier: workspace:^
+        version: link:../crypto
 
   packages/oauth/cab:
     dependencies:
@@ -769,13 +773,6 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
-    devDependencies:
-      '@atcute/multibase':
-        specifier: workspace:^
-        version: link:../../utilities/multibase
-      '@atcute/uint8array':
-        specifier: workspace:^
-        version: link:../../misc/uint8array
 
   packages/oauth/crypto:
     dependencies:
@@ -834,6 +831,12 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
     devDependencies:
+      '@atcute/multibase':
+        specifier: workspace:^
+        version: link:../../utilities/multibase
+      '@atcute/uint8array':
+        specifier: workspace:^
+        version: link:../../misc/uint8array
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11

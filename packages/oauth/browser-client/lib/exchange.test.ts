@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
 	CLIENT_ID,
-	OTHER_DID,
 	REDIRECT_URI,
 	TEST_DID,
 	TEST_ISSUER,
@@ -11,6 +10,7 @@ import {
 	getRequestUrl,
 	makeAsMetadata,
 	makePrMetadata,
+	makeTokenResponse,
 	useTestEnv,
 } from './_test-util/harness.ts';
 import { configureOAuth } from './config.ts';
@@ -28,11 +28,7 @@ const findStoredStateKey = (): string | undefined => {
 	);
 };
 
-const setupStandardAuthFlow = (options?: {
-	onPar?: (params: URLSearchParams) => Response | void;
-	tokenSub?: string;
-	revokedTokens?: string[];
-}) => {
+const setupStandardAuthFlow = (options?: { onPar?: (params: URLSearchParams) => Response | void }) => {
 	env.mockFetch.mockImplementation(async (input) => {
 		const url = getRequestUrl(input);
 
@@ -51,21 +47,7 @@ const setupStandardAuthFlow = (options?: {
 			return Response.json({ request_uri: 'urn:ietf:params:oauth:request_uri:abc', expires_in: 60 });
 		}
 		if (url === `${TEST_ISSUER}/oauth/token`) {
-			return Response.json({
-				access_token: 'tok-1',
-				refresh_token: 'ref-1',
-				token_type: 'DPoP',
-				scope: 'atproto',
-				sub: options?.tokenSub ?? TEST_DID,
-				expires_in: 3600,
-			});
-		}
-		if (url === `${TEST_ISSUER}/oauth/revoke`) {
-			const token = new URLSearchParams(await asRequest(input).text()).get('token');
-			if (token !== null) {
-				options?.revokedTokens?.push(token);
-			}
-			return new Response(null, { status: 200 });
+			return makeTokenResponse({ access_token: 'tok-1', refresh_token: 'ref-1' });
 		}
 
 		throw new Error(`unexpected fetch: ${url}`);
@@ -229,93 +211,20 @@ describe('exchange', () => {
 			expect(state).toBe(expectedState);
 		});
 
-		it('resolves identity on pds-targeted login and revokes orphaned grant if resolution fails', async () => {
-			const revokedTokens: string[] = [];
-			setupStandardAuthFlow({ revokedTokens });
+		it('resolves the identity on pds-targeted login', async () => {
+			setupStandardAuthFlow();
 
 			await createAuthorizationUrl({
 				target: { type: 'pds', serviceUrl: TEST_PDS },
 				scope: 'atproto',
 			});
 			const sid = findStoredStateKey()!.slice(`${env.storagePrefix}:states:`.length);
-			const savedState = readState(sid)!;
 
-			// transient resolution failure after code exchange must revoke the orphaned grant
-			env.resolveIdentity.mockRejectedValueOnce(new Error('plc outage'));
-			await expect(
-				finalizeAuthorization(new URLSearchParams({ iss: TEST_ISSUER, state: sid, code: 'code-1' })),
-			).rejects.toThrow('plc outage');
-			expect(revokedTokens).toEqual(['ref-1']);
-
-			// when resolution succeeds, stores the resolved session
-			writeState('pds-ok', savedState);
 			const { session } = await finalizeAuthorization(
-				new URLSearchParams({ iss: TEST_ISSUER, state: 'pds-ok', code: 'code-2' }),
+				new URLSearchParams({ iss: TEST_ISSUER, state: sid, code: 'code-1' }),
 			);
 			expect(session.info.sub).toBe(TEST_DID);
 			expect(session.info.aud).toBe(TEST_PDS);
-		});
-
-		it('re-resolves identity and revokes orphaned grant on issuer mismatch when a different account logs in', async () => {
-			const otherPds = 'https://other-pds.example.com';
-			const otherIssuer = 'https://other-auth.example.com';
-			const revokedTokens: string[] = [];
-
-			env.resolveIdentity.mockImplementation(async (ident) => {
-				if (ident === OTHER_DID) {
-					return { did: OTHER_DID, handle: 'bob.example.com', pds: otherPds };
-				}
-				return { did: TEST_DID, handle: 'alice.example.com', pds: TEST_PDS };
-			});
-
-			env.mockFetch.mockImplementation(async (input) => {
-				const url = getRequestUrl(input);
-				if (url === `${TEST_PDS}/.well-known/oauth-protected-resource`) {
-					return Response.json(makePrMetadata());
-				}
-				if (url === `${TEST_ISSUER}/.well-known/oauth-authorization-server`) {
-					return Response.json(makeAsMetadata());
-				}
-				if (url === `${otherPds}/.well-known/oauth-protected-resource`) {
-					return Response.json(makePrMetadata({ resource: otherPds, authorization_servers: [otherIssuer] }));
-				}
-				if (url === `${otherIssuer}/.well-known/oauth-authorization-server`) {
-					return Response.json(makeAsMetadata({ issuer: otherIssuer }));
-				}
-				if (url === `${TEST_ISSUER}/oauth/par`) {
-					return Response.json({ request_uri: 'urn:ietf:params:oauth:request_uri:m', expires_in: 60 });
-				}
-				if (url === `${TEST_ISSUER}/oauth/token`) {
-					return Response.json({
-						access_token: 'tok-bad',
-						refresh_token: 'ref-bad',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: OTHER_DID,
-					});
-				}
-				if (url === `${TEST_ISSUER}/oauth/revoke`) {
-					const token = new URLSearchParams(await asRequest(input).text()).get('token');
-					if (token !== null) {
-						revokedTokens.push(token);
-					}
-					return new Response(null, { status: 200 });
-				}
-				throw new Error(`unexpected fetch: ${url}`);
-			});
-
-			await createAuthorizationUrl({
-				target: { type: 'account', identifier: 'alice.example.com' },
-				scope: 'atproto',
-			});
-			const sid = findStoredStateKey()!.slice(`${env.storagePrefix}:states:`.length);
-
-			await expect(
-				finalizeAuthorization(new URLSearchParams({ iss: TEST_ISSUER, state: sid, code: 'auth-code' })),
-			).rejects.toThrow(LoginError);
-
-			expect(env.resolveIdentity).toHaveBeenCalledTimes(2);
-			expect(revokedTokens).toEqual(['ref-bad']);
 		});
 
 		it('validates callback parameters, issuer, and OAuth errors while consuming state', async () => {

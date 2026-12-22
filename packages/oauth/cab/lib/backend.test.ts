@@ -1,108 +1,133 @@
-import { fromBase64Url } from '@atcute/multibase';
-import { createDpopProofSigner, generateClientAssertionKey, generateDpopKey } from '@atcute/oauth-crypto';
+import {
+	createDpopProofSigner,
+	generateClientAssertionKey,
+	generateDpopKey,
+	verifyJwt,
+} from '@atcute/oauth-crypto';
 import { Keyset } from '@atcute/oauth-keyset';
 import { CLIENT_ASSERTION_TYPE_JWT_BEARER } from '@atcute/oauth-types';
-import { decodeUtf8From } from '@atcute/uint8array';
 
-import { expect, it } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
-import { ClientAssertionBackend, isValidAud } from './backend.ts';
+import {
+	ClientAssertionBackend,
+	type ClientAssertionBackendOptions,
+	type VerifiedDpop,
+	isValidAud,
+} from './backend.ts';
 import { MemoryDpopNonceProvider } from './nonce.ts';
 
 const CLIENT_ID = 'https://client.example/oauth-client-metadata.json';
 const ENDPOINT = 'https://client.example/oauth/client-assertion';
-const HTU = 'https://client.example/oauth/client-assertion';
 const AUD = 'https://pds.example';
 
-const decodeJwtPayload = (jwt: string): Record<string, unknown> => {
-	return JSON.parse(decodeUtf8From(fromBase64Url(jwt.split('.')[1]!)));
-};
+afterEach(() => {
+	vi.useRealTimers();
+});
 
-const setup = async () => {
+const setup = async (options?: Partial<ClientAssertionBackendOptions>) => {
 	const keyset = new Keyset([await generateClientAssertionKey('key-1')]);
-	const sign = createDpopProofSigner(await generateDpopKey(['ES256']));
-	return { keyset, sign };
+	const backend = new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: ENDPOINT, keyset, ...options });
+	const signProof = createDpopProofSigner(await generateDpopKey());
+
+	/** verifies a proof the backend is expected to accept */
+	const verify = async (nonce?: string): Promise<VerifiedDpop> => {
+		const result = await backend.verify({ dpopProof: await signProof('POST', ENDPOINT, nonce) });
+		assert(result.ok);
+		return result.verified;
+	};
+
+	return { backend, keyset, signProof, verify };
 };
 
-it('verifies a proof and mints a bound assertion', async () => {
-	const { keyset, sign } = await setup();
-	const backend = new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: ENDPOINT, keyset });
+describe('issue()', () => {
+	it('mints an assertion bound to the key of the proof', async () => {
+		const { backend, keyset, verify } = await setup();
+		const verified = await verify();
 
-	const result = await backend.verify({ dpopProof: await sign('POST', HTU) });
-	expect(result.ok).toBe(true);
-	if (!result.ok) {
-		return;
-	}
+		const issued = await backend.issue(verified, { aud: AUD });
+		expect(issued).toMatchObject({
+			clientAssertionType: CLIENT_ASSERTION_TYPE_JWT_BEARER,
+			clientId: CLIENT_ID,
+			expiresIn: 60,
+		});
 
-	const issued = await backend.issue(result.verified, { aud: AUD });
-	expect(issued.clientAssertionType).toBe(CLIENT_ASSERTION_TYPE_JWT_BEARER);
-	expect(issued.clientId).toBe(CLIENT_ID);
-	expect(issued.expiresIn).toBe(60);
+		const publicKey = await crypto.subtle.importKey(
+			'jwk',
+			keyset.publicJwks.keys[0]!,
+			{ name: 'ECDSA', namedCurve: 'P-256' },
+			false,
+			['verify'],
+		);
+		const claims = await verifyJwt(issued.clientAssertion, { key: publicKey, alg: 'ES256' });
+		expect(claims).toMatchObject({ iss: CLIENT_ID, sub: CLIENT_ID, aud: AUD, cnf: { jkt: verified.jkt } });
+		expect(Number(claims.exp) - Number(claims.iat)).toBe(issued.expiresIn);
+	});
 
-	const payload = decodeJwtPayload(issued.clientAssertion);
-	expect(payload.iss).toBe(CLIENT_ID);
-	expect(payload.sub).toBe(CLIENT_ID);
-	expect(payload.aud).toBe(AUD);
-	// the security property: the assertion is bound to the DPoP key thumbprint
-	expect(payload.cnf).toEqual({ jkt: result.verified.jkt });
+	it('refuses an audience that is not an issuer', async () => {
+		const { backend, verify } = await setup();
+
+		await expect(backend.issue(await verify(), { aud: 'not a url' })).rejects.toThrow('invalid aud');
+	});
 });
 
-it('returns missing when the proof is absent', async () => {
-	const { keyset } = await setup();
-	const backend = new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: ENDPOINT, keyset });
+describe('verify()', () => {
+	it.each([
+		['a missing proof', null, 'missing'],
+		['a malformed proof', 'not-a-proof', 'invalid'],
+	])('rejects %s', async (_name, dpopProof, reason) => {
+		const { backend } = await setup();
 
-	expect(await backend.verify({ dpopProof: null })).toEqual({ ok: false, reason: 'missing' });
+		expect(await backend.verify({ dpopProof })).toEqual({ ok: false, reason });
+	});
+
+	it.each([
+		['method', 'GET', ENDPOINT],
+		['URL', 'POST', 'https://evil.example/cab'],
+	])('rejects a proof for another %s', async (_name, method, url) => {
+		const { backend, signProof } = await setup();
+
+		const dpopProof = await signProof(method, url);
+		expect(await backend.verify({ dpopProof })).toEqual({ ok: false, reason: 'invalid' });
+	});
+
+	it('rejects a proof older than the clock skew allows', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const { backend, signProof } = await setup({ maxClockSkew: 5 });
+		const dpopProof = await signProof('POST', ENDPOINT);
+
+		vi.setSystemTime(Date.now() + 5_000);
+		expect(await backend.verify({ dpopProof })).toMatchObject({ ok: true });
+
+		vi.setSystemTime(Date.now() + 1_000);
+		expect(await backend.verify({ dpopProof })).toEqual({ ok: false, reason: 'expired' });
+	});
+
+	it('asks for a nonce when configured to, and takes each only once', async () => {
+		const { backend, signProof, verify } = await setup({ nonces: new MemoryDpopNonceProvider() });
+		const challenge = async (nonce?: string): Promise<string> => {
+			const result = await backend.verify({ dpopProof: await signProof('POST', ENDPOINT, nonce) });
+			assert(!result.ok && result.reason === 'nonce_required');
+			return result.nonce;
+		};
+
+		const nonce = await challenge();
+		await expect(verify(nonce)).resolves.toBeDefined();
+		await expect(challenge(nonce)).resolves.not.toBe(nonce);
+	});
 });
 
-it('rejects a proof signed for a different htu', async () => {
-	const { keyset, sign } = await setup();
-	const backend = new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: ENDPOINT, keyset });
-
-	const result = await backend.verify({ dpopProof: await sign('POST', 'https://evil.example/cab') });
-	expect(result).toEqual({ ok: false, reason: 'invalid' });
+it.each(['?a=1', '#fragment'])('refuses an endpoint ending in %s', async (suffix) => {
+	await expect(setup({ endpoint: ENDPOINT + suffix })).rejects.toThrow(
+		'must not contain a query or fragment',
+	);
 });
 
-it('rejects an endpoint with a query or fragment', async () => {
-	const { keyset } = await setup();
-	expect(() => {
-		return new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: `${ENDPOINT}?a=1`, keyset });
-	}).toThrow();
-});
-
-it('throws when issuing for a syntactically invalid aud', async () => {
-	const { keyset, sign } = await setup();
-	const backend = new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: ENDPOINT, keyset });
-
-	const result = await backend.verify({ dpopProof: await sign('POST', HTU) });
-	expect(result.ok).toBe(true);
-	if (!result.ok) {
-		return;
-	}
-
-	await expect(backend.issue(result.verified, { aud: 'not a url' })).rejects.toThrow();
-});
-
-it('challenges for a nonce, accepts it, and rejects replay (single-use)', async () => {
-	const { keyset, sign } = await setup();
-	const nonces = new MemoryDpopNonceProvider();
-	const backend = new ClientAssertionBackend({ clientId: CLIENT_ID, endpoint: ENDPOINT, keyset, nonces });
-
-	const first = await backend.verify({ dpopProof: await sign('POST', HTU) });
-	expect(first.ok).toBe(false);
-	if (first.ok || first.reason !== 'nonce_required') {
-		throw new Error(`expected nonce_required`);
-	}
-	const nonce = first.nonce;
-
-	expect((await backend.verify({ dpopProof: await sign('POST', HTU, nonce) })).ok).toBe(true);
-
-	// the same nonce cannot be used twice
-	const replayed = await backend.verify({ dpopProof: await sign('POST', HTU, nonce) });
-	expect(replayed.ok).toBe(false);
-});
-
-it('rejects an unknown aud via isValidAud', async () => {
-	expect(isValidAud(AUD)).toBe(true);
-	expect(isValidAud('not a url')).toBe(false);
-	expect(isValidAud('https://pds.example/')).toBe(false);
+it.each([
+	[AUD, true],
+	['http://localhost:2583', true],
+	['not a url', false],
+	['https://pds.example/', false],
+])('isValidAud(%o) is %s', (aud, expected) => {
+	expect(isValidAud(aud)).toBe(expected);
 });

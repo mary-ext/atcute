@@ -63,8 +63,18 @@ export class MemoryStorage implements Storage {
 
 export class MockLockManager {
 	#queues = new Map<string, Promise<void>>();
+	#waiters: { count: number; resolve: () => void }[] = [];
 	requestCount = 0;
 	lastLockName: string | undefined;
+
+	/** resolves once `count` requests have been made, whether they hold the lock or are queued for it */
+	async waitForRequests(count: number): Promise<void> {
+		if (this.requestCount < count) {
+			const { promise, resolve } = Promise.withResolvers<void>();
+			this.#waiters.push({ count, resolve });
+			await promise;
+		}
+	}
 
 	async request<T>(
 		name: string,
@@ -73,6 +83,12 @@ export class MockLockManager {
 	): Promise<T> {
 		this.requestCount++;
 		this.lastLockName = name;
+		for (const { count, resolve } of this.#waiters) {
+			if (this.requestCount >= count) {
+				resolve();
+			}
+		}
+
 		const options: LockOptions = typeof optionsOrCb === 'function' ? {} : optionsOrCb;
 		const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb!;
 
@@ -179,6 +195,55 @@ export const makeSession = async (
 			...tokenOverrides,
 		},
 	};
+};
+
+/** builds a token response, with no refresh token unless given */
+export const makeTokenResponse = (body: { access_token: string } & Record<string, unknown>): Response => {
+	return Response.json({
+		token_type: 'DPoP',
+		scope: 'atproto',
+		sub: TEST_DID,
+		expires_in: 3600,
+		...body,
+	});
+};
+
+export const makeInvalidTokenResponse = ({
+	scheme = 'DPoP',
+	body,
+}: { scheme?: string; body?: string } = {}): Response => {
+	return new Response(body, {
+		status: 401,
+		headers: { 'www-authenticate': `${scheme} error="invalid_token"` },
+	});
+};
+
+/**
+ * holds back `setTimeout` callbacks scheduled for exactly `ms`, so that a test can act while the code under
+ * test is known to be waiting. undone by the hooks of {@link useTestEnv}.
+ *
+ * @param ms delay to intercept
+ * @returns promise that resolves once a wait has started, and a function that ends it
+ */
+export const holdTimeout = (ms: number): { started: Promise<void>; release: () => void } => {
+	const started = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<void>();
+	const original = globalThis.setTimeout;
+
+	const hold = (callback: () => void, delay?: number, ...args: unknown[]): unknown => {
+		if (delay !== ms) {
+			return Reflect.apply(original, globalThis, [callback, delay, ...args]);
+		}
+
+		void released.promise.then(callback);
+		started.resolve();
+		return undefined;
+	};
+
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- setTimeout carries runtime-specific statics
+	vi.spyOn(globalThis, 'setTimeout').mockImplementation(hold as typeof setTimeout);
+
+	return { started: started.promise, release: () => released.resolve() };
 };
 
 export const postChannelMessage = (channel: BroadcastChannel, message: unknown): void => {

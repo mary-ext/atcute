@@ -2,184 +2,72 @@ import { describe, expect, it } from 'vitest';
 
 import { LRUCache } from './lru.ts';
 
-describe('LRUCache', () => {
-	describe('basic operations', () => {
-		it('should set and get values', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
+/** creates a cache with `a`, `b` and `c` set in that order */
+const createCache = (size = 3): LRUCache<string, number> => {
+	const cache = new LRUCache<string, number>(size);
+	cache.set('a', 1);
+	cache.set('b', 2);
+	cache.set('c', 3);
+	return cache;
+};
 
-			expect(cache.get('a')).toBe(1);
-			expect(cache.get('b')).toBe(2);
-			expect(cache.get('c')).toBeUndefined();
-		});
+describe('eviction', () => {
+	it.each<[name: string, touch: (cache: LRUCache<string, number>) => void, remaining: string[]]>([
+		['the oldest entry', () => {}, ['d', 'c', 'b']],
+		['the least recently read entry', (cache) => cache.get('a'), ['d', 'a', 'c']],
+		['the least recently written entry', (cache) => cache.set('a', 10), ['d', 'a', 'c']],
+		['regardless of peeking', (cache) => cache.peek('a'), ['d', 'c', 'b']],
+	])('drops %s', (_name, touch, remaining) => {
+		const cache = createCache();
+		touch(cache);
+		cache.set('d', 4);
 
-		it('should update existing values', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('a', 10);
-
-			expect(cache.get('a')).toBe(10);
-		});
-
-		it('should delete values', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
-
-			expect(cache.delete('a')).toBe(true);
-			expect(cache.get('a')).toBeUndefined();
-			expect(cache.delete('a')).toBe(false);
-			expect(cache.get('b')).toBe(2);
-		});
-
-		it('should clear all values', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.clear();
-
-			expect(cache.get('a')).toBeUndefined();
-			expect(cache.get('b')).toBeUndefined();
-		});
-
-		it('should check if key exists', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-
-			expect(cache.has('a')).toBe(true);
-			expect(cache.has('b')).toBe(false);
-		});
+		expect([...cache.keys()]).toEqual(remaining);
 	});
 
-	describe('LRU eviction', () => {
-		it('should evict least recently used when at capacity', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.set('c', 3);
-			cache.set('d', 4); // should evict 'a'
-
-			expect(cache.get('a')).toBeUndefined();
-			expect(cache.get('b')).toBe(2);
-			expect(cache.get('c')).toBe(3);
-			expect(cache.get('d')).toBe(4);
-		});
-
-		it('should update LRU order on get', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.set('c', 3);
-
-			cache.get('a'); // 'a' is now most recently used
-			cache.set('d', 4); // should evict 'b' (least recently used)
-
-			expect(cache.get('a')).toBe(1);
-			expect(cache.get('b')).toBeUndefined();
-			expect(cache.get('c')).toBe(3);
-			expect(cache.get('d')).toBe(4);
-		});
-
-		it('should update LRU order on set (existing key)', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.set('c', 3);
-
-			cache.set('a', 10); // 'a' is now most recently used
-			cache.set('d', 4); // should evict 'b'
-
-			expect(cache.get('a')).toBe(10);
-			expect(cache.get('b')).toBeUndefined();
-		});
-
-		it('should not update LRU order on peek', () => {
-			const cache = new LRUCache<string, number>(3);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.set('c', 3);
-
-			cache.peek('a'); // should NOT update LRU order
-			cache.set('d', 4); // should evict 'a' (still least recently used)
-
-			expect(cache.peek('a')).toBeUndefined();
-			expect(cache.get('b')).toBe(2);
-		});
+	it('works with a single slot', () => {
+		expect([...createCache(1)]).toEqual([['c', 3]]);
 	});
+});
 
-	describe('iteration', () => {
-		it('should iterate keys in LRU order (most to least recent)', () => {
-			const cache = new LRUCache<string, number>(5);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.set('c', 3);
-			cache.get('a'); // move 'a' to front
+// each position takes a different path through the linked list
+it.each([
+	['newest', 'c', ['b', 'a']],
+	['middle', 'b', ['c', 'a']],
+	['oldest', 'a', ['c', 'b']],
+])('deletes the %s entry, keeping the rest in order', (_name, key, remaining) => {
+	const cache = createCache();
 
-			const keys = [...cache.keys()];
-			expect(keys).toEqual(['a', 'c', 'b']);
-		});
+	expect(cache.delete(key)).toBe(true);
+	expect(cache.delete(key)).toBe(false);
+	expect(cache.has(key)).toBe(false);
+	expect([...cache.keys()]).toEqual(remaining);
 
-		it('should iterate values in LRU order', () => {
-			const cache = new LRUCache<string, number>(5);
-			cache.set('a', 1);
-			cache.set('b', 2);
-			cache.set('c', 3);
+	// the freed slot is usable again
+	cache.set('d', 4);
+	expect([...cache.keys()]).toEqual(['d', ...remaining]);
+});
 
-			const values = [...cache.values()];
-			expect(values).toEqual([3, 2, 1]);
-		});
+it('iterates from most to least recently used', () => {
+	const cache = createCache(5);
+	cache.get('b');
 
-		it('should iterate entries in LRU order', () => {
-			const cache = new LRUCache<string, number>(5);
-			cache.set('a', 1);
-			cache.set('b', 2);
+	expect([...cache]).toEqual([
+		['b', 2],
+		['c', 3],
+		['a', 1],
+	]);
+	expect([...cache.values()]).toEqual([2, 3, 1]);
+});
 
-			const entries = [...cache.entries()];
-			expect(entries).toEqual([
-				['b', 2],
-				['a', 1],
-			]);
-		});
+it('updates and clears values', () => {
+	const cache = createCache();
+	cache.set('a', 10);
+	expect(cache.get('a')).toBe(10);
+	expect(cache.size).toBe(3);
 
-		it('should be iterable with for-of', () => {
-			const cache = new LRUCache<string, number>(5);
-			cache.set('a', 1);
-			cache.set('b', 2);
-
-			const entries: [string, number][] = [];
-			for (const entry of cache) {
-				entries.push(entry);
-			}
-
-			expect(entries).toEqual([
-				['b', 2],
-				['a', 1],
-			]);
-		});
-	});
-
-	describe('edge cases', () => {
-		it('should handle cache of size 1', () => {
-			const cache = new LRUCache<string, number>(1);
-			cache.set('a', 1);
-			cache.set('b', 2);
-
-			expect(cache.get('a')).toBeUndefined();
-			expect(cache.get('b')).toBe(2);
-		});
-
-		it('should handle empty cache iteration', () => {
-			const cache = new LRUCache<string, number>(3);
-
-			expect([...cache.keys()]).toEqual([]);
-			expect([...cache.values()]).toEqual([]);
-			expect([...cache.entries()]).toEqual([]);
-		});
-
-		it('should report correct size', () => {
-			const cache = new LRUCache<string, number>(5);
-			expect(cache.size).toBe(5);
-		});
-	});
+	cache.clear();
+	expect(cache.get('a')).toBeUndefined();
+	expect(cache.peek('a')).toBeUndefined();
+	expect([...cache]).toEqual([]);
 });

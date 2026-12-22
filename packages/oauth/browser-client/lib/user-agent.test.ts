@@ -8,7 +8,9 @@ import {
 	TEST_PDS,
 	asRequest,
 	decodeJwtSegment,
+	makeInvalidTokenResponse,
 	makeSession,
+	makeTokenResponse,
 	useTestEnv,
 } from './_test-util/harness.ts';
 import { OAuthResponseError } from './errors.ts';
@@ -59,24 +61,14 @@ describe('OAuthUserAgent', () => {
 			const req = asRequest(input);
 			if (req.url === `${TEST_ISSUER}/oauth/token`) {
 				const tokenNum = seenAuthHeaders.length === 0 ? 'fresh-tok-1' : 'fresh-tok-2';
-				return Response.json({
-					access_token: tokenNum,
-					refresh_token: 'ref-2',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: tokenNum, refresh_token: 'ref-2' });
 			}
 
 			const auth = req.headers.get('authorization')!;
 			seenAuthHeaders.push(auth);
 
 			if (auth === 'DPoP fresh-tok-1') {
-				return new Response(null, {
-					status: 401,
-					headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
-				});
+				return makeInvalidTokenResponse();
 			}
 
 			return Response.json({ ok: true });
@@ -93,19 +85,9 @@ describe('OAuthUserAgent', () => {
 			const req = asRequest(input);
 			if (req.url === `${TEST_ISSUER}/oauth/token`) {
 				tokenCalls++;
-				return Response.json({
-					access_token: 'fresh-tok-3',
-					refresh_token: 'ref-3',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: 'fresh-tok-3', refresh_token: 'ref-3' });
 			}
-			return new Response(null, {
-				status: 401,
-				headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
-			});
+			return makeInvalidTokenResponse({ scheme: 'Bearer' });
 		});
 
 		const stillUnauthorized = await agent.handle('/xrpc/com.example.test');
@@ -123,22 +105,13 @@ describe('OAuthUserAgent', () => {
 			const req = asRequest(input);
 			if (req.url === `${TEST_ISSUER}/oauth/token`) {
 				refreshCalls++;
-				await new Promise((r) => setTimeout(r, 20));
-				return Response.json({
-					access_token: 'tok-2',
-					refresh_token: 'ref-2',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				// keep refreshing until the other request wants to as well
+				await env.lockManager.waitForRequests(2);
+				return makeTokenResponse({ access_token: 'tok-2', refresh_token: 'ref-2' });
 			}
 
 			if (req.headers.get('authorization') === 'DPoP tok-1') {
-				return new Response(null, {
-					status: 401,
-					headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
-				});
+				return makeInvalidTokenResponse();
 			}
 
 			return Response.json({ ok: true });
@@ -177,13 +150,7 @@ describe('OAuthUserAgent', () => {
 		const agent = new OAuthUserAgent(session);
 
 		env.mockFetch.mockResolvedValueOnce(
-			new Response(JSON.stringify({ error: 'ExpiredToken' }), {
-				status: 401,
-				headers: {
-					'content-type': 'application/json',
-					'www-authenticate': 'DPoP error="invalid_token"',
-				},
-			}),
+			makeInvalidTokenResponse({ body: JSON.stringify({ error: 'ExpiredToken' }) }),
 		);
 
 		const res = await agent.handle('/xrpc/com.example.test');
@@ -201,10 +168,7 @@ describe('OAuthUserAgent', () => {
 			if (asRequest(input).url === `${TEST_ISSUER}/oauth/token`) {
 				return refresh();
 			}
-			return new Response('{}', {
-				status: 401,
-				headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
-			});
+			return makeInvalidTokenResponse({ body: '{}' });
 		});
 
 		refresh.mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }));
@@ -224,17 +188,12 @@ describe('OAuthUserAgent', () => {
 		const release = Promise.withResolvers<void>();
 		const holder = env.lockManager.request(`${env.storagePrefix}:${TEST_DID}`, () => release.promise);
 
-		env.mockFetch.mockResolvedValueOnce(
-			new Response('{}', {
-				status: 401,
-				headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
-			}),
-		);
+		env.mockFetch.mockResolvedValueOnce(makeInvalidTokenResponse({ body: '{}' }));
 
 		const controller = new AbortController();
 		const pending = agent.handle('/xrpc/com.example.test', { signal: controller.signal });
 		// the holder is the first request, wait for the agent to queue behind it
-		await vi.waitFor(() => expect(env.lockManager.requestCount).toBe(2));
+		await env.lockManager.waitForRequests(2);
 		controller.abort(new Error('cancelled'));
 
 		await expect(pending).rejects.toThrow('cancelled');
@@ -251,20 +210,10 @@ describe('OAuthUserAgent', () => {
 		env.mockFetch.mockImplementation(async (input) => {
 			const req = asRequest(input);
 			if (req.url === `${TEST_ISSUER}/oauth/token`) {
-				return Response.json({
-					access_token: 'tok-2',
-					refresh_token: 'ref-2',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: 'tok-2', refresh_token: 'ref-2' });
 			}
 			pdsCalls++;
-			return new Response(null, {
-				status: 401,
-				headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
-			});
+			return makeInvalidTokenResponse();
 		});
 
 		const stream = new ReadableStream<Uint8Array>({

@@ -84,9 +84,9 @@ describe('store: sessions', () => {
 	});
 
 	it('keeps unpersisted sessions in memory on write failure without broadcasting them', async () => {
-		const received: unknown[] = [];
+		const received = Promise.withResolvers<unknown>();
 		const peer = new BroadcastChannel(`${env.storagePrefix}:sync`);
-		peer.addEventListener('message', (ev) => received.push(ev.data));
+		peer.addEventListener('message', (ev) => received.resolve(ev.data), { once: true });
 
 		try {
 			const session = await makeSession({ access: 'mem-only' });
@@ -96,9 +96,10 @@ describe('store: sessions', () => {
 			expect(readSessionRecord(TEST_DID)?.value.token.access).toBe('mem-only');
 			expect(listSessionKeys()).toEqual([TEST_DID]);
 
-			// allow any microtasks/broadcasts to flush
-			await new Promise((r) => setTimeout(r, 20));
-			expect(received).toEqual([]);
+			// messages arrive in order, so the first one would be about the failed write
+			env.localStore.failWrites = false;
+			writeSessionRecord(OTHER_DID, session);
+			expect(await received.promise).toMatchObject({ key: OTHER_DID });
 		} finally {
 			peer.close();
 		}
@@ -156,14 +157,23 @@ describe('store: sessions', () => {
 describe('store: BroadcastChannel sync', () => {
 	it('ingests newer revisions from peer tabs, ignores stale/equal/invalid messages, and handles deletions', async () => {
 		const watched: Did[] = [];
-		const unwatch = watchSessions((sub) => watched.push(sub));
+		let notified = Promise.withResolvers<void>();
+		const unwatch = watchSessions((sub) => {
+			watched.push(sub);
+			notified.resolve();
+		});
+		const resetWatcher = () => {
+			watched.length = 0;
+			notified = Promise.withResolvers<void>();
+		};
+
 		const peer = new BroadcastChannel(`${env.storagePrefix}:sync`);
 
 		try {
 			const base = await makeSession({ access: 'v1' });
 			writeSessionRecord(TEST_DID, base);
 			const baseRev = readSessionRecord(TEST_DID)!.revision;
-			watched.length = 0;
+			resetWatcher();
 
 			// invalid messages are ignored
 			postChannelMessage(peer, null);
@@ -184,11 +194,8 @@ describe('store: BroadcastChannel sync', () => {
 				revision: baseRev,
 			});
 
-			await new Promise((r) => setTimeout(r, 20));
-			expect(readSessionRecord(TEST_DID)?.value.token.access).toBe('v1');
-			expect(watched).toEqual([]);
-
-			// newer revision wins over stale localStorage view and notifies watchers
+			// newer revision wins over stale localStorage view and notifies watchers. messages arrive in order, so
+			// a single notification means that all of the above were ignored
 			const newerSession: Session = { ...base, token: { ...base.token, access: 'v2-from-peer' } };
 			const nextRev = baseRev + 50;
 			postChannelMessage(peer, {
@@ -198,20 +205,18 @@ describe('store: BroadcastChannel sync', () => {
 				revision: nextRev,
 			});
 
-			await vi.waitFor(() => {
-				expect(readSessionRecord(TEST_DID)?.value.token.access).toBe('v2-from-peer');
-			});
+			await notified.promise;
+			expect(readSessionRecord(TEST_DID)?.value.token.access).toBe('v2-from-peer');
 			expect(readSessionRecord(TEST_DID)?.revision).toBe(nextRev);
 			expect(watched).toEqual([TEST_DID]);
 
 			// delete broadcast clears observedSessions and notifies watchers
 			env.localStore.removeItem(`${env.storagePrefix}:sessions:${TEST_DID}`);
-			watched.length = 0;
+			resetWatcher();
 			postChannelMessage(peer, { store: 'sessions', key: TEST_DID, envelope: null, revision: 0 });
 
-			await vi.waitFor(() => {
-				expect(readSessionRecord(TEST_DID)).toBeUndefined();
-			});
+			await notified.promise;
+			expect(readSessionRecord(TEST_DID)).toBeUndefined();
 			expect(watched).toEqual([TEST_DID]);
 		} finally {
 			unwatch();

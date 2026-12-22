@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import {
 	CLIENT_ID,
@@ -6,7 +6,9 @@ import {
 	TEST_DID,
 	TEST_ISSUER,
 	asRequest,
+	holdTimeout,
 	makeSession,
+	makeTokenResponse,
 	postChannelMessage,
 	useTestEnv,
 } from './_test-util/harness.ts';
@@ -20,9 +22,58 @@ import {
 	signOut,
 	storeSession,
 } from './sessions.ts';
-import type { Session } from './types.ts';
 
 const env = useTestEnv();
+
+/** starts a refresh that fails, and waits until it's waiting for another tab's rotation */
+const startLosingRefresh = async () => {
+	const stale = await makeSession({ expires_at: Date.now() - 1_000 });
+	storeSession(TEST_DID, stale);
+	env.mockFetch.mockImplementation(async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+
+	const reconcile = holdTimeout(2_000);
+	const refresh = getSession(TEST_DID);
+	await reconcile.started;
+
+	const rotated = {
+		value: { ...stale, token: { ...stale.token, access: 'peer-access', refresh: 'peer-ref' } },
+		expiresAt: null,
+		revision: Date.now() + 10_000,
+	};
+
+	return { refresh, rotated, release: reconcile.release };
+};
+
+/** starts a refresh of `ref-1` into `ref-2`, and waits until the server is about to respond */
+const startGatedRefresh = async () => {
+	const stale = await makeSession({ refresh: 'ref-1', expires_at: Date.now() - 1_000 });
+	storeSession(TEST_DID, stale);
+
+	const entered = Promise.withResolvers<void>();
+	const gate = Promise.withResolvers<void>();
+	const revokedTokens: string[] = [];
+
+	env.mockFetch.mockImplementation(async (input) => {
+		const req = asRequest(input);
+		switch (req.url) {
+			case `${TEST_ISSUER}/oauth/token`: {
+				entered.resolve();
+				await gate.promise;
+				return makeTokenResponse({ access_token: 'new-access', refresh_token: 'ref-2' });
+			}
+			case `${TEST_ISSUER}/oauth/revoke`: {
+				revokedTokens.push(new URLSearchParams(await req.text()).get('token')!);
+				return new Response(null, { status: 200 });
+			}
+		}
+		throw new Error(`unexpected fetch: ${req.url}`);
+	});
+
+	const refresh = getSession(TEST_DID);
+	await entered.promise;
+
+	return { stale, refresh, release: () => gate.resolve(), revokedTokens };
+};
 
 describe('sessions', () => {
 	describe('getStoredSession, storeSession, deleteStoredSession, listStoredSessions', () => {
@@ -79,14 +130,7 @@ describe('sessions', () => {
 				// 1ms past the 60s buffer triggers refresh
 				vi.advanceTimersByTime(1);
 				env.mockFetch.mockResolvedValueOnce(
-					Response.json({
-						access_token: 'refreshed-tok',
-						refresh_token: 'ref-2',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: TEST_DID,
-						expires_in: 3600,
-					}),
+					makeTokenResponse({ access_token: 'refreshed-tok', refresh_token: 'ref-2' }),
 				);
 
 				const refreshed = await getSession(TEST_DID);
@@ -108,14 +152,7 @@ describe('sessions', () => {
 			let refreshCalls = 0;
 			env.mockFetch.mockImplementation(async () => {
 				refreshCalls++;
-				await new Promise((r) => setTimeout(r, 20));
-				return Response.json({
-					access_token: 'new-access',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: 'new-access' });
 			});
 
 			const [r1, r2, r3] = await Promise.all([
@@ -141,15 +178,7 @@ describe('sessions', () => {
 			let refreshCalls = 0;
 			env.mockFetch.mockImplementation(async () => {
 				refreshCalls++;
-				await new Promise((r) => setTimeout(r, 20));
-				return Response.json({
-					access_token: 'tok-2',
-					refresh_token: 'ref-2',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: 'tok-2', refresh_token: 'ref-2' });
 			});
 
 			const [a, b] = await Promise.all([
@@ -181,14 +210,7 @@ describe('sessions', () => {
 			env.mockFetch.mockImplementationOnce(async () => {
 				refreshEntered.resolve();
 				await refreshGate.promise;
-				return Response.json({
-					access_token: 'tok-2',
-					refresh_token: 'ref-2',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: 'tok-2', refresh_token: 'ref-2' });
 			});
 
 			const first = getSession(TEST_DID);
@@ -241,147 +263,49 @@ describe('sessions', () => {
 			await expect(waiting).rejects.toThrow(TokenRefreshError);
 		});
 
-		it('reconciles invalid_grant via BroadcastChannel and via final storage check on timeout', async () => {
-			const stale = await makeSession({
-				access: 'old-access',
-				refresh: 'spent-ref',
-				expires_at: Date.now() - 1_000,
-			});
-			storeSession(TEST_DID, stale);
+		describe('when the refresh token was already spent', () => {
+			it('adopts a rotation as soon as another tab broadcasts it', async () => {
+				const { refresh, rotated } = await startLosingRefresh();
 
-			// case 1: another tab broadcasts a newer revision
-			env.mockFetch.mockImplementationOnce(async () => {
 				const peer = new BroadcastChannel(`${env.storagePrefix}:sync`);
-				setTimeout(() => {
-					const rotated: Session = {
-						...stale,
-						token: {
-							...stale.token,
-							access: 'peer-access',
-							refresh: 'peer-ref',
-							expires_at: Date.now() + 300_000,
-						},
-					};
-					const rev = Date.now() + 10_000;
-					postChannelMessage(peer, {
-						store: 'sessions',
-						key: TEST_DID,
-						envelope: { value: rotated, expiresAt: null, revision: rev },
-						revision: rev,
-					});
-					peer.close();
-				}, 20);
+				postChannelMessage(peer, {
+					store: 'sessions',
+					key: TEST_DID,
+					envelope: rotated,
+					revision: rotated.revision,
+				});
 
-				return Response.json({ error: 'invalid_grant' }, { status: 400 });
+				expect((await refresh).token.access).toBe('peer-access');
+				peer.close();
 			});
 
-			const reconciled = await getSession(TEST_DID);
-			expect(reconciled.token.access).toBe('peer-access');
+			it('finds a rotation that landed in storage without a broadcast', async () => {
+				const { refresh, rotated, release } = await startLosingRefresh();
 
-			// case 2: rotation landed in localStorage without a broadcast, found on reconcile timeout
-			const stale2 = await makeSession({
-				access: 'old-2',
-				refresh: 'spent-2',
-				expires_at: Date.now() - 1_000,
+				env.localStore.setItem(`${env.storagePrefix}:sessions:${TEST_DID}`, JSON.stringify(rotated));
+				release();
+
+				expect((await refresh).token.access).toBe('peer-access');
 			});
-			storeSession(TEST_DID, stale2);
 
-			vi.useFakeTimers();
-			try {
-				const fetchDone = Promise.withResolvers<void>();
-				env.mockFetch.mockImplementationOnce(async () => {
-					fetchDone.resolve();
-					return Response.json({ error: 'invalid_grant' }, { status: 400 });
-				});
+			it('fails every caller without retrying once the grant turns out revoked, until reauthorized', async () => {
+				const { refresh, release } = await startLosingRefresh();
+				const queued = [refresh, getSession(TEST_DID), getSession(TEST_DID)];
+				release();
 
-				const promise = getSession(TEST_DID);
-				await fetchDone.promise;
-				await vi.advanceTimersByTimeAsync(500);
-
-				const silent: Session = {
-					...stale2,
-					token: { ...stale2.token, access: 'silent-access', refresh: 'silent-ref' },
-				};
-				env.localStore.setItem(
-					`${env.storagePrefix}:sessions:${TEST_DID}`,
-					JSON.stringify({ value: silent, expiresAt: null, revision: Date.now() + 20_000 }),
-				);
-
-				await vi.advanceTimersByTimeAsync(1_500);
-				expect((await promise).token.access).toBe('silent-access');
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-		it('throws TokenRefreshError with cause after reconcile timeout when invalid_grant is a genuine revocation', async () => {
-			const stale = await makeSession({ expires_at: Date.now() - 1_000 });
-			storeSession(TEST_DID, stale);
-
-			vi.useFakeTimers();
-			try {
-				const fetchDone = Promise.withResolvers<void>();
-				env.mockFetch.mockImplementationOnce(async () => {
-					fetchDone.resolve();
-					return Response.json({ error: 'invalid_grant' }, { status: 400 });
-				});
-
-				const promise = getSession(TEST_DID);
-				// attach rejection handler before advancing timers so Node doesn't warn about unhandled rejection
-				const caught = promise.catch((err) => err);
-				await fetchDone.promise;
-				await vi.advanceTimersByTimeAsync(2_000);
-
-				const err = await caught;
-				expect(err).toBeInstanceOf(TokenRefreshError);
-				expect(err.sub).toBe(TEST_DID);
-				expect(err.cause).toBeInstanceOf(OAuthResponseError);
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-		it('fails queued and later callers without refreshing again once a grant is revoked, until reauthorized', async () => {
-			const stale = await makeSession({ expires_at: Date.now() - 1_000 });
-			storeSession(TEST_DID, stale);
-
-			vi.useFakeTimers();
-			try {
-				const fetchDone = Promise.withResolvers<void>();
-				env.mockFetch.mockImplementation(async () => {
-					fetchDone.resolve();
-					return Response.json({ error: 'invalid_grant' }, { status: 400 });
-				});
-
-				const caught = Promise.all(
-					Array.from({ length: 3 }, () => getSession(TEST_DID).catch((err: unknown) => err)),
-				);
-				await fetchDone.promise;
-				// enough for a single reconcile wait
-				await vi.advanceTimersByTimeAsync(2_000);
-
-				const errors = [...(await caught), await getSession(TEST_DID).catch((err: unknown) => err)];
-				for (const err of errors) {
-					expect(err).toBeInstanceOf(TokenRefreshError);
-					expect(err).toHaveProperty('cause', expect.any(OAuthResponseError));
+				const results = await Promise.allSettled(queued);
+				results.push(...(await Promise.allSettled([getSession(TEST_DID)])));
+				for (const result of results) {
+					assert(result.status === 'rejected');
+					expect(result.reason).toBeInstanceOf(TokenRefreshError);
+					expect(result.reason).toMatchObject({ sub: TEST_DID, cause: expect.any(OAuthResponseError) });
 				}
 				expect(env.mockFetch).toHaveBeenCalledTimes(1);
 
 				storeSession(TEST_DID, await makeSession({ expires_at: Date.now() - 1_000 }));
-				env.mockFetch.mockImplementation(async () =>
-					Response.json({
-						access_token: 'reauth-access',
-						refresh_token: 'reauth-ref',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: TEST_DID,
-						expires_in: 3600,
-					}),
-				);
+				env.mockFetch.mockImplementation(async () => makeTokenResponse({ access_token: 'reauth-access' }));
 				expect((await getSession(TEST_DID)).token.access).toBe('reauth-access');
-			} finally {
-				vi.useRealTimers();
-			}
+			});
 		});
 
 		it('propagates non-invalid_grant OAuth errors immediately without reconciling', async () => {
@@ -393,132 +317,32 @@ describe('sessions', () => {
 		});
 
 		it('does not resurrect a session signed out mid-refresh and revokes the newly minted token', async () => {
-			const stale = await makeSession({
-				access: 'old-access',
-				refresh: 'ref-1',
-				expires_at: Date.now() - 1_000,
-			});
-			storeSession(TEST_DID, stale);
-
-			const refreshEntered = Promise.withResolvers<void>();
-			const tokenGate = Promise.withResolvers<void>();
-			const revokedTokens: string[] = [];
-
-			env.mockFetch.mockImplementation(async (input) => {
-				const req = asRequest(input);
-				if (req.url === `${TEST_ISSUER}/oauth/token`) {
-					refreshEntered.resolve();
-					await tokenGate.promise;
-					return Response.json({
-						access_token: 'new-access',
-						refresh_token: 'ref-2',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: TEST_DID,
-						expires_in: 3600,
-					});
-				}
-				if (req.url === `${TEST_ISSUER}/oauth/revoke`) {
-					const token = new URLSearchParams(await req.text()).get('token');
-					if (token !== null) {
-						revokedTokens.push(token);
-					}
-					return new Response(null, { status: 200 });
-				}
-				throw new Error(`unexpected fetch: ${req.url}`);
-			});
-
-			const refreshPromise = getSession(TEST_DID);
-			await refreshEntered.promise;
+			const { refresh, release, revokedTokens } = await startGatedRefresh();
 
 			const signOutPromise = signOut(TEST_DID);
 			expect(getStoredSession(TEST_DID)).toBeUndefined();
 
-			tokenGate.resolve();
+			release();
 
-			await expect(refreshPromise).rejects.toThrow(TokenRefreshError);
+			await expect(refresh).rejects.toThrow(TokenRefreshError);
 			await signOutPromise;
 			expect(getStoredSession(TEST_DID)).toBeUndefined();
 			expect(revokedTokens.toSorted()).toEqual(['ref-1', 'ref-2']);
 		});
 
-		it('does not clobber a session replaced mid-refresh, revoking only if the DPoP key changed', async () => {
-			// case 1: reauthorization with a different DPoP key -> revokes our superseded token
-			const stale1 = await makeSession({ access: 'old-1', refresh: 'ref-1', expires_at: Date.now() - 1_000 });
-			storeSession(TEST_DID, stale1);
+		it.each([
+			['revoking the new grant when that session has its own DPoP key', true],
+			['keeping the new grant when that session shares its DPoP key', false],
+		])('does not clobber a session replaced mid-refresh, %s', async (_name, hasOwnKey) => {
+			const { stale, refresh, release, revokedTokens } = await startGatedRefresh();
 
-			const entered1 = Promise.withResolvers<void>();
-			const gate1 = Promise.withResolvers<void>();
-			const revokedTokens: string[] = [];
+			const replacement = await makeSession({ access: 'newer-access', refresh: 'newer-ref' });
+			storeSession(TEST_DID, hasOwnKey ? replacement : { ...replacement, dpopKey: stale.dpopKey });
+			release();
 
-			env.mockFetch.mockImplementation(async (input) => {
-				const req = asRequest(input);
-				if (req.url === `${TEST_ISSUER}/oauth/token`) {
-					entered1.resolve();
-					await gate1.promise;
-					return Response.json({
-						access_token: 'superseded-access',
-						refresh_token: 'superseded-ref',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: TEST_DID,
-						expires_in: 3600,
-					});
-				}
-				if (req.url === `${TEST_ISSUER}/oauth/revoke`) {
-					const token = new URLSearchParams(await req.text()).get('token');
-					if (token !== null) {
-						revokedTokens.push(token);
-					}
-					return new Response(null, { status: 200 });
-				}
-				throw new Error(`unexpected fetch: ${req.url}`);
-			});
-
-			const p1 = getSession(TEST_DID);
-			await entered1.promise;
-
-			const reauthorized = await makeSession({ access: 'reauth-access', refresh: 'reauth-ref' });
-			storeSession(TEST_DID, reauthorized);
-
-			gate1.resolve();
-			const res1 = await p1;
-			expect(res1.token.access).toBe('reauth-access');
-			expect(getStoredSession(TEST_DID)?.token.access).toBe('reauth-access');
-			expect(revokedTokens).toEqual(['superseded-ref']);
-
-			// case 2: replaced mid-refresh with the SAME DPoP key -> does NOT revoke
-			revokedTokens.length = 0;
-			const stale2 = await makeSession({ access: 'old-2', refresh: 'ref-2', expires_at: Date.now() - 1_000 });
-			storeSession(TEST_DID, stale2);
-
-			const entered2 = Promise.withResolvers<void>();
-			const gate2 = Promise.withResolvers<void>();
-			env.mockFetch.mockImplementationOnce(async () => {
-				entered2.resolve();
-				await gate2.promise;
-				return Response.json({
-					access_token: 'raced-access',
-					refresh_token: 'raced-ref',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
-			});
-
-			const p2 = getSession(TEST_DID);
-			await entered2.promise;
-
-			storeSession(TEST_DID, {
-				...stale2,
-				token: { ...stale2.token, access: 'same-key-newer', expires_at: Date.now() + 300_000 },
-			});
-
-			gate2.resolve();
-			const res2 = await p2;
-			expect(res2.token.access).toBe('same-key-newer');
-			expect(revokedTokens).toEqual([]);
+			expect((await refresh).token.access).toBe('newer-access');
+			expect(getStoredSession(TEST_DID)?.token.access).toBe('newer-access');
+			expect(revokedTokens).toEqual(hasOwnKey ? ['ref-2'] : []);
 		});
 	});
 

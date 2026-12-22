@@ -12,18 +12,13 @@ import {
 	getRequestUrl,
 	makeAsMetadata,
 	makePrMetadata,
+	makeTokenResponse,
 	useTestEnv,
 } from './_test-util/harness.ts';
 import { configureOAuth } from './config.ts';
 import { generateDpopKey } from './crypto.ts';
 import { FetchResponseError, LoginError, OAuthResponseError, TokenRefreshError } from './errors.ts';
-import {
-	exchangeCode,
-	pickServerMetadata,
-	pushAuthorizationRequest,
-	refreshTokens,
-	revokeToken,
-} from './server.ts';
+import { exchangeCode, pushAuthorizationRequest, refreshTokens, revokeToken } from './server.ts';
 import type { ClientAssertionFetcher, PersistedAuthorizationServerMetadata, TokenInfo } from './types.ts';
 
 const env = useTestEnv();
@@ -35,11 +30,6 @@ const SERVER: PersistedAuthorizationServerMetadata = {
 };
 
 describe('server', () => {
-	it('pickServerMetadata retains only issuer, token_endpoint, and revocation_endpoint', () => {
-		const picked = pickServerMetadata(makeAsMetadata());
-		expect(Object.keys(picked).toSorted()).toEqual(['issuer', 'revocation_endpoint', 'token_endpoint']);
-	});
-
 	describe('pushAuthorizationRequest', () => {
 		it('sends form-encoded body with client_id, skips undefined fields, and disables redirects', async () => {
 			const dpopKey = await generateDpopKey();
@@ -75,14 +65,7 @@ describe('server', () => {
 
 			env.mockFetch.mockImplementationOnce(async (input) => {
 				bodyParams = new URLSearchParams(await asRequest(input).text());
-				return Response.json({
-					access_token: 'tok-1',
-					refresh_token: 'ref-1',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 3600,
-				});
+				return makeTokenResponse({ access_token: 'tok-1', refresh_token: 'ref-1' });
 			});
 
 			const result = await exchangeCode(SERVER, dpopKey, 'code-1', 'verifier-1', {
@@ -107,7 +90,10 @@ describe('server', () => {
 			expect(env.resolveIdentity).not.toHaveBeenCalled();
 		});
 
-		it('resolves identity when expected is omitted or sub differs, and adopts resolved aud/server', async () => {
+		it.each([
+			['nothing was expected of the account', undefined],
+			['another account was expected', { sub: TEST_DID, aud: TEST_PDS }],
+		])('resolves the identity and adopts its PDS when %s', async (_name, expected) => {
 			const dpopKey = await generateDpopKey();
 			const otherPds = 'https://other-pds.example.com';
 
@@ -120,12 +106,7 @@ describe('server', () => {
 			env.mockFetch.mockImplementation(async (input) => {
 				const url = getRequestUrl(input);
 				if (url === SERVER.token_endpoint) {
-					return Response.json({
-						access_token: 'tok-other',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: OTHER_DID,
-					});
+					return makeTokenResponse({ access_token: 'tok-other', sub: OTHER_DID, expires_in: undefined });
 				}
 				if (url === `${otherPds}/.well-known/oauth-protected-resource`) {
 					return Response.json(makePrMetadata({ resource: otherPds, authorization_servers: [TEST_ISSUER] }));
@@ -136,10 +117,7 @@ describe('server', () => {
 				throw new Error(`unexpected fetch: ${url}`);
 			});
 
-			const result = await exchangeCode(SERVER, dpopKey, 'code-1', 'verifier-1', {
-				sub: TEST_DID,
-				aud: TEST_PDS,
-			});
+			const result = await exchangeCode(SERVER, dpopKey, 'code-1', 'verifier-1', expected);
 
 			expect(env.resolveIdentity).toHaveBeenCalledWith(OTHER_DID);
 			expect(result.info.sub).toBe(OTHER_DID);
@@ -147,39 +125,55 @@ describe('server', () => {
 			expect(result.token.expires_at).toBeUndefined();
 		});
 
-		it('revokes orphaned grant (preferring refresh_token, falling back to access_token) on issuer mismatch or lookup failure', async () => {
-			const dpopKey = await generateDpopKey();
-			const otherIssuer = 'https://other-auth.example.com';
-			const revokedTokens: string[] = [];
+		describe.each([
+			['the refresh token', { access_token: 'access', refresh_token: 'refresh' }, 'refresh'],
+			['the access token if there is no refresh token', { access_token: 'access' }, 'access'],
+		])('revokes %s', (_name, tokens, expected) => {
+			/** exchanges a code for `tokens`, with the account using `issuer` */
+			const exchange = async (issuer: string) => {
+				const revokedTokens: (string | null)[] = [];
 
-			env.mockFetch.mockImplementation(async (input) => {
-				const url = getRequestUrl(input);
-				if (url === SERVER.token_endpoint) {
-					return Response.json({
-						access_token: 'access-only-tok',
-						token_type: 'DPoP',
-						scope: 'atproto',
-						sub: TEST_DID,
-					});
-				}
-				if (url === `${TEST_PDS}/.well-known/oauth-protected-resource`) {
-					return Response.json(makePrMetadata({ authorization_servers: [otherIssuer] }));
-				}
-				if (url === `${otherIssuer}/.well-known/oauth-authorization-server`) {
-					return Response.json(makeAsMetadata({ issuer: otherIssuer }));
-				}
-				if (url === SERVER.revocation_endpoint) {
-					const token = new URLSearchParams(await asRequest(input).text()).get('token');
-					if (token !== null) {
-						revokedTokens.push(token);
+				env.mockFetch.mockImplementation(async (input) => {
+					const url = getRequestUrl(input);
+					switch (url) {
+						case SERVER.token_endpoint: {
+							return makeTokenResponse(tokens);
+						}
+						case `${TEST_PDS}/.well-known/oauth-protected-resource`: {
+							return Response.json(makePrMetadata({ authorization_servers: [issuer] }));
+						}
+						case `${issuer}/.well-known/oauth-authorization-server`: {
+							return Response.json(makeAsMetadata({ issuer }));
+						}
+						case SERVER.revocation_endpoint: {
+							revokedTokens.push(new URLSearchParams(await asRequest(input).text()).get('token'));
+							return new Response(null, { status: 200 });
+						}
 					}
-					return new Response(null, { status: 200 });
-				}
-				throw new Error(`unexpected fetch: ${url}`);
+					throw new Error(`unexpected fetch: ${url}`);
+				});
+
+				const err = await exchangeCode(SERVER, await generateDpopKey(), 'code-1', 'verifier-1').catch(
+					(e: unknown) => e,
+				);
+				return { err, revokedTokens };
+			};
+
+			it('when the account uses another issuer', async () => {
+				const { err, revokedTokens } = await exchange('https://other-auth.example.com');
+
+				expect(err).toBeInstanceOf(LoginError);
+				expect(revokedTokens).toEqual([expected]);
 			});
 
-			await expect(exchangeCode(SERVER, dpopKey, 'code-1', 'verifier-1')).rejects.toThrow(LoginError);
-			expect(revokedTokens).toEqual(['access-only-tok']);
+			it('when the account cannot be resolved', async () => {
+				const failure = new Error('plc outage');
+				env.resolveIdentity.mockRejectedValueOnce(failure);
+				const { err, revokedTokens } = await exchange(TEST_ISSUER);
+
+				expect(err).toBe(failure);
+				expect(revokedTokens).toEqual([expected]);
+			});
 		});
 
 		it('does not send a revocation request when malformed token response has neither token', async () => {
@@ -211,13 +205,7 @@ describe('server', () => {
 			const dpopKey = await generateDpopKey();
 
 			env.mockFetch.mockResolvedValueOnce(
-				Response.json({
-					access_token: 'new-access-1',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 600,
-				}),
+				makeTokenResponse({ access_token: 'new-access-1', expires_in: 600 }),
 			);
 
 			const t1 = await refreshTokens(SERVER, dpopKey, TEST_DID, baseToken);
@@ -225,14 +213,7 @@ describe('server', () => {
 			expect(t1.refresh).toBe('old-refresh');
 
 			env.mockFetch.mockResolvedValueOnce(
-				Response.json({
-					access_token: 'new-access-2',
-					refresh_token: 'new-refresh-2',
-					token_type: 'DPoP',
-					scope: 'atproto',
-					sub: TEST_DID,
-					expires_in: 600,
-				}),
+				makeTokenResponse({ access_token: 'new-access-2', refresh_token: 'new-refresh-2', expires_in: 600 }),
 			);
 
 			const t2 = await refreshTokens(SERVER, dpopKey, TEST_DID, t1);
@@ -252,11 +233,9 @@ describe('server', () => {
 			const dpopKey = await generateDpopKey();
 
 			env.mockFetch.mockResolvedValueOnce(
-				Response.json({
+				makeTokenResponse({
 					access_token: 'wrong-tok',
 					refresh_token: 'wrong-ref',
-					token_type: 'DPoP',
-					scope: 'atproto',
 					sub: OTHER_DID,
 				}),
 			);

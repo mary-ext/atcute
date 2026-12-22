@@ -32,6 +32,9 @@
 		"@atcute/multibase": "workspace:^",
 		"@atcute/uint8array": "workspace:^"
 	},
+	"devDependencies": {
+		"@atcute/oauth-crypto": "workspace:^"
+	},
 	"peerDependencies": {
 		"@atcute/identity-resolver": "^3.0.0",
 		"@atcute/lexicons": "^3.0.0"

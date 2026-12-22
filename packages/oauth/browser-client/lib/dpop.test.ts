@@ -391,29 +391,22 @@ describe('dpopFetch', () => {
 			const sign = createDpopProofSigner(jwk);
 			const noNonceOrigin = 'https://no-nonce.example.com';
 
-			let inFlight = 0;
-			let maxConcurrent = 0;
-
-			env.mockFetch.mockImplementation(async () => {
-				inFlight++;
-				maxConcurrent = Math.max(maxConcurrent, inFlight);
-				await new Promise((r) => setTimeout(r, 20));
-				inFlight--;
-				return Response.json({ ok: true });
-			});
-
-			const first = await dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/init`);
-			expect(first.status).toBe(200);
+			env.mockFetch.mockImplementation(async () => Response.json({ ok: true }));
+			await dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/init`);
 			expect(getDpopNonce(noNonceOrigin)?.value).toBe('');
 
-			maxConcurrent = 0;
-			await Promise.all([
-				dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/a`),
-				dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/b`),
-				dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/c`),
-			]);
+			const hung = Promise.withResolvers<Response>();
+			env.mockFetch.mockImplementation(async (input) => {
+				return asRequest(input).url.endsWith('/a') ? await hung.promise : Response.json({ ok: true });
+			});
+			const first = dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/a`);
 
-			expect(maxConcurrent).toBe(3);
+			// these get through while the first one is still pending
+			await dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/b`);
+			await dpopFetch(sign, 'resource-server', `${noNonceOrigin}/xrpc/c`);
+
+			hung.resolve(Response.json({ ok: true }));
+			await first;
 		});
 
 		it('preserves a known nonce when a transient response omits dpop-nonce', async () => {

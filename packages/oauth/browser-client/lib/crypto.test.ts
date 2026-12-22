@@ -1,5 +1,4 @@
-import { fromBase64Url } from '@atcute/multibase';
-import { encodeUtf8 } from '@atcute/uint8array';
+import { verifyDpopProof } from '@atcute/oauth-crypto';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +14,7 @@ import {
 describe('crypto', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
 	});
 
 	it('generates base64url random strings of expected length without padding', () => {
@@ -76,21 +76,9 @@ describe('crypto', () => {
 		expect(typeof payload.iat).toBe('number');
 		expect(typeof payload.jti).toBe('string');
 
-		// verify cryptographic signature using WebCrypto
-		const publicKey = await crypto.subtle.importKey(
-			'jwk',
-			header.jwk,
-			{ name: 'ECDSA', namedCurve: 'P-256' },
-			false,
-			['verify'],
-		);
-		const valid = await crypto.subtle.verify(
-			{ name: 'ECDSA', hash: 'SHA-256' },
-			publicKey,
-			fromBase64Url(parts[2]!),
-			encodeUtf8(`${parts[0]}.${parts[1]}`),
-		);
-		expect(valid).toBe(true);
+		await expect(
+			verifyDpopProof(jwt, { method: 'POST', url: 'https://pds.example.com/xrpc/test' }),
+		).resolves.toBeDefined();
 	});
 
 	it('omits optional nonce/ath claims when undefined and produces unique jti per proof', async () => {
@@ -105,34 +93,24 @@ describe('crypto', () => {
 		expect(p1.jti).not.toBe(p2.jti);
 	});
 
-	it('re-imports keys cleanly after the internal CryptoKey cache evicts', async () => {
-		const firstJwk = await generateDpopKey();
+	it('caches imported keys, importing them again once evicted', async () => {
+		const jwk = await generateDpopKey();
+		// what comes back from localStorage is another object
+		const signWithCopy = () => createDpopProofSigner({ ...jwk })('GET', 'https://pds.example.com/xrpc/test');
+		const importKey = vi.spyOn(crypto.subtle, 'importKey');
 
-		// generate >32 keys to trigger keyCache eviction
+		await signWithCopy();
+		expect(importKey).not.toHaveBeenCalled();
+
 		for (let idx = 0; idx < 35; idx++) {
 			await generateDpopKey();
 		}
 
-		// creating a fresh signer for the evicted key re-imports from JWK and signs validly
-		const sign = createDpopProofSigner(JSON.parse(JSON.stringify(firstJwk)));
-		const jwt = await sign('GET', 'https://pds.example.com/xrpc/test');
-		const parts = jwt.split('.');
-		const header = decodeJwtSegment(parts[0]!);
-
-		const publicKey = await crypto.subtle.importKey(
-			'jwk',
-			header.jwk,
-			{ name: 'ECDSA', namedCurve: 'P-256' },
-			false,
-			['verify'],
-		);
-		const valid = await crypto.subtle.verify(
-			{ name: 'ECDSA', hash: 'SHA-256' },
-			publicKey,
-			fromBase64Url(parts[2]!),
-			encodeUtf8(`${parts[0]}.${parts[1]}`),
-		);
-		expect(valid).toBe(true);
+		const jwt = await signWithCopy();
+		expect(importKey).toHaveBeenCalledOnce();
+		await expect(
+			verifyDpopProof(jwt, { method: 'GET', url: 'https://pds.example.com/xrpc/test' }),
+		).resolves.toBeDefined();
 	});
 
 	it('throws a descriptive error when crypto.subtle is unavailable', async () => {
