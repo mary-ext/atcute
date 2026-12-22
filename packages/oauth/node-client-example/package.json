@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "bun run --hot src/index.ts",
+		"dev": "bun run --hot lib/index.ts",
 		"setup:env": "bun run scripts/setup-env.ts"
 	},
 	"dependencies": {

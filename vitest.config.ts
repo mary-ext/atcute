@@ -58,13 +58,11 @@ const workspaceSource = (): Plugin => {
 					: resolveExports(pkg.manifest, id, options);
 
 				for (const target of targets ?? []) {
-					for (const srcDir of ['lib', 'src']) {
-						const source = target.replace(/^\.\/dist\//, `${srcDir}/`).replace(/\.js$/, '.ts');
-						const file = path.join(import.meta.dirname, pkg.dir, source);
+					const source = target.replace(/^\.\/dist\//, 'lib/').replace(/\.js$/, '.ts');
+					const file = path.join(import.meta.dirname, pkg.dir, source);
 
-						if (existsSync(file)) {
-							return file;
-						}
+					if (existsSync(file)) {
+						return file;
 					}
 				}
 			},
@@ -81,7 +79,7 @@ export default defineConfig({
 	test: {
 		dir,
 		coverage: {
-			include: [`${path.relative(import.meta.dirname, dir)}/**/{lib,src}/**/*.ts`],
+			include: [`${path.relative(import.meta.dirname, dir)}/**/lib/**/*.ts`],
 			exclude: ['**/*.{test,bench}.ts', '**/_test-util/**', '**/lib/lexicons/types/**'],
 		},
 		projects: [
@@ -89,7 +87,7 @@ export default defineConfig({
 				extends: true,
 				test: {
 					name: 'node',
-					include: ['**/{lib,src}/**/*.test.ts'],
+					include: ['**/lib/**/*.test.ts'],
 					exclude: ['**/node_modules/**', '**/*.browser.test.ts', '**/xrpc-server-bun/**'],
 					pool: 'threads',
 				},

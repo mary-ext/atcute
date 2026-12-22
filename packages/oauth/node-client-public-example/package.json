@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"start": "bun run src/index.ts"
+		"start": "bun run lib/index.ts"
 	},
 	"dependencies": {
 		"@atcute/bluesky": "workspace:^",

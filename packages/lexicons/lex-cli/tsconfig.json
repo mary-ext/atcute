@@ -1,7 +1,7 @@
 {
 	"compilerOptions": {
 		"types": ["node"],
-		"rootDir": "src/",
+		"rootDir": "lib/",
 		"outDir": "dist/",
 		"esModuleInterop": true,
 		"skipLibCheck": true,
@@ -23,5 +23,5 @@
 		"declaration": true,
 		"erasableSyntaxOnly": true
 	},
-	"include": ["src"]
+	"include": ["lib"]
 }

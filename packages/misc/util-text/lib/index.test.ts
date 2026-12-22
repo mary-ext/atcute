@@ -92,7 +92,7 @@ const parseGraphemeBreakTest = (path: string): { text: string; clusters: number;
 };
 
 const conformanceCases = parseGraphemeBreakTest(
-	path.join(import.meta.dirname, '../src/unicode/data/GraphemeBreakTest.txt'),
+	path.join(import.meta.dirname, './_test-util/GraphemeBreakTest.txt'),
 );
 
 describe('Unicode GraphemeBreakTest conformance (js)', () => {
