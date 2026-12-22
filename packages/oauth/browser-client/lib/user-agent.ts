@@ -8,6 +8,10 @@ import { hasWwwAuthError } from './http.ts';
 import { type SessionGetOptions, getSession, signOut } from './sessions.ts';
 import type { Session } from './types.ts';
 
+const isSameOrigin = (url: URL, base: string): boolean => {
+	return url.origin === new URL(base).origin;
+};
+
 /** authenticated fetch handler for a user's PDS, compatible with `@atcute/client`. */
 export class OAuthUserAgent implements FetchHandlerObject {
 	#sign: DpopProofSigner;
@@ -49,6 +53,8 @@ export class OAuthUserAgent implements FetchHandlerObject {
 	 * if the PDS rejects a token that hasn't expired and the session can no longer be refreshed, the PDS's 401
 	 * response is returned instead of throwing.
 	 *
+	 * credentials are only sent to the PDS, a request for any other origin goes out without them.
+	 *
 	 * @param pathname request path relative to the PDS URL
 	 * @param init fetch RequestInit options
 	 * @returns fetch response
@@ -60,8 +66,12 @@ export class OAuthUserAgent implements FetchHandlerObject {
 		const signal = init?.signal ?? undefined;
 		let session = await this.getSession(signal ? { signal } : undefined);
 
-		const headers = new Headers(init?.headers);
 		let url = new URL(pathname, session.info.aud);
+		if (!isSameOrigin(url, session.info.aud)) {
+			return await fetch(url, init);
+		}
+
+		const headers = new Headers(init?.headers);
 		headers.set('authorization', `${session.token.type} ${session.token.access}`);
 
 		const response = await dpopFetch(this.#sign, 'resource-server', url, { ...init, headers });
@@ -91,6 +101,11 @@ export class OAuthUserAgent implements FetchHandlerObject {
 		await response.body?.cancel();
 
 		url = new URL(pathname, session.info.aud);
+		if (!isSameOrigin(url, session.info.aud)) {
+			// the account has moved to another PDS, and this is an absolute URL to the previous one
+			return await fetch(url, init);
+		}
+
 		headers.set('authorization', `${session.token.type} ${session.token.access}`);
 
 		return await dpopFetch(this.#sign, 'resource-server', url, { ...init, headers });

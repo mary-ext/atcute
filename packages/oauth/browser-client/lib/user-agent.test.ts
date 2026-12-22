@@ -260,6 +260,41 @@ describe('OAuthUserAgent', () => {
 		expect(seenJwkX).not.toBe(initial.dpopKey.x);
 	});
 
+	it.each(['https://other.example.com/blob', '//other.example.com/blob'])(
+		'keeps credentials from the other origin in %s',
+		async (url) => {
+			const session = await makeSession({ access: 'tok-1' });
+			storeSession(TEST_DID, session);
+			env.mockFetch.mockResolvedValueOnce(new Response('ok'));
+
+			const res = await new OAuthUserAgent(session).handle(url, { headers: { 'x-custom': '1' } });
+
+			expect(res.status).toBe(200);
+			const request = new Request(...env.mockFetch.mock.calls[0]!);
+			expect(request.url).toBe('https://other.example.com/blob');
+			expect([...request.headers.keys()]).toEqual(['x-custom']);
+		},
+	);
+
+	it('keeps the new token from the previous PDS after the account has moved', async () => {
+		const session = await makeSession({ access: 'tok-1' });
+		storeSession(TEST_DID, session);
+
+		env.mockFetch.mockImplementationOnce(async () => {
+			const moved = await makeSession({ access: 'tok-2' }, { aud: 'https://new-pds.example.com' });
+			storeSession(TEST_DID, moved);
+			return makeInvalidTokenResponse();
+		});
+		env.mockFetch.mockResolvedValueOnce(new Response('ok'));
+
+		await new OAuthUserAgent(session).handle(`${TEST_PDS}/xrpc/com.example.test`);
+
+		const retried = new Request(...env.mockFetch.mock.calls[1]!);
+		expect(retried.url).toBe(`${TEST_PDS}/xrpc/com.example.test`);
+		expect(retried.headers.has('authorization')).toBe(false);
+		expect(retried.headers.has('dpop')).toBe(false);
+	});
+
 	it('forwards AbortSignal from init to getSession', async () => {
 		const session = await makeSession();
 		storeSession(TEST_DID, session);
