@@ -7,13 +7,16 @@ import type { DidKeyString, PrivateKey, PrivateKeyExportable, PublicKey, VerifyO
 import { uncompressP256Point } from '../utils-p256.ts';
 import {
 	P256_CURVE_ORDER,
+	assertType,
 	assertUnreachable,
 	checkKeypairRelationship,
 	compressPoint,
 	deriveEcPublicKeyFromPrivateKey,
 	extractEcPrivateScalar,
+	isCompressedPoint,
 	isSignatureNormalized,
 	isUncompressedPoint,
+	isValidPrivateScalar,
 	normalizeSignature,
 	toMultikey,
 } from '../utils.ts';
@@ -40,7 +43,13 @@ const importPublicKey = async (
 	extractable: boolean,
 	usages: KeyUsage[],
 ): Promise<CryptoKey> => {
-	if (IS_COMPRESSED_POINT_SUPPORTED === true || isUncompressedPoint(publicKeyBytes)) {
+	const isCompressed = isCompressedPoint(publicKeyBytes) && publicKeyBytes.length === 33;
+	const isUncompressed = isUncompressedPoint(publicKeyBytes) && publicKeyBytes.length === 65;
+
+	// some implementations also take hybrid points (0x06 / 0x07)
+	assertType(isCompressed || isUncompressed, `invalid p256 public key`);
+
+	if (IS_COMPRESSED_POINT_SUPPORTED === true || isUncompressed) {
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion
 		return crypto.subtle.importKey('raw', publicKeyBytes as BufferSource, ECDSA_ALG, extractable, usages);
 	}
@@ -106,6 +115,13 @@ const PKCS8_PRIVATE_KEY_PREFIX = Uint8Array.from([
 	/**********/ ...[/* INT */ 0x02, /* len */ 0x01, /* 1 */ 0x01],
 	/**********/ ...[/* OCT_STR */ 0x04, /* len: 32 */ 0x20 /* ... */],
 ]);
+
+const wrapPrivateKey = (privateKeyBytes: Uint8Array): Uint8Array<ArrayBuffer> => {
+	// the prefix assumes 32 bytes, and some implementations ignore trailing ones
+	assertType(isValidPrivateScalar(privateKeyBytes, P256_CURVE_ORDER), `invalid p256 private key`);
+
+	return concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]);
+};
 
 export class P256PublicKey implements PublicKey {
 	readonly type = 'p256';
@@ -191,7 +207,7 @@ export class P256PrivateKey extends P256PublicKey implements PrivateKey {
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<P256PrivateKey> {
-		const pkcs8 = concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]);
+		const pkcs8 = wrapPrivateKey(privateKeyBytes);
 
 		let privateKey: CryptoKey;
 		let publicKey: CryptoKey;
@@ -245,7 +261,7 @@ export class P256PrivateKeyExportable extends P256PrivateKey implements PrivateK
 		privateKeyBytes: Uint8Array,
 		publicKeyBytes?: Uint8Array,
 	): Promise<P256PrivateKeyExportable> {
-		const pkcs8 = concat([PKCS8_PRIVATE_KEY_PREFIX, privateKeyBytes]);
+		const pkcs8 = wrapPrivateKey(privateKeyBytes);
 
 		let privateKey: CryptoKey;
 		let publicKey: CryptoKey;

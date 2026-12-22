@@ -265,8 +265,12 @@ export const testKeypairBackend = (type: keyof typeof CURVES, backend: KeypairBa
 			const offCurve = uncompressed.slice();
 			offCurve[64]! ^= 0x02;
 
+			const hybrid = uncompressed.slice();
+			hybrid[0] = 0x06 + (hybrid[64]! & 1);
+
 			await expect(PublicKey.importRaw(new Uint8Array([1, 2, 3])), 'garbage').rejects.toThrow();
 			await expect(PublicKey.importRaw(offCurve), 'off-curve').rejects.toThrow();
+			await expect(PublicKey.importRaw(hybrid), 'hybrid').rejects.toThrow();
 		});
 	});
 
@@ -298,6 +302,7 @@ export const testKeypairBackend = (type: keyof typeof CURVES, backend: KeypairBa
 
 		it.each([
 			['too short', new Uint8Array(31).fill(1)],
+			['too long', new Uint8Array(33).fill(1)],
 			['zero', new Uint8Array(32)],
 			['equal to the curve order', fromBase16(order)],
 			['above the curve order', new Uint8Array(32).fill(0xff)],
