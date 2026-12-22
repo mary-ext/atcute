@@ -82,6 +82,8 @@ export const segmentize = <F>(text: string, facets: Facet<F>[] | undefined): Ric
 	};
 
 	// Process facets
+	let facetEnd = 0;
+
 	for (let idx = 0, len = facets.length; idx < len; idx++) {
 		const facet = facets[idx]!;
 
@@ -91,6 +93,13 @@ export const segmentize = <F>(text: string, facets: Facet<F>[] | undefined): Ric
 		if (byteStart > byteEnd || features.length === 0) {
 			continue;
 		}
+
+		// facets can't overlap, the first one wins
+		if (byteStart < facetEnd) {
+			continue;
+		}
+
+		facetEnd = byteEnd;
 
 		if (utf8Cursor < byteStart) {
 			const nextUtf16Cursor = advanceCursor(utf16Cursor, byteStart);

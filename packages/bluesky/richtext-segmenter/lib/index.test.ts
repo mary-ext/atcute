@@ -37,6 +37,12 @@ describe('segmentize', () => {
 			// the second facet must not take characters past its own end
 			['a facet inside another', 'hello', [facet(0, 4, 'a'), facet(2, 4, 'b')], [['hell', ['a']], ['o']]],
 			[
+				'a facet overlapping the end of another',
+				'hello',
+				[facet(0, 3, 'a'), facet(2, 5, 'b')],
+				[['hel', ['a']], ['lo']],
+			],
+			[
 				'multi-byte characters',
 				`one${FAMILY} two${FAMILY} three${FAMILY} `,
 				[facet(0, 28, 'a'), facet(29, 57, 'b'), facet(58, 88, 'c')],
