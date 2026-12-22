@@ -14,7 +14,9 @@ const _mainSchema = /*#__PURE__*/ v.query('tools.ozone.report.getStatGroupDetail
 		 *
 		 * @minimum -1
 		 */
-		queueId: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+		queueId: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(-1)]),
+		),
 		/**
 		 * Report-type stat group. Counts only the specified reasons.
 		 *
@@ -59,7 +61,7 @@ const _reportTypeBreakdownSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	totalCount: /*#__PURE__*/ v.integer(),
+	totalCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _reportTypeStatsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(
@@ -70,7 +72,7 @@ const _reportTypeStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	inboundCount: /*#__PURE__*/ v.integer(),
+	inboundCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** Fully qualified report reason. */
 	reportType: /*#__PURE__*/ v.string(),
 });

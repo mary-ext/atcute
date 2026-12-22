@@ -74,7 +74,9 @@ const _historicalStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	closureTargetMetCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetMetCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Percent of reports meeting their closure target.
 	 *
@@ -89,13 +91,17 @@ const _historicalStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	closureTargetMissedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetMissedCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Unmuted pending reports past their closure target at the snapshot time.
 	 *
 	 * @minimum 0
 	 */
-	closureTargetOverdueCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetOverdueCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** When this snapshot was last computed. */
 	computedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/** The calendar date this snapshot covers (YYYY-MM-DD). */
@@ -143,7 +149,9 @@ const _liveStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	closureTargetMetCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetMetCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Percent of reports meeting their closure target.
 	 *
@@ -158,13 +166,17 @@ const _liveStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	closureTargetMissedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetMissedCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Unmuted pending reports past their closure target.
 	 *
 	 * @minimum 0
 	 */
-	closureTargetOverdueCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetOverdueCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** Number of reports escalated. */
 	escalatedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/** Reports received. */
@@ -458,7 +470,9 @@ const _reportViewSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	resolutionTimeSec: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	resolutionTimeSec: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** Current status of the report */
 	status: /*#__PURE__*/ v.string<'assigned' | 'closed' | 'escalated' | 'open' | 'queued' | (string & {})>(),
 	/** The subject that was reported with full details */

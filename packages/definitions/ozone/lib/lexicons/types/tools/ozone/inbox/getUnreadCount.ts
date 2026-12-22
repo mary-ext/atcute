@@ -29,11 +29,15 @@ const _unreadCountsSchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0, 1)]),
 	),
 	/** @minimum 0 */
-	reports: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	reports: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** @minimum 0 */
-	subjects: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	subjects: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** @minimum 0 */
-	total: /*#__PURE__*/ v.integer(),
+	total: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 
 type main$schematype = typeof _mainSchema;

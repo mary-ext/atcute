@@ -40,7 +40,9 @@ const _queueStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	closureTargetMetCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetMetCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Percent of reports meeting their closure target.
 	 *
@@ -55,13 +57,17 @@ const _queueStatsSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	closureTargetMissedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetMissedCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Unmuted pending reports past their closure target.
 	 *
 	 * @minimum 0
 	 */
-	closureTargetOverdueCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	closureTargetOverdueCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** Number of report escalation events during this UTC calendar day. */
 	escalatedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/** Reports received in this queue during this UTC calendar day. */
