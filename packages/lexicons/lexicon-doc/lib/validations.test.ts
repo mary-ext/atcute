@@ -1,854 +1,335 @@
-import { describe, expect, test } from 'vitest';
+import type * as v from '@atcute/lexicons/validations';
 
-import {
-	array,
-	blob,
-	boolean,
-	build,
-	bytes,
-	cidLink,
-	document,
-	integer,
-	nullable,
-	object,
-	ref,
-	required,
-	string,
-	union,
-} from './builder.ts';
+import { assert, describe, expect, it } from 'vitest';
+
 import type * as t from './types.ts';
 import { RecordValidator } from './validations.ts';
 
-// shared test schemas
-const subjectRef = object({
-	properties: {
-		uri: required(string({ format: 'at-uri' })),
-		cid: required(string({ format: 'cid' })),
-	},
-});
+const NSID = 'com.example.record';
+const CID = 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m';
 
-const docs: Record<string, t.LexiconDoc> = build({
-	documents: [
-		document({
-			id: 'com.example.post',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							text: required(string({ maxLength: 300 })),
-							createdAt: required(string({ format: 'datetime' })),
-						},
-					}),
-				},
-			},
-		}),
-		document({
-			id: 'com.example.profile',
-			defs: {
-				main: {
-					type: 'record',
-					key: 'literal:self',
-					record: object({
-						properties: {
-							displayName: string({ maxLength: 64 }),
-							bio: string({ maxLength: 256 }),
-							avatar: blob({ accept: ['image/*'], maxSize: 1000000 }),
-						},
-					}),
-				},
-			},
-		}),
-		document({
-			id: 'com.example.like',
-			defs: {
-				main: {
-					type: 'record',
-					key: 'tid',
-					record: object({
-						properties: {
-							subject: required(subjectRef),
-							createdAt: required(string({ format: 'datetime' })),
-						},
-					}),
-				},
-				subjectRef,
-			},
-		}),
-		document({
-			id: 'com.example.settings',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							theme: string({ enum: ['light', 'dark', 'auto'], default: 'auto' }),
-							notifications: boolean({ default: true }),
-							maxItems: integer({ minimum: 10, maximum: 100, default: 50 }),
-						},
-					}),
-				},
-			},
-		}),
-		document({
-			id: 'com.example.list',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							name: required(string({ minLength: 1, maxLength: 64 })),
-							items: required(array({ items: string(), minLength: 1, maxLength: 100 })),
-						},
-					}),
-				},
-			},
-		}),
-		document({
-			id: 'com.example.bytes',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							data: required(bytes({ minLength: 1, maxLength: 1024 })),
-						},
-					}),
-				},
-			},
-		}),
-		document({
-			id: 'com.example.link',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							ref: required(cidLink()),
-						},
-					}),
-				},
-			},
-		}),
-		document({
-			id: 'com.example.closed-union',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							entry: required(union({ closed: true, refs: [ref({ ref: '#itemA' })] })),
-						},
-					}),
-				},
-				itemA: object({
-					properties: {
-						value: required(string()),
-					},
-				}),
-			},
-		}),
-		document({
-			id: 'com.example.open-union',
-			defs: {
-				main: {
-					type: 'record',
-					record: object({
-						properties: {
-							entry: required(union({ refs: [ref({ ref: '#itemA' })] })),
-						},
-					}),
-				},
-				itemA: object({
-					properties: {
-						value: required(string()),
-					},
-				}),
-			},
-		}),
-		document({
-			id: 'com.example.nullable',
-			defs: {
-				main: {
-					type: 'record',
-					key: 'literal:self',
-					record: object({
-						properties: {
-							label: required(nullable(string())),
-							note: nullable(string({ default: 'hi', maxLength: 10 })),
-							tag: nullable(string()),
-						},
-					}),
-				},
-			},
-		}),
-	],
-});
+/** creates a validator for a record with the given fields */
+const createValidator = (
+	record: Omit<t.LexObject, 'type'>,
+	{ key, defs = {} }: { key?: t.LexRecord['key']; defs?: Record<string, t.LexUserType> } = {},
+): RecordValidator => {
+	const document: t.LexiconDoc = {
+		lexicon: 1,
+		id: NSID,
+		defs: { main: { type: 'record', key, record: { type: 'object', ...record } }, ...defs },
+	};
+
+	return new RecordValidator({ [NSID]: document }, NSID);
+};
+
+const run = (validator: RecordValidator, fields: object, options?: v.ValidationOptions) => {
+	return validator.try({ key: null, object: { $type: NSID, ...fields } }, options);
+};
+
+/** returns the fields after validation */
+const accept = (validator: RecordValidator, fields: object, options?: v.ValidationOptions): object => {
+	const result = run(validator, fields, options);
+	assert(result.ok, `expected ${JSON.stringify(fields)} to be accepted`);
+
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- just validated
+	const { $type: _type, ...rest } = result.value.object as { $type: string };
+	return rest;
+};
+
+/** returns the code and path of each issue, relative to the record */
+const reject = (validator: RecordValidator, fields: object, options?: v.ValidationOptions): string[] => {
+	const result = run(validator, fields, options);
+	assert(!result.ok, `expected ${JSON.stringify(fields)} to be rejected`);
+
+	return result.issues.map((issue) => {
+		expect(issue.path[0]).toBe('object');
+		return `${issue.code} at ${issue.path.slice(1).join('.')}`;
+	});
+};
 
 describe('RecordValidator', () => {
-	describe('constructor', () => {
-		test('throws when nsid does not exist in docs', () => {
-			expect(() => new RecordValidator(docs, 'com.example.nonexistent')).toThrow(
-				"can't find document: com.example.nonexistent",
-			);
-		});
+	it('throws if the document does not define a record', () => {
+		const docs: Record<string, t.LexiconDoc> = {
+			'com.example.query': { lexicon: 1, id: 'com.example.query', defs: { main: { type: 'query' } } },
+		};
 
-		test('throws when main definition is not a record', () => {
-			const invalidDocs = build({
-				documents: [
-					document({
-						id: 'com.example.notrecord',
-						defs: {
-							main: {
-								type: 'query',
-							},
-						},
-					}),
+		expect(() => new RecordValidator(docs, 'com.example.nonexistent')).toThrow(
+			`can't find document: com.example.nonexistent`,
+		);
+		expect(() => new RecordValidator(docs, 'com.example.query')).toThrow(
+			'com.example.query is not a record definition (got query)',
+		);
+	});
+
+	it('gives the same verdict from every method', () => {
+		const validator = createValidator({ required: ['text'], properties: { text: { type: 'string' } } });
+		const valid = { key: 'self', object: { $type: NSID, text: 'hello' } };
+		const invalid = { key: 'self', object: { $type: NSID } };
+
+		expect(validator.parse(valid)).toEqual(valid);
+		expect(validator.try(valid)).toEqual({ ok: true, value: valid });
+		expect(validator.is(valid)).toBe(true);
+
+		expect(() => validator.parse(invalid)).toThrow('missing_value at .object.text');
+		expect(validator.try(invalid)).toMatchObject({
+			ok: false,
+			issues: [{ code: 'missing_value', path: ['object', 'text'] }],
+		});
+		expect(validator.is(invalid)).toBe(false);
+	});
+
+	it('requires the $type of the record', () => {
+		const validator = createValidator({});
+
+		expect(validator.is({ key: null, object: { $type: NSID } })).toBe(true);
+		expect(validator.is({ key: null, object: { $type: 'com.example.other' } })).toBe(false);
+		expect(validator.is({ key: null, object: {} })).toBe(false);
+	});
+
+	it.each<[key: t.LexRecord['key'], valid: string, invalid: string]>([
+		['tid', '3m6bkzurm4c7w', 'not-a-tid'],
+		['nsid', 'com.example.foo', 'self'],
+		['literal:self', 'self', 'other'],
+	])('validates keys of type %s', (key, valid, invalid) => {
+		const validator = createValidator({}, { key });
+		const object = { $type: NSID };
+
+		expect(validator.is({ key: valid, object })).toBe(true);
+		expect(validator.is({ key: invalid, object })).toBe(false);
+		// the key isn't always known
+		expect(validator.is({ key: null, object })).toBe(true);
+	});
+
+	describe('fields', () => {
+		it.each<
+			[name: string, spec: t.LexDefinableField, valid: unknown[], invalid: [value: unknown, code: string][]]
+		>([
+			['a boolean', { type: 'boolean' }, [true, false], [[1, 'invalid_type']]],
+			['a constant boolean', { type: 'boolean', const: true }, [true], [[false, 'invalid_literal']]],
+			['an integer', { type: 'integer' }, [-1, 0, 1], [[1.5, 'invalid_type']]],
+			['a constant integer', { type: 'integer', const: 5 }, [5], [[6, 'invalid_literal']]],
+			['an integer enum', { type: 'integer', enum: [3, 1] }, [1, 3], [[2, 'invalid_literal']]],
+			['a string', { type: 'string' }, ['', 'hello'], [[1, 'invalid_type']]],
+			['a constant string', { type: 'string', const: 'a' }, ['a'], [['b', 'invalid_literal']]],
+			['a string enum', { type: 'string', enum: ['a', 'b'] }, ['a', 'b'], [['c', 'invalid_literal']]],
+			['a string with known values', { type: 'string', knownValues: ['a'] }, ['a', 'b'], []],
+			[
+				'a string with limited length',
+				{ type: 'string', minLength: 1, maxLength: 3 },
+				['a', 'aaa'],
+				[
+					['', 'invalid_string_length'],
+					['aaaa', 'invalid_string_length'],
 				],
-			});
-
-			expect(() => new RecordValidator(invalidDocs, 'com.example.notrecord')).toThrow(
-				'com.example.notrecord is not a record definition (got query)',
-			);
-		});
-	});
-
-	describe('parse', () => {
-		test('validates a simple post record', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			const result = validator.parse({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.post',
-					text: 'hello world',
-					createdAt: '2024-01-01T00:00:00.000Z',
-				},
-			});
-
-			expect(result).toEqual({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.post',
-					text: 'hello world',
-					createdAt: '2024-01-01T00:00:00.000Z',
-				},
-			});
-		});
-
-		test('validates profile record with optional fields', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			const result = validator.parse({
-				key: 'self',
-				object: {
-					$type: 'com.example.profile',
-					displayName: 'alice',
-				},
-			});
-
-			expect(result.object).toHaveProperty('displayName', 'alice');
-		});
-
-		test('validates profile record with all fields', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			const result = validator.parse({
-				key: 'self',
-				object: {
-					$type: 'com.example.profile',
-					displayName: 'alice',
-					bio: 'software engineer',
-					avatar: {
-						$type: 'blob',
-						ref: {
-							$link: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m',
-						},
-						mimeType: 'image/png',
-						size: 50000,
-					},
-				},
-			});
-
-			expect(result.object).toHaveProperty('displayName', 'alice');
-			expect(result.object).toHaveProperty('bio', 'software engineer');
-		});
-
-		test('validates like record with nested object', () => {
-			const validator = new RecordValidator(docs, 'com.example.like');
-
-			const result = validator.parse({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.like',
-					subject: {
-						uri: 'at://did:plc:abc123/com.example.post/3m6bkzurm4c7w',
-						cid: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m',
-					},
-					createdAt: '2024-01-01T00:00:00.000Z',
-				},
-			});
-
-			expect(result.object).toHaveProperty('subject');
-		});
-
-		test('validates settings record with defaults', () => {
-			const validator = new RecordValidator(docs, 'com.example.settings');
-
-			const result = validator.parse({
-				key: null,
-				object: {
-					$type: 'com.example.settings',
-				},
-			});
-
-			expect(result.object).toBeDefined();
-		});
-
-		test('validates list record with array', () => {
-			const validator = new RecordValidator(docs, 'com.example.list');
-
-			const result = validator.parse({
-				key: null,
-				object: {
-					$type: 'com.example.list',
-					name: 'my list',
-					items: ['item1', 'item2', 'item3'],
-				},
-			});
-
-			expect(result.object).toHaveProperty('items', ['item1', 'item2', 'item3']);
-		});
-
-		test('validates bytes record', () => {
-			const validator = new RecordValidator(docs, 'com.example.bytes');
-
-			const result = validator.parse({
-				key: null,
-				object: {
-					$type: 'com.example.bytes',
-					data: { $bytes: 'AQIDBAU=' }, // base64 encoded [1, 2, 3, 4, 5]
-				},
-			});
-
-			expect(result.object).toHaveProperty('data');
-		});
-
-		test('validates cid-link record', () => {
-			const validator = new RecordValidator(docs, 'com.example.link');
-
-			const result = validator.parse({
-				key: null,
-				object: {
-					$type: 'com.example.link',
-					ref: {
-						$link: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m',
-					},
-				},
-			});
-
-			expect(result.object).toHaveProperty('ref');
-		});
-
-		test('throws when required field is missing', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			expect(() =>
-				validator.parse({
-					key: '3m6bkzurm4c7w',
-					object: {
-						$type: 'com.example.post',
-						text: 'hello world',
-						// missing createdAt
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when string exceeds maxLength', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			expect(() =>
-				validator.parse({
-					key: '3m6bkzurm4c7w',
-					object: {
-						$type: 'com.example.post',
-						text: 'a'.repeat(301),
-						createdAt: '2024-01-01T00:00:00.000Z',
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when string format is invalid', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			expect(() =>
-				validator.parse({
-					key: '3m6bkzurm4c7w',
-					object: {
-						$type: 'com.example.post',
-						text: 'hello world',
-						createdAt: 'not a datetime',
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when enum value is invalid', () => {
-			const validator = new RecordValidator(docs, 'com.example.settings');
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.settings',
-						theme: 'invalid',
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when integer is below minimum', () => {
-			const validator = new RecordValidator(docs, 'com.example.settings');
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.settings',
-						maxItems: 5,
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when integer is above maximum', () => {
-			const validator = new RecordValidator(docs, 'com.example.settings');
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.settings',
-						maxItems: 150,
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when array is empty but minLength is 1', () => {
-			const validator = new RecordValidator(docs, 'com.example.list');
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.list',
-						name: 'my list',
-						items: [],
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when array exceeds maxLength', () => {
-			const validator = new RecordValidator(docs, 'com.example.list');
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.list',
-						name: 'my list',
-						items: Array(101).fill('item'),
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when bytes is below minLength', () => {
-			const validator = new RecordValidator(docs, 'com.example.bytes');
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.bytes',
-						data: { $bytes: '' }, // empty bytes
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when bytes exceeds maxLength', () => {
-			const validator = new RecordValidator(docs, 'com.example.bytes');
-
-			// base64 string representing 1025 bytes (exceeds maxLength of 1024)
-			const largeBytes = { $bytes: 'A'.repeat(1368) }; // base64 of ~1025 bytes
-
-			expect(() =>
-				validator.parse({
-					key: null,
-					object: {
-						$type: 'com.example.bytes',
-						data: largeBytes,
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when record key does not match literal constraint', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			expect(() =>
-				validator.parse({
-					key: 'wrong',
-					object: {
-						$type: 'com.example.profile',
-					},
-				}),
-			).toThrow();
-		});
-
-		test('throws when record key is not a tid', () => {
-			const validator = new RecordValidator(docs, 'com.example.like');
-
-			expect(() =>
-				validator.parse({
-					key: 'not-a-tid',
-					object: {
-						$type: 'com.example.like',
-						subject: {
-							uri: 'at://did:plc:abc123/com.example.post/3m6bkzurm4c7w',
-							cid: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m',
-						},
-						createdAt: '2024-01-01T00:00:00.000Z',
-					},
-				}),
-			).toThrow();
-		});
-	});
-
-	describe('optional and nullable fields', () => {
-		test('accepts omitting an optional nullable field and applies its default', () => {
-			const validator = new RecordValidator(docs, 'com.example.nullable');
-
-			const result = validator.parse({
-				key: 'self',
-				object: {
-					$type: 'com.example.nullable',
-					label: null,
-				},
-			});
-
-			expect(result.object).toHaveProperty('note', 'hi');
-			expect(result.object).not.toHaveProperty('tag');
-		});
-
-		test('accepts null on an optional nullable field without applying the default', () => {
-			const validator = new RecordValidator(docs, 'com.example.nullable');
-
-			const result = validator.parse({
-				key: 'self',
-				object: {
-					$type: 'com.example.nullable',
-					label: 'x',
-					note: null,
-					tag: null,
-				},
-			});
-
-			expect(result.object).toHaveProperty('note', null);
-			expect(result.object).toHaveProperty('tag', null);
-		});
-
-		test('still validates the wrapped schema of an optional nullable field', () => {
-			const validator = new RecordValidator(docs, 'com.example.nullable');
-
-			expect(() =>
-				validator.parse({
-					key: 'self',
-					object: {
-						$type: 'com.example.nullable',
-						label: null,
-						note: 'waytoolongvalue',
-					},
-				}),
-			).toThrow();
-		});
-
-		test('rejects omitting a required nullable field', () => {
-			const validator = new RecordValidator(docs, 'com.example.nullable');
-
-			expect(() =>
-				validator.parse({
-					key: 'self',
-					object: {
-						$type: 'com.example.nullable',
-					},
-				}),
-			).toThrow();
-		});
-	});
-
-	describe('ref fields', () => {
-		test('rejects a record missing a required ref field', () => {
-			const validator = new RecordValidator(docs, 'com.example.like');
-
-			expect(() =>
-				validator.parse({
-					key: '3m6bkzurm4c7w',
-					object: {
-						$type: 'com.example.like',
-						createdAt: '2024-01-01T00:00:00.000Z',
-					},
-				}),
-			).toThrow();
-		});
-
-		test('validates the target schema of a ref field', () => {
-			const validator = new RecordValidator(docs, 'com.example.like');
-
-			expect(() =>
-				validator.parse({
-					key: '3m6bkzurm4c7w',
-					object: {
-						$type: 'com.example.like',
-						subject: { uri: 'not-an-at-uri', cid: 'not-a-cid' },
-						createdAt: '2024-01-01T00:00:00.000Z',
-					},
-				}),
-			).toThrow();
-		});
-	});
-
-	describe('unions', () => {
-		test('closed union rejects an unknown member $type', () => {
-			const validator = new RecordValidator(docs, 'com.example.closed-union');
-
-			expect(() =>
-				validator.parse({
-					key: '3m6bkzurm4c7w',
-					object: {
-						$type: 'com.example.closed-union',
-						entry: { $type: 'com.example.closed-union#itemB', value: 'x' },
-					},
-				}),
-			).toThrow();
-		});
-
-		test('closed union accepts a declared member $type', () => {
-			const validator = new RecordValidator(docs, 'com.example.closed-union');
-
-			const result = validator.parse({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.closed-union',
-					entry: { $type: 'com.example.closed-union#itemA', value: 'x' },
-				},
-			});
-
-			expect(result.object).toHaveProperty(['entry', 'value'], 'x');
-		});
-
-		test('open union accepts an unknown member $type', () => {
-			const validator = new RecordValidator(docs, 'com.example.open-union');
-
-			const result = validator.parse({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.open-union',
-					entry: { $type: 'com.example.open-union#itemB', value: 'x' },
-				},
-			});
-
-			expect(result.object).toHaveProperty(['entry', '$type'], 'com.example.open-union#itemB');
-		});
-	});
-
-	describe('try', () => {
-		test('returns success result for valid input', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			const result = validator.try({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.post',
-					text: 'hello world',
-					createdAt: '2024-01-01T00:00:00.000Z',
-				},
-			});
-
-			expect(result.ok).toBe(true);
-			if (result.ok) {
-				expect(result.value.object).toHaveProperty('text', 'hello world');
+			],
+			[
+				'a string with limited graphemes',
+				{ type: 'string', minGraphemes: 1, maxGraphemes: 2 },
+				['a', '👨‍👩‍👧‍👦👨‍👩‍👧‍👦'],
+				[
+					['', 'invalid_string_graphemes'],
+					['aaa', 'invalid_string_graphemes'],
+				],
+			],
+			[
+				'bytes with limited size',
+				{ type: 'bytes', minLength: 1, maxLength: 3 },
+				[{ $bytes: 'YQ' }, { $bytes: 'YWFh' }],
+				[
+					[{ $bytes: '' }, 'invalid_bytes_size'],
+					[{ $bytes: 'YWFhYQ' }, 'invalid_bytes_size'],
+					['YQ', 'invalid_type'],
+				],
+			],
+			['a cid-link', { type: 'cid-link' }, [{ $link: CID }], [[{ $link: 'a' }, 'invalid_type']]],
+			['an unknown', { type: 'unknown' }, [{ a: 1 }], [['a', 'invalid_type']]],
+			[
+				'an array with limited length',
+				{ type: 'array', items: { type: 'string' }, minLength: 1, maxLength: 2 },
+				[['a'], ['a', 'b']],
+				[
+					[[], 'invalid_array_length'],
+					[['a', 'b', 'c'], 'invalid_array_length'],
+					['a', 'invalid_type'],
+				],
+			],
+		])('validates %s', (_name, spec, valid, invalid) => {
+			const validator = createValidator({ properties: { field: spec } });
+
+			for (const value of valid) {
+				expect(accept(validator, { field: value })).toEqual({ field: value });
+			}
+			for (const [value, code] of invalid) {
+				expect(reject(validator, { field: value })).toEqual([`${code} at field`]);
 			}
 		});
 
-		test('returns error result for invalid input', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
+		it.each<[format: t.LexStringFormat, valid: string]>([
+			['at-identifier', 'alice.test'],
+			['at-uri', 'at://alice.test'],
+			['cid', CID],
+			['datetime', '2024-01-01T00:00:00.000Z'],
+			['did', 'did:web:alice.test'],
+			['handle', 'alice.test'],
+			['language', 'en'],
+			['nsid', 'com.example.foo'],
+			['record-key', 'self'],
+			['space-ref', 'at:space/did:web:alice.test/com.example.group/self'],
+			['tid', '3m6bkzurm4c7w'],
+			['uri', 'https://example.com'],
+		])('validates strings in the %s format', (format, valid) => {
+			const validator = createValidator({ properties: { field: { type: 'string', format } } });
 
-			const result = validator.try({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.post',
-					text: 'hello world',
-					// missing createdAt
-				},
-			});
+			expect(accept(validator, { field: valid })).toEqual({ field: valid });
+			expect(reject(validator, { field: 'not valid' })).toEqual(['invalid_string_format at field']);
+		});
 
-			expect(result.ok).toBe(false);
-			if (!result.ok) {
-				expect(result.issues).toBeDefined();
+		it.each<[bounds: Partial<t.LexInteger>, valid: number[], invalid: number[]]>([
+			[{ minimum: 10, maximum: 100 }, [10, 100], [9, 101]],
+			[{ minimum: 0, maximum: 5 }, [0, 5], [-1, 6]],
+			[{ minimum: 5 }, [5, 1000], [4]],
+		])('limits integers to %j', (bounds, valid, invalid) => {
+			const validator = createValidator({ properties: { field: { type: 'integer', ...bounds } } });
+
+			for (const value of valid) {
+				expect(accept(validator, { field: value })).toEqual({ field: value });
+			}
+			for (const value of invalid) {
+				expect(reject(validator, { field: value })).toEqual(['invalid_integer_range at field']);
 			}
 		});
 	});
 
-	describe('is', () => {
-		test('returns true for valid input', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			const result = validator.is({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.post',
-					text: 'hello world',
-					createdAt: '2024-01-01T00:00:00.000Z',
+	describe('optional, nullable and default values', () => {
+		it('fills in defaults', () => {
+			const validator = createValidator({
+				properties: {
+					theme: { type: 'string', enum: ['light', 'dark', 'auto'], default: 'auto' },
+					notifications: { type: 'boolean', default: true },
+					maxItems: { type: 'integer', default: 50 },
+					other: { type: 'string' },
 				},
 			});
 
-			expect(result).toBe(true);
+			expect(accept(validator, {})).toEqual({ theme: 'auto', notifications: true, maxItems: 50 });
+			expect(accept(validator, { theme: 'dark', notifications: false, maxItems: 1 })).toEqual({
+				theme: 'dark',
+				notifications: false,
+				maxItems: 1,
+			});
 		});
 
-		test('returns false for invalid input', () => {
-			const validator = new RecordValidator(docs, 'com.example.post');
-
-			const result = validator.is({
-				key: '3m6bkzurm4c7w',
-				object: {
-					$type: 'com.example.post',
-					text: 'hello world',
-					// missing createdAt
+		it('tells null apart from missing values', () => {
+			const validator = createValidator({
+				required: ['label'],
+				nullable: ['label', 'note', 'tag'],
+				properties: {
+					label: { type: 'string' },
+					note: { type: 'string', default: 'hi', maxLength: 10 },
+					tag: { type: 'string' },
 				},
 			});
 
-			expect(result).toBe(false);
+			expect(accept(validator, { label: null })).toEqual({ label: null, note: 'hi' });
+			expect(accept(validator, { label: 'x', note: null, tag: null })).toEqual({
+				label: 'x',
+				note: null,
+				tag: null,
+			});
+			expect(reject(validator, { note: 'waytoolongvalue' })).toEqual([
+				'missing_value at label',
+				'invalid_string_length at note',
+			]);
 		});
 	});
 
-	describe('strict mode', () => {
-		test('validates blob size in strict mode', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
+	describe('references', () => {
+		const defs: Record<string, t.LexUserType> = {
+			item: { type: 'object', required: ['value'], properties: { value: { type: 'string' } } },
+		};
 
-			const input = {
-				key: 'self',
-				object: {
-					$type: 'com.example.profile',
-					displayName: 'alice',
-					avatar: {
-						$type: 'blob',
-						ref: { $link: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m' },
-						mimeType: 'image/png',
-						size: 50000,
-					},
-				},
-			};
-
-			// passes without strict (constraints are inert)
-			expect(validator.is(input)).toBe(true);
-
-			// passes with strict (50000 < 1000000 maxSize)
-			expect(validator.is(input, { strict: true })).toBe(true);
-		});
-
-		test('rejects blob exceeding maxSize in strict mode', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			const input = {
-				key: 'self',
-				object: {
-					$type: 'com.example.profile',
-					avatar: {
-						$type: 'blob',
-						ref: { $link: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m' },
-						mimeType: 'image/png',
-						size: 2000000,
-					},
-				},
-			};
-
-			// passes without strict
-			expect(validator.is(input)).toBe(true);
-
-			// fails with strict (2000000 > 1000000 maxSize)
-			expect(validator.is(input, { strict: true })).toBe(false);
-		});
-
-		test('rejects blob with wrong MIME type in strict mode', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			const input = {
-				key: 'self',
-				object: {
-					$type: 'com.example.profile',
-					avatar: {
-						$type: 'blob',
-						ref: { $link: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m' },
-						mimeType: 'video/mp4',
-						size: 50000,
-					},
-				},
-			};
-
-			// passes without strict
-			expect(validator.is(input)).toBe(true);
-
-			// fails with strict (video/mp4 doesn't match image/*)
-			expect(validator.is(input, { strict: true })).toBe(false);
-		});
-
-		test('rejects legacy blobs in strict mode', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			const input = {
-				key: 'self',
-				object: {
-					$type: 'com.example.profile',
-					avatar: {
-						cid: 'bafkreidjmlrsggn2shrihfyp4iwlmxdp4dso7iqbkhfrpq6ahm22obop34',
-						mimeType: 'image/jpeg',
-					},
-				},
-			};
-
-			// passes without strict (legacy blobs are transformed)
-			expect(validator.is(input)).toBe(true);
-
-			// fails with strict (legacy blobs rejected)
-			expect(validator.is(input, { strict: true })).toBe(false);
-		});
-
-		test('try() reports strict validation issues', () => {
-			const validator = new RecordValidator(docs, 'com.example.profile');
-
-			const result = validator.try(
+		it('follows refs', () => {
+			const validator = createValidator(
 				{
-					key: 'self',
-					object: {
-						$type: 'com.example.profile',
-						avatar: {
-							$type: 'blob',
-							ref: { $link: 'bafyreihvzsz6wxhv5idsmsjfbx5jdmfrqx3h4oqw2vvxpwzcdpavqzkp4m' },
-							mimeType: 'image/png',
-							size: 2000000,
-						},
+					required: ['item'],
+					properties: {
+						item: { type: 'ref', ref: '#item' },
+						items: { type: 'array', items: { type: 'ref', ref: `${NSID}#item` } },
 					},
 				},
-				{ strict: true },
+				{ defs },
 			);
 
-			expect(result.ok).toBe(false);
+			expect(accept(validator, { item: { value: 'a' }, items: [{ value: 'b' }] })).toEqual({
+				item: { value: 'a' },
+				items: [{ value: 'b' }],
+			});
+			expect(reject(validator, { items: [{ value: 'b' }, { value: 1 }, {}] })).toEqual([
+				'missing_value at item',
+				'invalid_type at items.1.value',
+				'missing_value at items.2.value',
+			]);
 		});
+
+		it('follows recursive refs', () => {
+			const validator = createValidator(
+				{ properties: { node: { type: 'ref', ref: '#node' } } },
+				{ defs: { node: { type: 'object', properties: { next: { type: 'ref', ref: '#node' } } } } },
+			);
+
+			expect(accept(validator, { node: { next: { next: {} } } })).toEqual({ node: { next: { next: {} } } });
+			expect(reject(validator, { node: { next: { next: 1 } } })).toEqual(['invalid_type at node.next.next']);
+		});
+
+		it.each([
+			['open', undefined],
+			['closed', true],
+		])('validates %s unions', (_name, closed) => {
+			const validator = createValidator(
+				{ properties: { entry: { type: 'union', refs: ['#item'], closed } } },
+				{ defs },
+			);
+
+			const known = { entry: { $type: `${NSID}#item`, value: 'x' } };
+			const unknown = { entry: { $type: `${NSID}#other`, value: 'x' } };
+
+			expect(accept(validator, known)).toEqual(known);
+			expect(reject(validator, { entry: { $type: `${NSID}#item` } })).toEqual([
+				'missing_value at entry.value',
+			]);
+
+			if (closed) {
+				expect(reject(validator, unknown)).toEqual(['invalid_variant at entry']);
+			} else {
+				expect(accept(validator, unknown)).toEqual(unknown);
+			}
+		});
+	});
+
+	describe('blobs', () => {
+		const validator = createValidator({
+			properties: { avatar: { type: 'blob', accept: ['image/*'], maxSize: 1000 } },
+		});
+		const avatar = { $type: 'blob', ref: { $link: CID }, mimeType: 'image/png', size: 1000 };
+		const strict = { strict: true };
+
+		it('accepts blobs within the constraints', () => {
+			expect(accept(validator, { avatar }, strict)).toEqual({ avatar });
+		});
+
+		it.each([
+			['the size', { ...avatar, size: 1001 }, 'invalid_blob_size'],
+			['the MIME type', { ...avatar, mimeType: 'video/mp4' }, 'invalid_blob_mime_type'],
+			['the format', { cid: CID, mimeType: 'image/png' }, 'invalid_type'],
+		])('checks %s only when strict', (_name, blob, code) => {
+			expect(reject(validator, { avatar: blob }, strict)).toEqual([`${code} at avatar`]);
+			expect(run(validator, { avatar: blob }).ok).toBe(true);
+		});
+	});
+
+	it('names the definition at fault if a lexicon is invalid', () => {
+		expect(() => createValidator({ properties: { a: { type: 'integer', minimum: 2, maximum: 1 } } })).toThrow(
+			`${NSID}/record/properties/a/minimum: minimum value can't be greater than maximum value`,
+		);
 	});
 });

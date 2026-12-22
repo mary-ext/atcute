@@ -1,11 +1,9 @@
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
-
 import type { LexiconDoc } from '@atcute/lexicon-doc';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { makeDoc } from './_test-util/lexicons.ts';
+import { createProject } from './_test-util/project.ts';
 import {
 	LOCKFILE_FILENAME,
 	LOCKFILE_VERSION,
@@ -15,20 +13,6 @@ import {
 	serializeLockfile,
 	stripLexiconType,
 } from './lockfile.ts';
-
-const tempDirs: string[] = [];
-
-const createTempDir = async (): Promise<string> => {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lex-cli-lockfile-test-'));
-	tempDirs.push(dir);
-	return dir;
-};
-
-afterEach(async () => {
-	while (tempDirs.length > 0) {
-		await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
-	}
-});
 
 describe('computeLexiconCid and stripLexiconType', () => {
 	it('produces identical CIDs regardless of key or set-like array ordering', async () => {
@@ -66,11 +50,7 @@ describe('computeLexiconCid and stripLexiconType', () => {
 	});
 
 	it('produces a different CID when content or $type differs', async () => {
-		const base: LexiconDoc = {
-			lexicon: 1,
-			id: 'com.example.item',
-			defs: { main: { type: 'object', properties: { text: { type: 'string' } } } },
-		};
+		const base = makeDoc('com.example.item');
 		const withType = { ...base, $type: 'com.atproto.lexicon.schema' } as LexiconDoc;
 
 		expect(await computeLexiconCid(base)).not.toBe(await computeLexiconCid(withType));
@@ -82,15 +62,15 @@ describe('computeLexiconCid and stripLexiconType', () => {
 
 describe('readLockfile and serializeLockfile', () => {
 	it('returns exists=false when lockfile is absent', async () => {
-		const root = await createTempDir();
-		const res = await readLockfile(root);
+		await using project = await createProject();
+		const res = await readLockfile(project.root);
 		expect(res.exists).toBe(false);
 		expect(res.lockfile).toBeUndefined();
 		expect(res.diagnostics).toEqual([]);
 	});
 
 	it('serializes deterministically and round-trips through readLockfile', async () => {
-		const root = await createTempDir();
+		await using project = await createProject();
 		const text = serializeLockfile({
 			version: LOCKFILE_VERSION,
 			dependencies: {
@@ -112,8 +92,8 @@ describe('readLockfile and serializeLockfile', () => {
 			},
 		});
 
-		await fs.writeFile(path.join(root, LOCKFILE_FILENAME), text);
-		const read = await readLockfile(root);
+		await project.write(LOCKFILE_FILENAME, text);
+		const read = await readLockfile(project.root);
 		expect(read.exists).toBe(true);
 		expect(read.diagnostics).toEqual([]);
 		expect(Object.keys(read.lockfile!.dependencies)).toEqual(['com.alpha.item', 'org.zebra.item']);
@@ -124,9 +104,9 @@ describe('readLockfile and serializeLockfile', () => {
 	});
 
 	it('reports lockfile_invalid on invalid schema', async () => {
-		const root = await createTempDir();
-		await fs.writeFile(path.join(root, LOCKFILE_FILENAME), JSON.stringify({ version: 99, dependencies: {} }));
-		const read = await readLockfile(root);
+		await using project = await createProject();
+		await project.write(LOCKFILE_FILENAME, { version: 99, dependencies: {} });
+		const read = await readLockfile(project.root);
 		expect(read.exists).toBe(true);
 		expect(read.lockfile).toBeUndefined();
 		expect(read.diagnostics.some((d) => d.code === 'lockfile_invalid')).toBe(true);

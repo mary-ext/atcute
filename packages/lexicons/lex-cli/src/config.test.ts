@@ -1,26 +1,24 @@
 import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { findConfigFile, loadConfig, validateConfig } from './config.ts';
-import { defineLexiconConfig } from './index.ts';
+import { createProject } from './_test-util/project.ts';
+import {
+	type AtprotoNsidsSourceConfig,
+	type DependenciesConfig,
+	type GitSourceConfig,
+	findConfigFile,
+	loadConfig,
+	validateConfig,
+} from './config.ts';
 
-const tempDirs: string[] = [];
-
-const createTempDir = async (): Promise<string> => {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lex-cli-config-test-'));
-	tempDirs.push(dir);
-	return dir;
+const GIT_SOURCE: GitSourceConfig = {
+	type: 'git',
+	remote: 'https://example.com/r.git',
+	pattern: ['**/*.json'],
 };
-
-afterEach(async () => {
-	while (tempDirs.length > 0) {
-		const dir = tempDirs.pop()!;
-		await fs.rm(dir, { recursive: true, force: true });
-	}
-});
+const NSID_SOURCE: AtprotoNsidsSourceConfig = { type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] };
 
 describe('validateConfig', () => {
 	it('accepts a valid 4.0 config and applies default kempt formatter', () => {
@@ -81,32 +79,17 @@ describe('validateConfig', () => {
 		}
 	});
 
-	it('rejects overlapping export.outdir and dependencies.outdir', () => {
-		const same = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons/',
-					sources: [{ type: 'git', remote: 'https://example.com/r.git', pattern: ['**/*.json'] }],
-				},
-				export: { outdir: 'lexicons' },
-			},
+	it.each([
+		['the same directory', 'lexicons/', 'lexicons'],
+		['nested directories', 'lexicons/vendor/', 'lexicons/'],
+	])('rejects %s for dependencies.outdir and export.outdir', (_name, dependencies, exported) => {
+		const result = validateConfig(
+			{ dependencies: { outdir: dependencies, sources: [GIT_SOURCE] }, export: { outdir: exported } },
 			{ root: '/tmp/project' },
 		);
-		expect(same.config).toBeUndefined();
-		expect(same.diagnostics.some((d) => d.code === 'config_outdir_overlap')).toBe(true);
 
-		const nested = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons/vendor/',
-					sources: [{ type: 'git', remote: 'https://example.com/r.git', pattern: ['**/*.json'] }],
-				},
-				export: { outdir: 'lexicons/' },
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(nested.config).toBeUndefined();
-		expect(nested.diagnostics.some((d) => d.code === 'config_outdir_overlap')).toBe(true);
+		expect(result.config).toBeUndefined();
+		expect(result.diagnostics.some((d) => d.code === 'config_outdir_overlap')).toBe(true);
 	});
 
 	it('allows non-overlapping sibling directories sharing a name prefix', () => {
@@ -114,7 +97,7 @@ describe('validateConfig', () => {
 			{
 				dependencies: {
 					outdir: 'lexicons-vendor/',
-					sources: [{ type: 'git', remote: 'https://example.com/r.git', pattern: ['**/*.json'] }],
+					sources: [GIT_SOURCE],
 				},
 				export: { outdir: 'lexicons/' },
 				generate: { outdir: 'src/lexicons/' },
@@ -125,152 +108,64 @@ describe('validateConfig', () => {
 		expect(result.diagnostics).toEqual([]);
 		expect(result.config).toBeDefined();
 	});
-	it('validates dependencies sources/followRefs intersect union across all combinations', () => {
-		const validFollowRefsOnly = validateConfig(
-			{
-				lexicons: ['lexicons-src/**/*.ts'],
-				dependencies: {
-					outdir: 'lexicons-vendor/',
-					clean: true,
-					followRefs: true,
-				},
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(validFollowRefsOnly.diagnostics).toEqual([]);
-		expect(validFollowRefsOnly.config?.dependencies).toEqual({
-			outdir: 'lexicons-vendor/',
-			clean: true,
-			followRefs: true,
-		});
 
-		const validFollowRefsEmptySources = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons-vendor/',
-					followRefs: true,
-					sources: [],
-				},
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(validFollowRefsEmptySources.diagnostics).toEqual([]);
-		expect(validFollowRefsEmptySources.config?.dependencies).toEqual({
-			outdir: 'lexicons-vendor/',
-			followRefs: true,
-			sources: [],
-		});
+	it.each<DependenciesConfig>([
+		{ outdir: 'lexicons-vendor/', clean: true, followRefs: true },
+		{ outdir: 'lexicons-vendor/', followRefs: true, sources: [] },
+		{ outdir: 'lexicons-vendor/', sources: [NSID_SOURCE] },
+	])('accepts dependencies: %j', (dependencies) => {
+		const result = validateConfig({ dependencies }, { root: '/tmp/project' });
 
-		const validSourcesOnly = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons-vendor/',
-					sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] }],
-				},
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(validSourcesOnly.diagnostics).toEqual([]);
-		expect(validSourcesOnly.config?.dependencies).toEqual({
-			outdir: 'lexicons-vendor/',
-			sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] }],
-		});
+		expect(result.diagnostics).toEqual([]);
+		expect(result.config?.dependencies).toEqual(dependencies);
+	});
 
-		const invalidNeither = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons-vendor/',
-				},
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(invalidNeither.config).toBeUndefined();
-		expect(invalidNeither.diagnostics.some((d) => d.code === 'config_invalid')).toBe(true);
+	it.each([
+		[{ outdir: 'lexicons-vendor/' }, 'dependencies'],
+		[{ outdir: 'lexicons-vendor/', followRefs: false, sources: [] }, 'dependencies'],
+		[{ outdir: '', followRefs: true }, 'dependencies.outdir'],
+		[
+			{ outdir: 'lexicons-vendor/', followRefs: true, sources: [{ ...NSID_SOURCE, nsids: ['not-an-nsid'] }] },
+			'dependencies.sources.0',
+		],
+	])('rejects dependencies: %j', (dependencies, at) => {
+		const result = validateConfig({ dependencies }, { root: '/tmp/project' });
 
-		const invalidFalseAndEmpty = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons-vendor/',
-					followRefs: false,
-					sources: [],
-				},
-			},
-			{ root: '/tmp/project' },
+		expect(result.config).toBeUndefined();
+		expect(result.diagnostics).toContainEqual(
+			expect.objectContaining({
+				code: 'config_invalid',
+				location: expect.objectContaining({ path: expect.stringMatching(new RegExp(`^${at}`)) }),
+			}),
 		);
-		expect(invalidFalseAndEmpty.config).toBeUndefined();
-		expect(invalidFalseAndEmpty.diagnostics.some((d) => d.code === 'config_invalid')).toBe(true);
+	});
 
-		const invalidOutdir = validateConfig(
-			{
-				dependencies: {
-					outdir: '',
-					followRefs: true,
-				},
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(invalidOutdir.config).toBeUndefined();
-		expect(
-			invalidOutdir.diagnostics.some(
-				(d) => d.code === 'config_invalid' && d.location?.path === 'dependencies.outdir',
-			),
-		).toBe(true);
-
-		const invalidSourceEntry = validateConfig(
-			{
-				dependencies: {
-					outdir: 'lexicons-vendor/',
-					followRefs: true,
-					sources: [{ type: 'atproto', mode: 'nsids', nsids: ['not-an-nsid'] }],
-				},
-			},
-			{ root: '/tmp/project' },
-		);
-		expect(invalidSourceEntry.config).toBeUndefined();
-		expect(
-			invalidSourceEntry.diagnostics.some(
-				(d) => d.code === 'config_invalid' && d.location?.path === 'dependencies.sources.0',
-			),
-		).toBe(true);
-
-		// compile-time type checks on defineLexiconConfig
-		defineLexiconConfig({ dependencies: { outdir: 'lexicons-vendor/', followRefs: true } });
-		defineLexiconConfig({
-			dependencies: {
-				outdir: 'lexicons-vendor/',
-				sources: [{ type: 'atproto', mode: 'nsids', nsids: ['com.example.foo'] }],
-			},
-		});
-		// @ts-expect-error dependencies must provide sources or followRefs: true
-		defineLexiconConfig({ dependencies: { outdir: 'lexicons-vendor/' } });
-		// @ts-expect-error followRefs: false without sources is invalid
-		defineLexiconConfig({ dependencies: { outdir: 'lexicons-vendor/', followRefs: false } });
+	it('has types which only allow dependencies with sources or followRefs', () => {
+		expectTypeOf({ outdir: '', followRefs: true as const }).toExtend<DependenciesConfig>();
+		expectTypeOf({ outdir: '', sources: [NSID_SOURCE] }).toExtend<DependenciesConfig>();
+		expectTypeOf({ outdir: '' }).not.toExtend<DependenciesConfig>();
+		expectTypeOf({ outdir: '', followRefs: false as const }).not.toExtend<DependenciesConfig>();
 	});
 });
 
 describe('findConfigFile and loadConfig', () => {
 	it('walks up parent directories to discover lex.config.js', async () => {
-		const root = await createTempDir();
-		const nested = path.join(root, 'a', 'b', 'c');
+		await using project = await createProject({ lexicons: ['lexicons/**/*.json'] });
+		const nested = path.join(project.root, 'a/b/c');
 		await fs.mkdir(nested, { recursive: true });
 
-		const configPath = path.join(root, 'lex.config.js');
-		await fs.writeFile(configPath, `export default { lexicons: ['lexicons/**/*.json'] };\n`);
-
-		expect(await findConfigFile(nested)).toBe(configPath);
-
-		const loaded = await loadConfig({ cwd: nested });
-		expect(loaded.diagnostics).toEqual([]);
-		expect(loaded.config?.root).toBe(root);
-		expect(loaded.config?.lexicons).toEqual(['lexicons/**/*.json']);
+		expect(await findConfigFile(nested)).toBe(path.join(project.root, 'lex.config.js'));
+		expect(await loadConfig({ cwd: nested })).toMatchObject({
+			diagnostics: [],
+			config: { root: project.root, lexicons: ['lexicons/**/*.json'] },
+		});
 	});
 
 	it('returns config_not_found diagnostic for missing explicit config path', async () => {
-		const root = await createTempDir();
-		const loaded = await loadConfig({ configPath: 'does-not-exist.js', cwd: root });
+		await using project = await createProject();
+		const loaded = await loadConfig({ configPath: 'does-not-exist.js', cwd: project.root });
 
+		expect(loaded).toMatchObject({ diagnostics: [{ code: 'config_not_found' }] });
 		expect(loaded.config).toBeUndefined();
-		expect(loaded.diagnostics).toHaveLength(1);
-		expect(loaded.diagnostics[0]?.code).toBe('config_not_found');
 	});
 });

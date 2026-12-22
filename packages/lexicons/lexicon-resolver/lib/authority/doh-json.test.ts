@@ -1,210 +1,87 @@
-import { describe, expect, it } from 'vitest';
-
-import {
-	AmbiguousAuthorityError,
-	AuthorityNotFoundError,
-	FailedAuthorityResolutionError,
-	InvalidResolvedAuthorityError,
-} from '../errors.ts';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DohJsonLexiconAuthorityResolver } from './doh-json.ts';
 
-const DOH_URL = 'https://dns.resolver.com/dns-query';
+const DID = 'did:plc:ia76kvnndjutgedggx2ibrem';
+const NSID = 'com.example.feed.post';
+
+/** creates a response to a TXT query, in the JSON format shared by Google and Cloudflare */
+const dohResponse = ({ status = 0, txt = [] }: { status?: number; txt?: string[] }): Response => {
+	const name = '_lexicon.example.com.';
+
+	return Response.json({
+		Status: status,
+		TC: false,
+		RD: true,
+		RA: true,
+		AD: false,
+		CD: false,
+		Question: [{ name, type: 16 }],
+		Answer: txt.length > 0 ? txt.map((data) => ({ name, type: 16, TTL: 300, data })) : undefined,
+	});
+};
+
+const createResolver = (respond: () => Response) => {
+	const fetch = vi.fn<typeof globalThis.fetch>(async () => respond());
+	const resolver = new DohJsonLexiconAuthorityResolver({ dohUrl: 'https://dns.example/dns-query', fetch });
+
+	return { fetch, resolver };
+};
 
 describe('DohJsonLexiconAuthorityResolver', () => {
-	it('resolves lexicon authority correctly', async () => {
-		const resolver = new DohJsonLexiconAuthorityResolver({
-			dohUrl: DOH_URL,
-			async fetch(input, init) {
-				const request = new Request(input, init);
-				const url = new URL(request.url);
+	it('queries the TXT records of the authority', async () => {
+		const { fetch, resolver } = createResolver(() => dohResponse({ txt: [`did=${DID}`] }));
+		const signal = new AbortController().signal;
 
-				expect(url.host).toBe('dns.resolver.com');
-				expect(url.pathname).toBe('/dns-query');
+		expect(await resolver.resolve(NSID, { signal, noCache: true })).toBe(DID);
 
-				const fqdn = url.searchParams.get('name');
-				const type = url.searchParams.get('type');
-
-				expect(fqdn).toBe('_lexicon.repo.atproto.com');
-				expect(type).toBe('TXT');
-
-				return Response.json({
-					Status: 0,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_lexicon.repo.atproto.com.', type: 16 }],
-					Answer: [
-						{
-							name: '_lexicon.repo.atproto.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ia76kvnndjutgedggx2ibrem',
-						},
-					],
-					Comment: 'Hello!',
-				});
-			},
-		});
-
-		const did = await resolver.resolve('com.atproto.repo.createRecord');
-		expect(did).toBe('did:plc:ia76kvnndjutgedggx2ibrem');
+		const [input, init] = fetch.mock.calls[0]!;
+		expect(new Request(input).url).toBe(
+			'https://dns.example/dns-query?name=_lexicon.feed.example.com&type=TXT',
+		);
+		expect(init).toMatchObject({ signal, cache: 'no-cache', headers: { accept: 'application/dns-json' } });
 	});
 
-	it('throws on multiple entries', async () => {
-		const resolver = new DohJsonLexiconAuthorityResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 0,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_lexicon.example.com.', type: 16 }],
-					Answer: [
-						{
-							name: '_lexicon.example.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ia76kvnndjutgedggx2ibrem',
-						},
-						{
-							name: '_lexicon.example.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ar7c4by46qjdydhdevvrndac',
-						},
-					],
-				});
-			},
-		});
+	it('ignores unrelated records', async () => {
+		const { resolver } = createResolver(() => dohResponse({ txt: ['v=spf1 -all', `did=${DID}`, 'x'] }));
 
-		let error;
-		try {
-			await resolver.resolve('com.example.createPost');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(AmbiguousAuthorityError);
+		expect(await resolver.resolve(NSID)).toBe(DID);
 	});
 
-	it('throws on no entries', async () => {
-		const resolver = new DohJsonLexiconAuthorityResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 3, // NXDOMAIN
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_lexicon.example.com.', type: 16 }],
-					Authority: [
-						{
-							name: 'example.com.',
-							type: 6,
-							TTL: 1800,
-							data: 'deborah.ns.cloudflare.com. dns.cloudflare.com. 2363900468 10000 2400 604800 1800',
-						},
-					],
-				});
-			},
-		});
+	it.each<[name: string, response: Parameters<typeof dohResponse>[0], error: object]>([
+		[
+			'multiple DIDs',
+			{ txt: [`did=${DID}`, 'did=did:web:other.example'] },
+			{ name: 'AmbiguousAuthorityError' },
+		],
+		['a nonexistent domain', { status: 3 }, { name: 'AuthorityNotFoundError', nsid: NSID }],
+		['no records', {}, { name: 'AuthorityNotFoundError' }],
+		['only unrelated records', { txt: ['v=spf1 -all'] }, { name: 'AuthorityNotFoundError' }],
+		[
+			'a DID that atproto does not support',
+			{ txt: ['did=did:example:123'] },
+			{ name: 'InvalidResolvedAuthorityError', did: 'did:example:123' },
+		],
+		[
+			'a DNS failure',
+			{ status: 2, txt: [`did=${DID}`] },
+			{ name: 'FailedAuthorityResolutionError', cause: { message: 'dns returned 2' } },
+		],
+	])('throws on %s', async (_name, response, error) => {
+		const { resolver } = createResolver(() => dohResponse(response));
 
-		let error;
-		try {
-			await resolver.resolve('com.example.createPost');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(AuthorityNotFoundError);
+		await expect(resolver.resolve(NSID)).rejects.toMatchObject(error);
 	});
 
-	it('throws on non-atproto dids', async () => {
-		const resolver = new DohJsonLexiconAuthorityResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 0,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_lexicon.example.com.', type: 16 }],
-					Answer: [{ name: '_lexicon.example.com.', type: 16, TTL: 300, data: 'did=did:example:123' }],
-				});
-			},
+	it('throws on network errors', async () => {
+		const cause = new TypeError('network error');
+		const { resolver } = createResolver(() => {
+			throw cause;
 		});
 
-		let error;
-		try {
-			await resolver.resolve('com.example.createPost');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(InvalidResolvedAuthorityError);
-	});
-
-	it('throws on network error', async () => {
-		const resolver = new DohJsonLexiconAuthorityResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				throw new TypeError('Network error');
-			},
+		await expect(resolver.resolve(NSID)).rejects.toMatchObject({
+			name: 'FailedAuthorityResolutionError',
+			cause,
 		});
-
-		let error;
-		try {
-			await resolver.resolve('com.example.createPost');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(FailedAuthorityResolutionError);
-		expect(error).toHaveProperty('cause', expect.any(TypeError));
-	});
-
-	it('throws on non-ok DNS response', async () => {
-		const resolver = new DohJsonLexiconAuthorityResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 1, // FORMERR
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_lexicon.example.com.', type: 16 }],
-					Answer: [
-						{
-							name: '_lexicon.example.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ia76kvnndjutgedggx2ibrem',
-						},
-					],
-				});
-			},
-		});
-
-		let error;
-		try {
-			await resolver.resolve('com.example.createPost');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(FailedAuthorityResolutionError);
-		expect(error).toHaveProperty('cause', expect.any(TypeError));
 	});
 });

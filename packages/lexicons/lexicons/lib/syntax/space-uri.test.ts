@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { testSyntax } from '../_test-util/syntax.ts';
+
 import {
 	formatSpaceRecordUri,
 	formatSpaceRef,
@@ -14,22 +16,18 @@ import {
 const SPACE = 'at:space/did:plc:asdf123/com.example.group/default';
 const RECORD = `${SPACE}/did:plc:user1/com.atproto.feed.post/abc123`;
 
-describe('spaceRef validation', () => {
-	it('validates space-ref', () => {
-		const validCases = [
+describe('parseSpaceRef()', () => {
+	testSyntax({
+		is: isSpaceRef,
+		parse: parseSpaceRef,
+		valid: [
 			SPACE,
 			'at:space/did:web:example.com/app.bsky.drafts/self',
 			`at:space/did:plc:asdf123/com.example.group/${'o'.repeat(512)}`,
 			'at:space/did:plc:asdf123/com.example.group/3jzfcijpj2z2a',
 			'at:space/did:plc:asdf123/com.example.group/a_b:c-d~e.f',
-		];
-
-		for (const str of validCases) {
-			expect(isSpaceRef(str), str).toBe(true);
-			expect(() => parseSpaceRef(str), str).not.toThrow();
-		}
-
-		const invalidCases = [
+		],
+		invalid: [
 			'',
 			'at:space',
 			'at:space/',
@@ -55,14 +53,7 @@ describe('spaceRef validation', () => {
 			// legacy at://.../space/... is rejected
 			'at://did:plc:asdf123/space/com.example.group/default',
 			'at://did:plc:asdf123/com.example.group/default',
-		];
-
-		for (const str of invalidCases) {
-			expect(isSpaceRef(str), str).toBe(false);
-			expect(() => parseSpaceRef(str), str).toThrow(SyntaxError);
-		}
-
-		expect(isSpaceRef(null)).toBe(false);
+		],
 	});
 
 	it('parses and formats space-ref', () => {
@@ -78,19 +69,15 @@ describe('spaceRef validation', () => {
 	});
 });
 
-describe('spaceRecordUri validation', () => {
-	it('validates space record URI', () => {
-		const validCases = [
+describe('parseSpaceRecordUri()', () => {
+	testSyntax({
+		is: isSpaceRecordUri,
+		parse: parseSpaceRecordUri,
+		valid: [
 			RECORD,
 			'at:space/did:web:example.com/app.bsky.drafts/self/did:plc:user1/app.bsky.feed.post/3jzfcijpj2z2a',
-		];
-
-		for (const str of validCases) {
-			expect(isSpaceRecordUri(str), str).toBe(true);
-			expect(() => parseSpaceRecordUri(str), str).not.toThrow();
-		}
-
-		const invalidCases = [
+		],
+		invalid: [
 			'',
 			SPACE,
 			`${SPACE}/did:plc:user1`,
@@ -104,14 +91,7 @@ describe('spaceRecordUri validation', () => {
 			`${RECORD}?foo=bar`,
 			`${RECORD}#/frag`,
 			'at://did:plc:asdf123/com.atproto.feed.post/abc123',
-		];
-
-		for (const str of invalidCases) {
-			expect(isSpaceRecordUri(str), str).toBe(false);
-			expect(() => parseSpaceRecordUri(str), str).toThrow(SyntaxError);
-		}
-
-		expect(isSpaceRecordUri(null)).toBe(false);
+		],
 	});
 
 	it('parses and formats space record URI', () => {
@@ -138,18 +118,31 @@ describe('spaceRecordUri validation', () => {
 	});
 });
 
-describe('spaceResourceUri validation', () => {
-	it('validates and parses space resource URIs', () => {
-		expect(isSpaceResourceUri(SPACE)).toBe(true);
-		expect(isSpaceResourceUri(`${SPACE}#/frag`)).toBe(true);
-		expect(isSpaceResourceUri(RECORD)).toBe(true);
-		expect(isSpaceResourceUri(`${RECORD}#/frag`)).toBe(true);
+describe('parseSpaceResourceUri()', () => {
+	testSyntax({
+		is: isSpaceResourceUri,
+		parse: parseSpaceResourceUri,
+		valid: [SPACE, `${SPACE}#/frag`, RECORD, `${RECORD}#/frag`],
+		invalid: [
+			'at://did:plc:asdf123/com.atproto.feed.post/abc123',
+			'at:space',
+			'at:space/did:plc:asdf123',
+			'at:space/did:plc:asdf123/com.example.group',
+			'at:space/did:plc:asdf123/short/default',
+			'at:space/user.bsky.social/com.example.group/default',
+			'at:space//did:plc:asdf123/com.example.group/default',
+			'at:space/did:plc:asdf123/com.example.group/..',
+			`${SPACE}/`,
+			`${SPACE}?foo=bar`,
+			`${SPACE}#`,
+			`${SPACE}/did:plc:user1`,
+			`${SPACE}/did:plc:user1/com.atproto.feed.post`,
+			`${SPACE}/user.bsky.social/com.atproto.feed.post/abc123`,
+			`${RECORD}/extra`,
+		],
+	});
 
-		expect(isSpaceResourceUri('at://did:plc:asdf123/com.atproto.feed.post/abc123')).toBe(false);
-		expect(isSpaceResourceUri(`${SPACE}#`)).toBe(false);
-		expect(isSpaceResourceUri(`${SPACE}/did:plc:user1`)).toBe(false);
-		expect(isSpaceResourceUri(null)).toBe(false);
-
+	it('parses space references and records', () => {
 		expect(parseSpaceResourceUri(SPACE)).toEqual({
 			type: 'space',
 			spaceDid: 'did:plc:asdf123',
@@ -171,9 +164,5 @@ describe('spaceResourceUri validation', () => {
 			rkey: 'abc123',
 			fragment: '/frag',
 		});
-
-		expect(() => parseSpaceResourceUri('at://did:plc:asdf123/com.atproto.feed.post/abc123')).toThrow(
-			SyntaxError,
-		);
 	});
 });

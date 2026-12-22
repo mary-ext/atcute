@@ -37,7 +37,6 @@
 		"esm-env": "^1.2.2"
 	},
 	"devDependencies": {
-		"@atcute/cbor": "workspace:^",
-		"@atcute/multibase": "workspace:^"
+		"@atcute/cbor": "workspace:^"
 	}
 }

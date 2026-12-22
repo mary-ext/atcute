@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { readVectors, testSyntax } from '../_test-util/syntax.ts';
+
 import {
 	isCanonicalResourceUri,
 	isPublicResourceUri,
@@ -9,162 +11,59 @@ import {
 	parseResourceUri,
 } from './at-uri.ts';
 
-describe('resourceUri validation', () => {
-	it('validates at-uri', () => {
-		const validCases = [
-			// enforces spec basics
-			'at://did:plc:asdf123',
-			'at://user.bsky.social',
-			'at://did:plc:asdf123/com.atproto.feed.post',
-			'at://did:plc:asdf123/com.atproto.feed.post/record',
+const RECORD = 'at://did:plc:asdf123/com.atproto.feed.post/record';
+const SPACE = 'at:space/did:plc:asdf123/com.example.group/default';
 
-			// very long: 'at://did:plc:asdf123/com.atproto.feed.post/' + 'o'.repeat(512)
-			'at://did:plc:asdf123/com.atproto.feed.post/' + 'o'.repeat(512),
-
-			// long fragment: the structural part is bounded, but the fragment may run up to the 8 KB overall limit
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/' + 'o'.repeat(4000),
-
+describe('parseResourceUri()', () => {
+	testSyntax({
+		is: isResourceUri,
+		parse: parseResourceUri,
+		valid: [
+			...readVectors('aturi_syntax_valid'),
+			// the structural part is bounded, but the fragment may run up to the 8 KB overall limit
+			`${RECORD}#/${'o'.repeat(4000)}`,
 			// fragments may carry percent-escapes that decode to UTF-8
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%20ment',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/caf%C3%A9',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/%f0%9f%98%80',
-			'at:space/did:plc:asdf123/com.example.group/default#/caf%C3%A9',
-
-			// enforces no trailing slashes
-			'at://did:plc:asdf123',
-			'at://user.bsky.social',
-			'at://did:plc:asdf123/com.atproto.feed.post',
-			'at://did:plc:asdf123/com.atproto.feed.post/record',
-
-			// enforces strict paths
-			'at://did:plc:asdf123/com.atproto.feed.post/asdf123',
-
-			// is very permissive about record keys
-			'at://did:plc:asdf123/com.atproto.feed.post/asdf123',
-			'at://did:plc:asdf123/com.atproto.feed.post/a',
-
-			'at://did:plc:asdf123/com.atproto.feed.post/asdf-123',
-			'at://did:abc:123',
-			'at://did:abc:123/io.nsid.someFunc/record-key',
-
-			'at://did:abc:123/io.nsid.someFunc/self.',
-			'at://did:abc:123/io.nsid.someFunc/lang:',
-			'at://did:abc:123/io.nsid.someFunc/:',
-			'at://did:abc:123/io.nsid.someFunc/-',
-			'at://did:abc:123/io.nsid.someFunc/_',
-			'at://did:abc:123/io.nsid.someFunc/~',
-			'at://did:abc:123/io.nsid.someFunc/...',
-			'at://did:plc:asdf123/com.atproto.feed.postV2',
-
-			// space URIs
-			'at:space/did:plc:asdf123/com.example.group/default',
-			'at:space/did:plc:asdf123/com.example.group/default#/frag',
-			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123',
-			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123#/frag',
-		];
-		for (const str of validCases) {
-			expect(isResourceUri(str), str).toBe(true);
-			expect(() => parseResourceUri(str), str).not.toThrow();
-		}
-
-		const invalidCases = [
-			// enforces spec basics
-			'a://did:plc:asdf123',
-			'at//did:plc:asdf123',
-			'at:/a/did:plc:asdf123',
-			'at:/did:plc:asdf123',
-			'AT://did:plc:asdf123',
-			'http://did:plc:asdf123',
-			'://did:plc:asdf123',
-			'at:did:plc:asdf123',
-			'at:/did:plc:asdf123',
-			'at:///did:plc:asdf123',
-			'at://:/did:plc:asdf123',
-			'at:/ /did:plc:asdf123',
-			'at://did:plc:asdf123 ',
-			'at://did:plc:asdf123/ ',
-			' at://did:plc:asdf123',
-			'at://did:plc:asdf123/com.atproto.feed.post ',
-			'at://did:plc:asdf123/com.atproto.feed.post# ',
-			'at://did:plc:asdf123/com.atproto.feed.post#/ ',
-			'at://did:plc:asdf123/com.atproto.feed.post#/frag ',
-			'at://did:plc:asdf123/com.atproto.feed.post#fr ag',
+			`${RECORD}#/frag%20ment`,
+			`${RECORD}#/caf%C3%A9`,
+			`${RECORD}#/%f0%9f%98%80`,
+			`${SPACE}#/caf%C3%A9`,
+			SPACE,
+			`${SPACE}#/frag`,
+			`${SPACE}/did:plc:user1/com.atproto.feed.post/abc123`,
+			`${SPACE}/did:plc:user1/com.atproto.feed.post/abc123#/frag`,
+		],
+		invalid: [
+			...readVectors('aturi_syntax_invalid'),
+			'at://did::',
+			`${RECORD}#/${'o'.repeat(8200)}`,
 			// fragments are JSON pointers that get percent-decoded; a backslash isn't a URI character, and an
 			// escape that fails to decode is rejected
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/f\\ag',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%zz',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%2',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%FF',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%C3',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag%C3x%A9',
+			`${RECORD}#/f\\ag`,
+			`${RECORD}#/frag%zz`,
+			`${RECORD}#/frag%2`,
+			`${RECORD}#/frag%`,
+			`${RECORD}#/frag%FF`,
+			`${RECORD}#/frag%C3`,
+			`${RECORD}#/frag%C3x%A9`,
 			// overlong, surrogate, past U+10FFFF
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/%C0%AF',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/%ED%A0%80',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/%F4%90%80%80',
-			'at:space/did:plc:asdf123/com.example.group/default#/f\\ag',
-			'at:space/did:plc:asdf123/com.example.group/default#/frag%zz',
-			'//did:plc:asdf123',
-			'at://name',
-			'at://name.0',
-			'at://diD:plc:asdf123',
-			'at://did:plc:asdf123/com.atproto.feed.p@st',
-			'at://did:plc:asdf123/com.atproto.feed.p$st',
-			'at://did:plc:asdf123/com.atproto.feed.p%st',
-			'at://did:plc:asdf123/com.atproto.feed.p&st',
-			'at://did:plc:asdf123/com.atproto.feed.p()t',
-			'at://did:plc:asdf123/com.atproto.feed_post',
-			'at://did:plc:asdf123/-com.atproto.feed.post',
-			'at://did:plc:asdf@123/com.atproto.feed.post',
-			'at://DID:plc:asdf123',
-			'at://user.bsky.123',
-			'at://bsky',
-			'at://did:plc:',
-			'at://frag',
-			// too long: 'at://did:plc:asdf123/com.atproto.feed.post/' + 'o'.repeat(8200)
-			'at://did:plc:asdf123/com.atproto.feed.post/' + 'o'.repeat(8200),
-			// too long: fragment pushes the uri past the 8 KB overall limit
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/' + 'o'.repeat(8200),
-			// enforces no trailing slashes
-			'at://did:plc:asdf123/',
-			'at://user.bsky.social/',
-			'at://did:plc:asdf123/com.atproto.feed.post/',
-			'at://did:plc:asdf123/com.atproto.feed.post/record/',
-			'at://did:plc:asdf123/com.atproto.feed.post/record/#/frag',
-			// disallow dot / double-dot
-			'at://did:plc:asdf123/com.atproto.feed.post/.',
-			'at://did:plc:asdf123/com.atproto.feed.post/..',
-
-			'at://did::',
-
-			// invalid space URIs
+			`${RECORD}#/%C0%AF`,
+			`${RECORD}#/%ED%A0%80`,
+			`${RECORD}#/%F4%90%80%80`,
+			`${SPACE}#/f\\ag`,
+			`${SPACE}#/frag%zz`,
 			'at:space',
 			'at:space/did:plc:asdf123',
-			'at:space/did:plc:asdf123/com.example.group',
-			'at:space/did:plc:asdf123/short/default',
-			'at:space/user.bsky.social/com.example.group/default',
-			'at:space//did:plc:asdf123/com.example.group/default',
-			'at:space/did:plc:asdf123/com.example.group/default/',
-			'at:space/did:plc:asdf123/com.example.group/default?foo=bar',
-			'at:space/did:plc:asdf123/com.example.group/default#',
-			'at:space/did:plc:asdf123/com.example.group/..',
-			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1',
-			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post',
-			'at:space/did:plc:asdf123/com.example.group/default/user.bsky.social/com.atproto.feed.post/abc123',
-			'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123/extra',
-			// legacy at://.../space/... is rejected
+			`${SPACE}/`,
+			`${SPACE}?foo=bar`,
+			`${SPACE}#`,
+			`${SPACE}/did:plc:user1`,
+			// legacy form
 			'at://did:plc:asdf123/space/com.example.group/default',
-		];
-		for (const str of invalidCases) {
-			expect(isResourceUri(str), str).toBe(false);
-			expect(() => parseResourceUri(str), str).toThrow();
-		}
-
-		expect(isResourceUri(null)).toBe(false);
+		],
 	});
 
 	it('parses valid at-uris', () => {
-		const result = parseResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record');
+		const result = parseResourceUri(RECORD);
 
 		expect(result).toEqual({
 			type: 'public',
@@ -176,7 +75,7 @@ describe('resourceUri validation', () => {
 	});
 
 	it('parses at-uri with fragment', () => {
-		const result = parseResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record#/fragment');
+		const result = parseResourceUri(`${RECORD}#/fragment`);
 
 		expect(result).toEqual({
 			type: 'public',
@@ -188,7 +87,7 @@ describe('resourceUri validation', () => {
 	});
 
 	it('parses space at-uris', () => {
-		expect(parseResourceUri('at:space/did:plc:asdf123/com.example.group/default')).toEqual({
+		expect(parseResourceUri(SPACE)).toEqual({
 			type: 'space',
 			spaceDid: 'did:plc:asdf123',
 			spaceType: 'com.example.group',
@@ -199,11 +98,7 @@ describe('resourceUri validation', () => {
 			fragment: undefined,
 		});
 
-		expect(
-			parseResourceUri(
-				'at:space/did:plc:asdf123/com.example.group/default/did:plc:user1/com.atproto.feed.post/abc123#/frag',
-			),
-		).toEqual({
+		expect(parseResourceUri(`${SPACE}/did:plc:user1/com.atproto.feed.post/abc123#/frag`)).toEqual({
 			type: 'space',
 			spaceDid: 'did:plc:asdf123',
 			spaceType: 'com.example.group',
@@ -216,60 +111,41 @@ describe('resourceUri validation', () => {
 	});
 
 	it('distinguishes public at-uris from space at-uris', () => {
-		expect(isPublicResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record')).toBe(true);
-		expect(isPublicResourceUri('at:space/did:plc:asdf123/com.example.group/default')).toBe(false);
+		expect(isPublicResourceUri(RECORD)).toBe(true);
+		expect(isPublicResourceUri(SPACE)).toBe(false);
 
-		expect(parsePublicResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record')).toEqual({
-			type: 'public',
-			repo: 'did:plc:asdf123',
-			collection: 'com.atproto.feed.post',
-			rkey: 'record',
-			fragment: undefined,
-		});
-		expect(() => parsePublicResourceUri('at:space/did:plc:asdf123/com.example.group/default')).toThrow(
-			SyntaxError,
-		);
+		expect(parsePublicResourceUri(RECORD)).toEqual(parseResourceUri(RECORD));
+		expect(() => parsePublicResourceUri(SPACE)).toThrow(SyntaxError);
 	});
 
-	it('returns error for invalid at-uri', () => {
+	it('names the invalid at-uri', () => {
 		expect(() => parseResourceUri('invalid-uri')).toThrowErrorMatchingInlineSnapshot(
 			`[SyntaxError: invalid at-uri: invalid-uri]`,
 		);
 	});
 });
 
-describe('canonicalResourceUri validation', () => {
-	it('validates canonical at-uri', () => {
-		const validCases = [
-			'at://did:plc:asdf123/com.atproto.feed.post/record',
-			'at://did:web:example.com/com.example.test/key123',
-		];
-		for (const str of validCases) {
-			expect(isCanonicalResourceUri(str), str).toBe(true);
-
-			expect(() => parseCanonicalResourceUri(str), str).not.toThrow();
-		}
-
-		const invalidCases = [
+describe('parseCanonicalResourceUri()', () => {
+	testSyntax({
+		is: isCanonicalResourceUri,
+		parse: parseCanonicalResourceUri,
+		valid: [RECORD, 'at://did:web:example.com/com.example.test/key123'],
+		invalid: [
 			'invalid',
-			'at://user.bsky.social/com.atproto.feed.post/record', // handle instead of DID
-			'at://did:plc:asdf123/com.atproto.feed.post', // missing rkey
-			'at://did:plc:asdf123', // missing collection and rkey
-			'at://did:plc:asdf123/com.atproto.feed.post/record#', // fragments are not canonical
-			'at://did:plc:asdf123/com.atproto.feed.post/record#/frag',
-			'at://did:plc:asdf123/com.atproto.feed.post/record#bad',
-		];
-		for (const str of invalidCases) {
-			expect(isCanonicalResourceUri(str), str).toBe(false);
-
-			expect(() => parseCanonicalResourceUri(str), str).toThrow();
-		}
-
-		expect(isCanonicalResourceUri(null)).toBe(false);
+			// handle instead of DID
+			'at://user.bsky.social/com.atproto.feed.post/record',
+			// missing collection and rkey
+			'at://did:plc:asdf123/com.atproto.feed.post',
+			'at://did:plc:asdf123',
+			// fragments are not canonical
+			`${RECORD}#`,
+			`${RECORD}#/frag`,
+			`${RECORD}#bad`,
+		],
 	});
 
 	it('parses valid canonical at-uris', () => {
-		const result = parseCanonicalResourceUri('at://did:plc:asdf123/com.atproto.feed.post/record');
+		const result = parseCanonicalResourceUri(RECORD);
 
 		expect(result).toEqual({
 			repo: 'did:plc:asdf123',

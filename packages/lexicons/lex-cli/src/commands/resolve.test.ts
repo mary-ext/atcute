@@ -16,13 +16,14 @@ import type { AtprotoDid, Nsid } from '@atcute/lexicons/syntax';
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
+import { AUTHORITY, makeDoc } from '../_test-util/lexicons.ts';
+
 import { runResolve } from './resolve.ts';
 
-const SAMPLE_DID: AtprotoDid = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 const SAMPLE_NSID: Nsid = 'com.example.record';
 
 const validDidDoc: DidDocument = {
-	id: SAMPLE_DID,
+	id: AUTHORITY,
 	service: [
 		{
 			id: '#atproto_pds',
@@ -32,18 +33,7 @@ const validDidDoc: DidDocument = {
 	],
 };
 
-const validSchema: LexiconDoc = {
-	lexicon: 1,
-	id: SAMPLE_NSID,
-	defs: {
-		main: {
-			type: 'object',
-			properties: {
-				text: { type: 'string' },
-			},
-		},
-	},
-};
+const validSchema = makeDoc(SAMPLE_NSID);
 
 const mockAuthorityResolver = (impl: () => Promise<AtprotoDid>): LexiconAuthorityResolver => ({
 	resolve: impl,
@@ -101,12 +91,12 @@ describe('runResolve', () => {
 	it('reports DID hop failure when PDS endpoint is missing', async () => {
 		const outcome = await runResolve({
 			nsid: SAMPLE_NSID,
-			authorityResolver: mockAuthorityResolver(async () => SAMPLE_DID),
-			didDocumentResolver: mockDidResolver(async () => ({ id: SAMPLE_DID })),
+			authorityResolver: mockAuthorityResolver(async () => AUTHORITY),
+			didDocumentResolver: mockDidResolver(async () => ({ id: AUTHORITY })),
 		});
 
 		expect(outcome.ok).toBe(false);
-		expect(outcome.result?.authority).toBe(SAMPLE_DID);
+		expect(outcome.result?.authority).toBe(AUTHORITY);
 		expect(outcome.result?.hops.map((h) => [h.hop, h.status])).toEqual([
 			['dns', 'ok'],
 			['did', 'error'],
@@ -117,7 +107,7 @@ describe('runResolve', () => {
 	it('reports PDS, proof, and schema hop failures accurately', async () => {
 		const pdsFail = await runResolve({
 			nsid: SAMPLE_NSID,
-			authorityResolver: mockAuthorityResolver(async () => SAMPLE_DID),
+			authorityResolver: mockAuthorityResolver(async () => AUTHORITY),
 			didDocumentResolver: mockDidResolver(async () => validDidDoc),
 			schemaResolver: mockSchemaResolver(async () => {
 				throw new FailedLexiconResolutionError(SAMPLE_NSID, { cause: new Error('http 404') });
@@ -132,7 +122,7 @@ describe('runResolve', () => {
 
 		const proofFail = await runResolve({
 			nsid: SAMPLE_NSID,
-			authorityResolver: mockAuthorityResolver(async () => SAMPLE_DID),
+			authorityResolver: mockAuthorityResolver(async () => AUTHORITY),
 			didDocumentResolver: mockDidResolver(async () => validDidDoc),
 			schemaResolver: mockSchemaResolver(async () => {
 				throw new InvalidLexiconProofError(SAMPLE_NSID, { cause: new Error('bad signature') });
@@ -148,7 +138,7 @@ describe('runResolve', () => {
 
 		const schemaFail = await runResolve({
 			nsid: SAMPLE_NSID,
-			authorityResolver: mockAuthorityResolver(async () => SAMPLE_DID),
+			authorityResolver: mockAuthorityResolver(async () => AUTHORITY),
 			didDocumentResolver: mockDidResolver(async () => validDidDoc),
 			schemaResolver: mockSchemaResolver(async () => {
 				const parsed = v.safeParse(lexiconDoc, { lexicon: 1, id: 'bad' });
@@ -183,10 +173,10 @@ describe('runResolve', () => {
 
 		const outcome = await runResolve({
 			nsid: SAMPLE_NSID,
-			authorityResolver: mockAuthorityResolver(async () => SAMPLE_DID),
+			authorityResolver: mockAuthorityResolver(async () => AUTHORITY),
 			didDocumentResolver: mockDidResolver(async () => validDidDoc),
 			schemaResolver: mockSchemaResolver(async () => ({
-				uri: `at://${SAMPLE_DID}/com.atproto.lexicon.schema/${SAMPLE_NSID}`,
+				uri: `at://${AUTHORITY}/com.atproto.lexicon.schema/${SAMPLE_NSID}`,
 				cid: 'bafyreigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
 				rawSchema: badLintSchema,
 				schema: badLintSchema,
@@ -210,10 +200,10 @@ describe('runResolve', () => {
 	it('succeeds across all 6 hops and returns resolved schema', async () => {
 		const outcome = await runResolve({
 			nsid: SAMPLE_NSID,
-			authorityResolver: mockAuthorityResolver(async () => SAMPLE_DID),
+			authorityResolver: mockAuthorityResolver(async () => AUTHORITY),
 			didDocumentResolver: mockDidResolver(async () => validDidDoc),
 			schemaResolver: mockSchemaResolver(async () => ({
-				uri: `at://${SAMPLE_DID}/com.atproto.lexicon.schema/${SAMPLE_NSID}`,
+				uri: `at://${AUTHORITY}/com.atproto.lexicon.schema/${SAMPLE_NSID}`,
 				cid: 'bafyreigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi',
 				rawSchema: validSchema,
 				schema: validSchema,
