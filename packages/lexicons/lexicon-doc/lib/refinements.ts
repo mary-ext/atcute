@@ -308,7 +308,7 @@ export const refineLexString = (spec: t.LexString): RefineIssue[] => {
 				const utf8Len = getUtf8Length(knownValue);
 				issues.push({
 					message: `known value length ${utf8Len}, must be ${minLength} <= len <= ${maxLength}`,
-					path: ['known', idx],
+					path: ['knownValues', idx],
 				});
 			}
 
@@ -316,7 +316,7 @@ export const refineLexString = (spec: t.LexString): RefineIssue[] => {
 				const graphemeLen = getGraphemeLength(knownValue);
 				issues.push({
 					message: `known value grapheme length ${graphemeLen}, must be ${minGraphemes} <= len <= ${maxGraphemes}`,
-					path: ['known', idx],
+					path: ['knownValues', idx],
 				});
 			}
 
@@ -498,7 +498,7 @@ export const refineLexArray = (
 	}
 
 	if (deep) {
-		for (const { message, path } of refineLexDefinableField(items)) {
+		for (const { message, path } of refineLexDefinableField(items, deep)) {
 			issues.push({
 				message,
 				path: ['items', ...path],
@@ -1118,7 +1118,7 @@ export const refineLexXrpcSubscription = (spec: t.LexXrpcSubscription, deep: boo
 				for (const { message, path } of refineLexRefUnion(schema)) {
 					issues.push({
 						message,
-						path: ['output', 'schema', ...path],
+						path: ['message', 'schema', ...path],
 					});
 				}
 			}
@@ -1318,7 +1318,7 @@ export const refineLexiconDoc = (spec: t.LexiconDoc, deep: boolean = false): Ref
 		if (!KEY_RE.test(prop)) {
 			issues.push({
 				message: `invalid definition id`,
-				path: [prop],
+				path: ['defs', prop],
 			});
 		}
 
@@ -1333,7 +1333,7 @@ export const refineLexiconDoc = (spec: t.LexiconDoc, deep: boolean = false): Ref
 		) {
 			issues.push({
 				message: `${def.type} must be the main definition`,
-				path: [prop],
+				path: ['defs', prop],
 			});
 		}
 

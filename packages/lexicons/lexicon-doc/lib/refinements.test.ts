@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	type RefineIssue,
+	refineLexArray,
 	refineLexInteger,
 	refineLexPermission,
 	refineLexPermissionSet,
 	refineLexSpace,
+	refineLexString,
+	refineLexXrpcSubscription,
 	refineLexiconDoc,
 } from './refinements.ts';
 import type * as t from './types.ts';
@@ -35,6 +38,92 @@ describe('refineLexInteger()', () => {
 		[{ const: 1, enum: [1] }, ['const']],
 	])('rejects %j', (spec, paths) => {
 		expect(pathsOf(refineLexInteger({ type: 'integer', ...spec }))).toEqual(paths);
+	});
+});
+
+const refineString = (spec: Partial<t.LexString>): string[] => {
+	return pathsOf(refineLexString({ type: 'string', ...spec }));
+};
+
+describe('refineLexString()', () => {
+	it.each(['enum', 'knownValues'] as const)('reports which of the values in %s is at fault', (field) => {
+		expect(refineString({ [field]: ['a', 'aaaa'], maxLength: 3 })).toEqual([`${field}/1`]);
+		expect(refineString({ [field]: ['a', 'aaaa'], maxGraphemes: 3 })).toEqual([`${field}/1`]);
+		expect(refineString({ [field]: ['com.example.foo', 'a'], format: 'nsid' })).toEqual([`${field}/1`]);
+	});
+});
+
+describe('refineLexArray()', () => {
+	const invalid: t.LexInteger = { type: 'integer', minimum: 2, maximum: 1 };
+
+	it('checks nested definitions only when deep', () => {
+		const spec: t.LexArray = { type: 'array', items: { type: 'array', items: invalid } };
+
+		expect(refineLexArray(spec)).toEqual([]);
+		expect(pathsOf(refineLexArray(spec, true))).toEqual(['items/items/minimum']);
+	});
+});
+
+describe('refineLexXrpcSubscription()', () => {
+	it('reports issues with parameters and messages', () => {
+		const spec: t.LexXrpcSubscription = {
+			type: 'subscription',
+			subprotocol: 'not valid',
+			parameters: { type: 'params', properties: { cursor: { type: 'integer', minimum: 2, maximum: 1 } } },
+			message: { schema: { type: 'union', refs: ['#event', 'not valid'] } },
+		};
+
+		expect(pathsOf(refineLexXrpcSubscription(spec, true))).toEqual([
+			'subprotocol',
+			'parameters/properties/cursor/minimum',
+			'message/schema/refs/1',
+		]);
+	});
+});
+
+describe('refineLexiconDoc()', () => {
+	it('reports issues by definition', () => {
+		const doc: t.LexiconDoc = {
+			lexicon: 1,
+			id: 'com.example.forum',
+			defs: {
+				'not valid': { type: 'token' },
+				other: { type: 'space', key: 'any', collections: [] },
+				number: { type: 'integer', minimum: 2, maximum: 1 },
+			},
+		};
+
+		const shallow = [
+			{ message: 'invalid definition id', path: ['defs', 'not valid'] },
+			{ message: 'space must be the main definition', path: ['defs', 'other'] },
+		];
+
+		expect(refineLexiconDoc(doc)).toEqual(shallow);
+		expect(refineLexiconDoc(doc, true)).toEqual([
+			...shallow,
+			{
+				message: `minimum value can't be greater than maximum value`,
+				path: ['defs', 'number', 'minimum'],
+			},
+		]);
+	});
+
+	it.each<t.LexUserType>([
+		{ type: 'record', record: { type: 'object' } },
+		{ type: 'query' },
+		{ type: 'procedure' },
+		{ type: 'subscription' },
+		{ type: 'permission-set', permissions: [] },
+		{ type: 'space', key: 'any', collections: [] },
+	])('only allows $type as the main definition', (def) => {
+		const issues = (id: string) => {
+			return refineLexiconDoc({ lexicon: 1, id: 'com.example.foo', defs: { [id]: def } });
+		};
+
+		expect(issues('main')).toEqual([]);
+		expect(issues('other')).toEqual([
+			{ message: `${def.type} must be the main definition`, path: ['defs', 'other'] },
+		]);
 	});
 });
 
