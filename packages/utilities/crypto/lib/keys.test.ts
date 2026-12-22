@@ -9,6 +9,7 @@ import {
 	parseDidKey,
 	parsePrivateMultikey,
 	verifySig,
+	verifySigWithDidKey,
 } from './index.ts';
 
 describe('importPublicKey and importPrivateKey', () => {
@@ -39,5 +40,22 @@ describe('importPublicKey and importPrivateKey', () => {
 		expect(await importedFromDid.verify(sig, data)).toBe(true);
 		expect(await importedFromController.verify(sig, data)).toBe(true);
 		expect(await verifySig(parseDidKey(didKey), sig, data)).toBe(true);
+	});
+});
+
+describe('verifySigWithDidKey', () => {
+	it('verifies signatures, and the expected algorithm', async () => {
+		const keypair = await P256PrivateKeyExportable.createKeypair();
+		const did = await keypair.exportPublicKey('did');
+		const data = new Uint8Array([1, 2, 3, 4]);
+		const sig = await keypair.sign(data);
+
+		expect(await verifySigWithDidKey(did, sig, data)).toBe(true);
+		expect(await verifySigWithDidKey(did, sig, data, { jwtAlg: 'ES256' })).toBe(true);
+		expect(await verifySigWithDidKey(did, sig, new Uint8Array([1]))).toBe(false);
+
+		await expect(verifySigWithDidKey(did, sig, data, { jwtAlg: 'ES256K' })).rejects.toThrow(
+			/expected ES256K/,
+		);
 	});
 });

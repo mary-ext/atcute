@@ -31,6 +31,29 @@ const toStream = (bytes: Uint8Array, chunkSize = 17): ReadableStream<Uint8Array>
 	});
 };
 
+/** writes an archive as is, without the checks made by `writeSpaceRepoArchive()` */
+const writeRaw = async (
+	records: [key: string, value: Uint8Array][],
+	meta: Record<string, unknown> = {},
+): Promise<Uint8Array> => {
+	const chunks = await Array.fromAsync(
+		STAR.writeStarStream(
+			{
+				$type: SPACE_REPO_STAR_TYPE,
+				ver: 1,
+				space: SPACE,
+				repo: REPO,
+				rev: REV,
+				data: CBOR.toBytes(new Uint8Array(32)),
+				...meta,
+			},
+			records.map(([key, value]) => ({ key: encodeUtf8(key), value })),
+		),
+	);
+
+	return concat(chunks);
+};
+
 describe('space repo STAR archives', () => {
 	it('writes and verifies a repo archive via buffer and stream', async () => {
 		const { commit, state, archive } = await writeSpaceRepoArchive({
@@ -135,6 +158,53 @@ describe('space repo STAR archives', () => {
 		}
 
 		await expect(collectSpaceRepo(concat(badChunks))).rejects.toThrow(/records do not match/);
+	});
+
+	describe('malformed archives', () => {
+		const RECORD: [key: string, value: Uint8Array] = ['app.bsky.feed.post/a', CBOR.encode({ text: 'hello' })];
+
+		it.each<[name: string, meta: Record<string, unknown>]>([
+			['type', { $type: 'atproto-space-meta' }],
+			['version', { ver: 2 }],
+			['space', { space: 'at://did:example:space' }],
+			['repo', { repo: 'alice' }],
+			['rev', { rev: 'latest' }],
+			['data', { data: 'abc' }],
+		])('rejects an invalid %s', async (_name, meta) => {
+			await expect(collectSpaceRepo(await writeRaw([RECORD], meta))).rejects.toThrow(
+				/invalid repo (metadata|archive)|unsupported/,
+			);
+		});
+
+		it.each<[name: string, records: [key: string, value: Uint8Array][], message: RegExp]>([
+			['out of order', [['app.bsky.feed.post/b', RECORD[1]], RECORD], /out of order/],
+			['given twice', [RECORD, RECORD], /out of order/],
+			['with an invalid path', [['nope', RECORD[1]]], /path/],
+			['which are not maps', [[RECORD[0], CBOR.encode([])]], /invalid record at/],
+			['which are not CBOR', [[RECORD[0], Uint8Array.of(0xa1)]], /invalid record cbor/],
+			['which are too large', [[RECORD[0], new Uint8Array(MAX_RECORD_SIZE + 1)]], /invalid repo archive/],
+		])('rejects records %s', async (_name, records, message) => {
+			const collected = collectSpaceRepo(await writeRaw(records));
+
+			await expect(collected).rejects.toThrow(SpaceRepoVerificationError);
+			await expect(collected).rejects.toThrow(message);
+		});
+
+		it.each<[name: string, alter: (archive: Uint8Array) => Uint8Array]>([
+			['cut off within a record', (archive) => archive.subarray(0, -10)],
+			['missing its end', (archive) => archive.subarray(0, -1)],
+			['followed by more', (archive) => concat([archive, Uint8Array.of(0)])],
+			['empty', () => new Uint8Array()],
+		])('rejects an archive which is %s', async (_name, alter) => {
+			const { archive } = await writeSpaceRepoArchive({
+				space: SPACE,
+				repo: REPO,
+				rev: REV,
+				records: [{ collection: 'app.bsky.feed.post', rkey: 'a', value: { text: 'hello' } }],
+			});
+
+			await expect(collectSpaceRepo(alter(archive))).rejects.toThrow(/invalid repo archive/);
+		});
 	});
 
 	it('rejects duplicate records on write', async () => {

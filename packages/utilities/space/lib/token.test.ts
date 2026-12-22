@@ -1,16 +1,16 @@
 import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable, parseDidKey } from '@atcute/crypto';
 import type { Did, SpaceRef } from '@atcute/lexicons/syntax';
-import { fromBase64Url, toBase64Url } from '@atcute/multibase';
-import { decodeUtf8From, encodeUtf8 } from '@atcute/uint8array';
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { SpaceTokenError } from './errors.ts';
+import { type Claims, signJwt } from './_test-util/jwt.ts';
+import { SpaceTokenError, type SpaceTokenErrorCode } from './errors.ts';
 import {
 	CLIENT_ATTESTATION_TYP,
 	CLOCK_SKEW_SEC,
 	DELEGATION_TOKEN_TYP,
 	SPACE_CREDENTIAL_TYP,
+	type SpaceTokenType,
 	buildClientAttestation,
 	createClientAttestation,
 	createDelegationToken,
@@ -128,7 +128,7 @@ describe('space JWT tokens', () => {
 		]);
 	});
 
-	it('enforces lifetime bounds, clock skew, and structural claims', async () => {
+	it('enforces lifetime bounds and structure', async () => {
 		const authorityKey = await Secp256k1PrivateKeyExportable.createKeypair();
 		const authorityDid = await authorityKey.exportPublicKey('did');
 		const holderDid = await (await P256PrivateKeyExportable.createKeypair()).exportPublicKey('did');
@@ -142,28 +142,6 @@ describe('space JWT tokens', () => {
 				expiresIn: 3601,
 			}),
 		).toThrow(/invalid space credential lifetime/);
-
-		// tamper expiration past clock skew
-		const jwt = await createSpaceCredential({
-			iss: AUTHORITY,
-			sub: SPACE,
-			keyId: holderDid,
-			keypair: authorityKey,
-		});
-		const parts = jwt.split('.');
-		const hB64 = parts[0]!;
-		const pB64 = parts[1]!;
-		const payload = JSON.parse(decodeUtf8From(fromBase64Url(pB64)));
-		const expiredPayload = { ...payload, iat: now() - 600, exp: now() - CLOCK_SKEW_SEC };
-		const signingInput = `${hB64}.${toBase64Url(encodeUtf8(JSON.stringify(expiredPayload)))}`;
-		const sig = await authorityKey.sign(encodeUtf8(signingInput));
-		const expiredJwt = `${signingInput}.${toBase64Url(sig)}`;
-
-		await expect(
-			verifySpaceToken('credential', expiredJwt, {
-				getSigningKey: () => authorityDid,
-			}),
-		).rejects.toMatchObject({ code: 'JwtExpired' });
 
 		// enforces optional maxAge cap
 		const longDelegation = await createDelegationToken({
@@ -203,5 +181,119 @@ describe('space JWT tokens', () => {
 			sub: SPACE,
 		});
 		expect(verified.payload.iss).toBe(AUTHORITY);
+	});
+
+	describe('rejections', () => {
+		let key: P256PrivateKeyExportable;
+		let keyDid: string;
+
+		beforeAll(async () => {
+			key = await P256PrivateKeyExportable.createKeypair();
+			keyDid = await key.exportPublicKey('did');
+		});
+
+		/** signs a token that's valid, other than for the given changes */
+		const signToken = async (
+			type: SpaceTokenType,
+			{ header, payload }: { header?: Claims; payload?: Claims },
+		): Promise<string> => {
+			const base = {
+				delegation: { iss: USER, sub: SPACE, aud: SPACE_HOST, iat: now(), exp: now() + 60 },
+				credential: { iss: AUTHORITY, sub: SPACE, cnf: { kid: keyDid }, iat: now(), exp: now() + 600 },
+				client_attestation: {
+					iss: CLIENT_ID,
+					sub: CLIENT_ID,
+					aud: SPACE_HOST,
+					iat: now(),
+					exp: now() + 60,
+				},
+			}[type];
+			const typ = {
+				delegation: DELEGATION_TOKEN_TYP,
+				credential: SPACE_CREDENTIAL_TYP,
+				client_attestation: CLIENT_ATTESTATION_TYP,
+			}[type];
+
+			return signJwt(key, {
+				header: { typ, ...header },
+				payload: { jti: 'f00d', ...base, ...payload },
+			});
+		};
+
+		const verify = (type: SpaceTokenType, jwt: string): Promise<unknown> => {
+			return verifySpaceToken(type, jwt, {
+				getSigningKey: () => keyDid,
+				...(type === 'credential' ? undefined : { aud: SPACE_HOST }),
+				...(type === 'client_attestation' ? undefined : { sub: SPACE }),
+			});
+		};
+
+		it.each(['delegation', 'credential', 'client_attestation'] as const)(
+			'accepts an unchanged %s token',
+			async (type) => {
+				await expect(verify(type, await signToken(type, {}))).resolves.toBeDefined();
+			},
+		);
+
+		it.each<[SpaceTokenType, string, { header?: Claims; payload?: Claims }, SpaceTokenErrorCode]>([
+			// one type of token must never pass for another
+			['credential', 'delegation typ', { header: { typ: DELEGATION_TOKEN_TYP } }, 'BadJwtType'],
+			['delegation', 'credential typ', { header: { typ: SPACE_CREDENTIAL_TYP } }, 'BadJwtType'],
+			['client_attestation', 'delegation typ', { header: { typ: DELEGATION_TOKEN_TYP } }, 'BadJwtType'],
+			['credential', 'plain JWT typ', { header: { typ: 'JWT' } }, 'BadJwtType'],
+
+			['credential', 'missing alg', { header: { alg: undefined } }, 'BadJwt'],
+			['credential', 'another kid', { header: { kid: '#other' } }, 'BadJwt'],
+			['delegation', 'another kid', { header: { kid: '#other' } }, 'BadJwt'],
+
+			['delegation', 'missing iss', { payload: { iss: undefined } }, 'BadJwtIss'],
+			['delegation', 'missing sub', { payload: { sub: '' } }, 'BadJwtSub'],
+			['delegation', 'another sub', { payload: { sub: `${SPACE}2` } }, 'BadJwtSub'],
+			['delegation', 'missing aud', { payload: { aud: undefined } }, 'BadJwtAudience'],
+			['delegation', 'another aud', { payload: { aud: 'did:example:other#atproto_pds' } }, 'BadJwtAudience'],
+			['delegation', 'missing jti', { payload: { jti: undefined } }, 'BadJwt'],
+			['delegation', 'missing exp', { payload: { exp: undefined } }, 'BadJwt'],
+			['delegation', 'exp as a string', { payload: { exp: '9999999999' } }, 'BadJwt'],
+
+			['credential', 'missing cnf', { payload: { cnf: undefined } }, 'BadJwtCnf'],
+			['credential', 'cnf that is not a DID', { payload: { cnf: { kid: 'key-1' } } }, 'BadJwtCnf'],
+			['credential', 'missing iat', { payload: { iat: undefined } }, 'BadJwt'],
+			['credential', 'exp before iat', { payload: { iat: now() + 700 } }, 'BadJwt'],
+			['credential', 'lifetime over the limit', { payload: { exp: now() + 3700 } }, 'BadJwt'],
+			[
+				'credential',
+				'exp past the clock skew',
+				{ payload: { iat: now() - 600, exp: now() - CLOCK_SKEW_SEC } },
+				'JwtExpired',
+			],
+			['credential', 'iat in the future', { payload: { iat: now() + 300 } }, 'BadJwt'],
+
+			[
+				'client_attestation',
+				'iss other than sub',
+				{ payload: { iss: 'https://other.example' } },
+				'BadJwtIss',
+			],
+		])('rejects a %s token with %s', async (type, _name, changes, code) => {
+			await expect(verify(type, await signToken(type, changes))).rejects.toMatchObject({ code });
+		});
+
+		it('rejects a token signed by another key', async () => {
+			const jwt = await signToken('credential', {});
+			const other = await (await P256PrivateKeyExportable.createKeypair()).exportPublicKey('did');
+
+			await expect(verifySpaceToken('credential', jwt, { getSigningKey: () => other })).rejects.toMatchObject(
+				{ code: 'BadJwtSignature' },
+			);
+		});
+
+		it('rejects a token whose claims were altered', async () => {
+			const [header, , signature] = (await signToken('delegation', {})).split('.');
+			const [, payload] = (await signToken('delegation', { payload: { jti: 'beef' } })).split('.');
+
+			await expect(verify('delegation', `${header}.${payload}.${signature}`)).rejects.toMatchObject({
+				code: 'BadJwtSignature',
+			});
+		});
 	});
 });

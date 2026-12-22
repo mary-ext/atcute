@@ -1,10 +1,9 @@
 import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable, parseDidKey } from '@atcute/crypto';
 import type { Did, SpaceRef } from '@atcute/lexicons/syntax';
-import { toBase64Url } from '@atcute/multibase';
-import { encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { signJwt } from './_test-util/jwt.ts';
 import { verifySpaceCredential } from './credential.ts';
 import { SpaceCredentialError } from './errors.ts';
 import { createCredentialPopHeaders, formatSpaceCredentialAuth } from './mac.ts';
@@ -17,19 +16,11 @@ const OTHER_SERVICE: Did = 'did:web:other.example.com';
 const SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/general`;
 const OTHER_SPACE: SpaceRef = `at:space/${AUTHORITY}/com.example.forum/random`;
 
-const b64Json = (obj: Record<string, unknown>): string => {
-	return toBase64Url(encodeUtf8(JSON.stringify(obj)));
-};
-
-const signCustomCredential = async (
-	keypair: Secp256k1PrivateKeyExportable | P256PrivateKeyExportable,
+const signCustomCredential = (
+	keypair: Secp256k1PrivateKeyExportable,
 	payload: Record<string, unknown>,
-	headerOverrides: Record<string, unknown> = {},
 ): Promise<string> => {
-	const header = { alg: keypair.jwtAlg, typ: SPACE_CREDENTIAL_TYP, kid: '#atproto', ...headerOverrides };
-	const input = `${b64Json(header)}.${b64Json(payload)}`;
-	const sig = await keypair.sign(encodeUtf8(input));
-	return `${input}.${toBase64Url(sig)}`;
+	return signJwt(keypair, { header: { typ: SPACE_CREDENTIAL_TYP }, payload });
 };
 
 const setupValidRequest = async (opts?: {

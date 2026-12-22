@@ -1,17 +1,13 @@
 import * as CBOR from '@atcute/cbor';
 import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
-import { concat } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { rawCborMap } from './_test-util/cbor.ts';
 import { decodeCommit, encodeCommit, signCommit, verifyCommitSignature } from './commit.ts';
 import { CommitVerificationError } from './errors.ts';
 import { EMPTY_NODE_CID } from './mst/node.ts';
 import type { UnsignedCommit } from './types.ts';
-
-const rawCborMap = (pairs: [string, Uint8Array][]): Uint8Array => {
-	return concat([new Uint8Array([0xa0 | pairs.length]), ...pairs.flatMap(([k, v]) => [CBOR.encode(k), v])]);
-};
 
 describe('commit codec & signing', () => {
 	it.each([

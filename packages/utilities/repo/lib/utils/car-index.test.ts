@@ -8,6 +8,11 @@ import { BlockMismatchError } from '../errors.ts';
 
 import { CarBlockIndex, CarBlockSet } from './car-index.ts';
 
+const expectRejected = (car: Uint8Array): void => {
+	expect(() => CarBlockIndex.fromCar(car, { verifyBlocks: false })).toThrow(RangeError);
+	expect(() => Array.from(CAR.fromUint8Array(car, { verifyBlocks: false }))).toThrow(RangeError);
+};
+
 describe('CarBlockIndex', () => {
 	it('indexes CAR entries, reconstructs exact CarEntry offsets, and grows past threshold', () => {
 		const blocks: { cid: Uint8Array; data: Uint8Array }[] = [];
@@ -153,27 +158,17 @@ describe('CarBlockIndex', () => {
 		};
 
 		// non-minimal varint
-		expect(() => CarBlockIndex.fromCar(append([0x80, 0x00]), { verifyBlocks: false })).toThrow(RangeError);
+		expectRejected(append([0x80, 0x00]));
 		// truncated varint
-		expect(() => CarBlockIndex.fromCar(append([0x80]), { verifyBlocks: false })).toThrow(RangeError);
+		expectRejected(append([0x80]));
 		// varint > 8 bytes
-		expect(() =>
-			CarBlockIndex.fromCar(append([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]), {
-				verifyBlocks: false,
-			}),
-		).toThrow(RangeError);
+		expectRejected(append([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]));
 		// varint > MAX_SAFE_INTEGER
-		expect(() =>
-			CarBlockIndex.fromCar(append([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]), {
-				verifyBlocks: false,
-			}),
-		).toThrow(RangeError);
+		expectRejected(append([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]));
 		// entryLength < 36
-		expect(() => CarBlockIndex.fromCar(append([10, 0, 0]), { verifyBlocks: false })).toThrow(RangeError);
+		expectRejected(append([10, 0, 0]));
 		// truncated CID
-		expect(() => CarBlockIndex.fromCar(append([36, 0x01, 0x71]), { verifyBlocks: false })).toThrow(
-			RangeError,
-		);
+		expectRejected(append([36, 0x01, 0x71]));
 
 		// invalid CID header fields (version, codec, digest type, digest size)
 		for (const [offset, bad] of [
@@ -184,14 +179,10 @@ describe('CarBlockIndex', () => {
 		] as const) {
 			const badCid = cid.slice();
 			badCid[offset] = bad;
-			expect(() =>
-				CarBlockIndex.fromCar(append([36 + data.length, ...badCid, ...data]), { verifyBlocks: false }),
-			).toThrow(RangeError);
+			expectRejected(append([36 + data.length, ...badCid, ...data]));
 		}
 
 		// truncated payload
-		expect(() =>
-			CarBlockIndex.fromCar(append([36 + data.length + 5, ...cid, ...data]), { verifyBlocks: false }),
-		).toThrow(RangeError);
+		expectRejected(append([36 + data.length + 5, ...cid, ...data]));
 	});
 });

@@ -1,11 +1,5 @@
-import {
-	P256PrivateKeyExportable,
-	P256_PUBLIC_PREFIX,
-	Secp256k1PrivateKeyExportable,
-	compressPoint,
-} from '@atcute/crypto';
-import { fromBase16, toBase58Btc } from '@atcute/multibase';
-import { concat } from '@atcute/uint8array';
+import { P256PrivateKeyExportable, Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+import { toBase58Btc } from '@atcute/multibase';
 
 import { describe, expect, it } from 'vitest';
 
@@ -38,18 +32,6 @@ describe('HPKE space MAC KEM', () => {
 		const b = await encapsulate(authorDid);
 		expect(a.keyShare).not.toBe(b.keyShare);
 		expect(a.secret).not.toEqual(b.secret);
-	});
-
-	it('matches RFC 9180 / Go crypto/hpke golden test vector', async () => {
-		const enc = fromBase16(
-			'04d804370b7e24b94749eb1dc8df6d4d4a5d75f9effad01739ebcad5c54a40d57aaa8b4190fc124dbde2e4f1e1d1b012a3bc4038157dc29b55533a932306d8d38d',
-		);
-		const skRm = fromBase16('62c3868357a464f8461d03aa0182c7cebcde841036aea7230ddc7339f1088346');
-		const expectedSecret = fromBase16('2060e0558d1b34c10086bc137f849bb79ba59fcdc30544418e35c9cd301f0d0d');
-
-		const keyShare = `did:key:z${toBase58Btc(concat([P256_PUBLIC_PREFIX, compressPoint(enc)]))}`;
-		const res = await decapsulate(skRm, keyShare);
-		expect(res).toEqual(expectedSecret);
 	});
 
 	it('rejects non-P-256 and malformed keys', async () => {

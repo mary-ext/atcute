@@ -7,6 +7,7 @@ import { concat } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { toAsyncSource } from './_test-util/mst.ts';
 import { encodeCommit, signCommit } from './commit.ts';
 import { BlockMismatchError, InvalidSwapError, MissingBlockError, RepoError } from './errors.ts';
 import { AsyncMst } from './mst/async.ts';
@@ -25,15 +26,6 @@ import {
 	stageWrites,
 	stageWritesAsync,
 } from './writer.ts';
-
-const toAsyncSource = (map: BlockMap): AsyncBlockSource => ({
-	async get(cid) {
-		return map.get(cid);
-	},
-	async getMany(cids) {
-		return cids.map((cid) => map.get(cid));
-	},
-});
 
 const persistCommit = (
 	db: BlockMap,

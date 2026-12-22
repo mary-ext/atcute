@@ -4,6 +4,7 @@ import { encodeUtf8, toSha256 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import keyHeights from '../_test-util/fixtures/key-heights.json' with { type: 'json' };
 import { InvalidMstKeyError, InvalidMstNodeError } from '../errors.ts';
 
 import { assertMstKey, decodeMstKey, encodeKey, getKeyHeight, isMstKey, parseMstKey } from './key.ts';
@@ -44,16 +45,8 @@ describe('encodeKey', () => {
 });
 
 describe('getKeyHeight', () => {
-	it('matches known interop test vector heights', () => {
-		expect(getKeyHeight('')).toBe(0);
-		expect(getKeyHeight('asdf')).toBe(0);
-		expect(getKeyHeight('blue')).toBe(1);
-		expect(getKeyHeight('2653ae71')).toBe(0);
-		expect(getKeyHeight('88bfafc7')).toBe(2);
-		expect(getKeyHeight('2a92d355')).toBe(4);
-		expect(getKeyHeight('884976f5')).toBe(6);
-		expect(getKeyHeight('app.bsky.feed.post/454397e440ec')).toBe(4);
-		expect(getKeyHeight('app.bsky.feed.post/9adeb165882c')).toBe(8);
+	it.each(keyHeights)('matches the interop height for $key', ({ key, height }) => {
+		expect(getKeyHeight(key)).toBe(height);
 	});
 
 	it('matches a bytewise reference', async () => {
@@ -65,22 +58,49 @@ describe('getKeyHeight', () => {
 });
 
 describe('isMstKey / assertMstKey / parseMstKey', () => {
-	it('validates legal and illegal MST keys', () => {
-		expect(isMstKey('a/b')).toBe(true);
-		expect(isMstKey('app.bsky.feed.post/3k2yihcrp6f2c')).toBe(true);
-		expect(isMstKey('com.example_~.:-/rkey_~.:-')).toBe(true);
+	it.each([
+		'a/b',
+		'coll/3jui7kd54zh2y',
+		'coll/self',
+		'coll/example.com',
+		'com.example/rkey',
+		'coll/~1.2-3_',
+		'coll/dHJ1ZQ',
+		'coll/pre:fix',
+		'coll/_',
+		'com.example_~.:-/rkey_~.:-',
+		// the longest key allowed
+		`a/${'b'.repeat(1022)}`,
+	])('accepts %j', (key) => {
+		expect(isMstKey(key)).toBe(true);
+		expect(() => assertMstKey(key)).not.toThrow();
+	});
 
-		expect(isMstKey('')).toBe(false);
-		expect(isMstKey('ab')).toBe(false);
-		expect(isMstKey('a/')).toBe(false);
-		expect(isMstKey('/b')).toBe(false);
-		expect(isMstKey('a/b/c')).toBe(false);
-		expect(isMstKey('a/b c')).toBe(false);
-		expect(isMstKey('a/ü')).toBe(false);
-		expect(isMstKey(`a/${'b'.repeat(1023)}`)).toBe(false);
-
-		expect(() => assertMstKey('a/b')).not.toThrow();
-		expect(() => assertMstKey('invalid')).toThrow(InvalidMstKeyError);
+	it.each([
+		'',
+		'asdf',
+		'nested/collection/asdf',
+		'coll/',
+		'/rkey',
+		'coll/jalapeñoA',
+		'coll/coöperative',
+		'coll/abc💩',
+		'coll/key$',
+		'coll/key%',
+		'coll/key(',
+		'coll/key)',
+		'coll/key+',
+		'coll/key=',
+		'coll/@handle',
+		'coll/any space',
+		'coll/#extra',
+		'coll/number[3]',
+		'coll/dHJ1ZQ==',
+		'coll/"quote"',
+		`a/${'b'.repeat(1023)}`,
+	])('rejects %j', (key) => {
+		expect(isMstKey(key)).toBe(false);
+		expect(() => assertMstKey(key)).toThrow(InvalidMstKeyError);
 	});
 
 	it('splits validated keys into collection and rkey', () => {

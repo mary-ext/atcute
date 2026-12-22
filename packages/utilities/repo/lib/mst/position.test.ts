@@ -1,23 +1,13 @@
-import * as CBOR from '@atcute/cbor';
-import * as CID from '@atcute/cid';
-
 import { expect, it } from 'vitest';
 
+import { VALUE_CID, keyAtHeight } from '../_test-util/mst.ts';
 import { InvalidMstNodeError } from '../errors.ts';
 
-import { getKeyHeight } from './key.ts';
 import { MSTNode } from './node.ts';
 import { childPosition, rootPosition, validateNodeBounds, validateNodeHeight } from './position.ts';
 
-const VALUE_CID = CID.toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ $type: 'com.example.test' })));
-
 const leafAt = (collection: string, height: number): MSTNode => {
-	for (let i = 0; ; i++) {
-		const key = `${collection}/${String(i).padStart(5, '0')}`;
-		if (getKeyHeight(key) === height) {
-			return MSTNode.create([key], [VALUE_CID], [null, null]);
-		}
-	}
+	return MSTNode.create([keyAtHeight(collection, height)], [VALUE_CID], [null, null]);
 };
 
 it('derives child positions from the surrounding keys', () => {

@@ -4,6 +4,7 @@ import { concat, encodeUtf8 } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { rawCborMap } from '../_test-util/cbor.ts';
 import { InvalidMstKeyError, InvalidMstNodeError } from '../errors.ts';
 
 import { EMPTY_NODE_CID, MSTNode } from './node.ts';
@@ -22,10 +23,6 @@ const entry = (p: number, suffix: string): TreeEntry => {
 
 const serializeEntries = (entries: TreeEntry[]): Uint8Array => {
 	return CBOR.encode({ e: entries, l: null });
-};
-
-const rawCborMap = (pairs: [string, Uint8Array][]): Uint8Array => {
-	return concat([new Uint8Array([0xa0 | pairs.length]), ...pairs.flatMap(([k, v]) => [CBOR.encode(k), v])]);
 };
 
 describe('MSTNode', () => {

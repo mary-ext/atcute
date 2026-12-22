@@ -1,86 +1,105 @@
+import { fromBase16, toBase16 } from '@atcute/multibase';
+import { encodeUtf8 } from '@atcute/uint8array';
+
 import { describe, expect, it } from 'vitest';
 
-import { create, createSync, decode, fromString, toString } from './codec.ts';
+import {
+	CODEC_DCBOR,
+	CODEC_RAW,
+	create,
+	createSync,
+	decode,
+	decodeFirst,
+	equals,
+	fromBinary,
+	fromDigest,
+	fromString,
+	toBinary,
+	toString,
+} from './codec.ts';
 
-describe('fromString', () => {
-	it('parses a CIDv1 string', () => {
-		const cid = fromString('bafyreihffx5a2e7k5uwrmmgofbvzujc5cmw5h4espouwuxt3liqoflx3ee');
+const DIGEST = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+
+// sha-256 of `abc`, which is a test vector in FIPS 180-2
+const VECTORS = [
+	[CODEC_DCBOR, 'bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu', `01711220${DIGEST}`],
+	[CODEC_RAW, 'bafkreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu', `01551220${DIGEST}`],
+] as const;
+
+describe.each(VECTORS)('codec 0x%x', (codec, string, bytes) => {
+	it('creates CIDs', async () => {
+		const cid = createSync(codec, encodeUtf8('abc'));
 
 		expect(cid).toEqual({
 			version: 1,
-			codec: 113,
-			digest: {
-				codec: 18,
-				contents: Uint8Array.from([
-					229, 45, 250, 13, 19, 234, 237, 45, 22, 48, 206, 40, 107, 154, 36, 93, 19, 45, 211, 240, 146, 123,
-					169, 106, 94, 123, 90, 32, 226, 174, 251, 33,
-				]),
-			},
-			bytes: Uint8Array.from([
-				1, 113, 18, 32, 229, 45, 250, 13, 19, 234, 237, 45, 22, 48, 206, 40, 107, 154, 36, 93, 19, 45, 211,
-				240, 146, 123, 169, 106, 94, 123, 90, 32, 226, 174, 251, 33,
-			]),
+			codec,
+			digest: { codec: 0x12, contents: fromBase16(DIGEST) },
+			bytes: fromBase16(bytes),
 		});
+		expect(await create(codec, encodeUtf8('abc'))).toEqual(cid);
+		expect(fromDigest(codec, fromBase16(DIGEST))).toEqual(cid);
 	});
 
-	it('fails on non-v1 CID string', () => {
-		expect(() => fromString('QmdfTbBqBPQ7VNxZEYEj14VmRuZBkqFbiwReogJgS1zR1n')).toThrow(
-			`not a valid cid string`,
-		);
-	});
+	it('converts between the string, byte, and binary forms', () => {
+		const cid = decode(fromBase16(bytes));
 
-	it('fails on empty CID string', () => {
-		expect(() => fromString('bafyreaa')).toThrow(`not a valid cid string`);
+		expect(toString(cid)).toBe(string);
+		expect(fromString(string)).toEqual(cid);
+
+		expect(toBase16(toBinary(cid))).toBe(`00${bytes}`);
+		expect(fromBinary(fromBase16(`00${bytes}`))).toEqual(cid);
+	});
+});
+
+describe('fromString', () => {
+	it.each([
+		['CIDv0', 'QmdfTbBqBPQ7VNxZEYEj14VmRuZBkqFbiwReogJgS1zR1n'],
+		['CID with an empty digest', 'bafyreaa'],
+		['string with another multibase prefix', `z${VECTORS[0][1].slice(1)}`],
+		['uppercase string', VECTORS[0][1].toUpperCase()],
+		['string with characters outside of base32', `${VECTORS[0][1].slice(0, -1)}1`],
+		['string with non-canonical trailing bits', `${VECTORS[0][1].slice(0, -1)}v`],
+	])('rejects a %s', (_name, input) => {
+		expect(() => fromString(input)).toThrow(SyntaxError);
 	});
 });
 
 describe('decode', () => {
-	it('decodes a CIDv1', () => {
-		const buf = Uint8Array.from([
-			1, 113, 18, 32, 114, 82, 82, 62, 101, 145, 251, 143, 229, 83, 214, 127, 245, 90, 134, 248, 64, 68, 180,
-			106, 62, 65, 118, 225, 12, 88, 250, 82, 154, 74, 171, 213,
-		]);
-
-		const cid = decode(buf);
-
-		expect(cid).toEqual({
-			version: 1,
-			codec: 113,
-			digest: {
-				codec: 18,
-				contents: Uint8Array.from([
-					114, 82, 82, 62, 101, 145, 251, 143, 229, 83, 214, 127, 245, 90, 134, 248, 64, 68, 180, 106, 62, 65,
-					118, 225, 12, 88, 250, 82, 154, 74, 171, 213,
-				]),
-			},
-			bytes: Uint8Array.from([
-				1, 113, 18, 32, 114, 82, 82, 62, 101, 145, 251, 143, 229, 83, 214, 127, 245, 90, 134, 248, 64, 68,
-				180, 106, 62, 65, 118, 225, 12, 88, 250, 82, 154, 74, 171, 213,
-			]),
-		});
-	});
-
-	it('fails on empty CIDv1', () => {
-		const buf = Uint8Array.from([1, 113, 18, 0]);
-		expect(() => decode(buf)).toThrow(`cid too short`);
+	it.each([
+		['truncated input', `01711220${DIGEST.slice(2)}`, /too short/],
+		['an empty digest', '01711200', /too short/],
+		['trailing bytes', `01711220${DIGEST}00`, /remainder/],
+		['another version', `02711220${DIGEST}`, /version/],
+		['an unsupported codec', `01701220${DIGEST}`, /codec \(got 0x70\)/],
+		['an unsupported hash', `01711320${DIGEST}`, /digest codec \(got 0x13\)/],
+		['another digest size', `0171121f${DIGEST}`, /digest size/],
+	])('rejects %s', (_name, bytes, error) => {
+		expect(() => decode(fromBase16(bytes))).toThrow(error);
 	});
 });
 
-describe('create', () => {
-	it('creates a CIDv1 string', async () => {
-		const contents = new TextEncoder().encode('abc');
-		const cid = await create(113, contents);
+it('decodeFirst returns the remaining input', () => {
+	const [cid, remainder] = decodeFirst(fromBase16(`${VECTORS[0][2]}f00d`));
 
-		expect(toString(cid)).toBe('bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu');
-	});
+	expect(toString(cid)).toBe(VECTORS[0][1]);
+	expect(toBase16(remainder)).toBe('f00d');
 });
 
-describe('createSync', () => {
-	it('creates the same CID as create', async () => {
-		const contents = new TextEncoder().encode('abc');
-		const cid = createSync(113, contents);
+it.each([
+	['a missing prefix', VECTORS[0][2]],
+	['another prefix', `01${VECTORS[0][2]}`],
+	['trailing bytes', `00${VECTORS[0][2]}00`],
+])('fromBinary rejects %s', (_name, bytes) => {
+	expect(() => fromBinary(fromBase16(bytes))).toThrow(SyntaxError);
+});
 
-		expect(toString(cid)).toBe('bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu');
-		expect(cid).toEqual(await create(113, contents));
-	});
+it('fromDigest rejects digests of another length', () => {
+	expect(() => fromDigest(CODEC_RAW, new Uint8Array(31))).toThrow(RangeError);
+});
+
+it('equals compares the entire CID', () => {
+	const [dcbor, raw] = VECTORS.map(([, string]) => fromString(string));
+
+	expect(equals(dcbor!, fromString(VECTORS[0][1]))).toBe(true);
+	expect(equals(dcbor!, raw!)).toBe(false);
 });

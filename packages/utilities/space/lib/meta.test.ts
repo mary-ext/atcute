@@ -135,6 +135,46 @@ describe('space meta STAR archives', () => {
 		);
 	});
 
+	it('rejects an invalid space', async () => {
+		await expect(readSpaceMeta(await rawArchive([['policy', POLICY]], { space: 'nope' }))).rejects.toThrow(
+			/invalid space$/,
+		);
+	});
+
+	it.each([
+		['repoRev', 'latest'],
+		['spaceRev', undefined],
+		['data', 'abc'],
+	])('rejects a writer whose %s is %j', async (field, value) => {
+		const { [field]: _, ...rest }: Record<string, unknown> = { ...WRITER, data: CBOR.toBytes(WRITER.data) };
+		const archive = await rawArchive([
+			['policy', POLICY],
+			['writer/did:example:bob', value !== undefined ? { ...rest, [field]: value } : rest],
+		]);
+
+		await expect(readSpaceMeta(archive)).rejects.toThrow(`invalid "${field}"`);
+	});
+
+	it.each<[name: string, alter: (archive: Uint8Array) => Uint8Array]>([
+		['cut off within an entry', (bytes) => bytes.subarray(0, -10)],
+		['missing its end', (bytes) => bytes.subarray(0, -1)],
+		['followed by more', (bytes) => concat([bytes, Uint8Array.of(0)])],
+		['empty', () => new Uint8Array()],
+	])('rejects an archive which is %s', async (_name, alter) => {
+		await expect(readSpaceMeta(alter(await writeSpaceMeta(archive)))).rejects.toThrow(
+			/invalid space meta archive/,
+		);
+	});
+
+	it('rejects a key which is too long', async () => {
+		const archive = await rawArchive([
+			['policy', POLICY],
+			[`com.example.member/${'a'.repeat(4 * 1024)}`, MEMBER],
+		]);
+
+		await expect(readSpaceMeta(archive)).rejects.toThrow(SpaceMetaArchiveError);
+	});
+
 	it('rejects entries exceeding profile key or value limits on write', async () => {
 		await expect(
 			writeSpaceMeta({

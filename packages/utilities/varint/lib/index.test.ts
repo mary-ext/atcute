@@ -2,22 +2,38 @@ import { describe, expect, it } from 'vitest';
 
 import { decode, encode, encodingLength } from './index.ts';
 
-function randint(range: number): number {
-	return Math.floor(Math.random() * range);
-}
+/** the smallest and largest value for each width, as they appear on the wire */
+const VECTORS: [value: number, encoded: number[]][] = [
+	[0, [0x00]],
+	[2 ** 7 - 1, [0x7f]],
+	[2 ** 7, [0x80, 0x01]],
+	[300, [0xac, 0x02]],
+	[2 ** 14 - 1, [0xff, 0x7f]],
+	[2 ** 14, [0x80, 0x80, 0x01]],
+	[2 ** 21 - 1, [0xff, 0xff, 0x7f]],
+	[2 ** 21, [0x80, 0x80, 0x80, 0x01]],
+	[2 ** 28 - 1, [0xff, 0xff, 0xff, 0x7f]],
+	[2 ** 28, [0x80, 0x80, 0x80, 0x80, 0x01]],
+	// the first value which doesn't fit a signed 32-bit integer
+	[2 ** 31, [0x80, 0x80, 0x80, 0x80, 0x08]],
+	// likewise for unsigned ones
+	[2 ** 32, [0x80, 0x80, 0x80, 0x80, 0x10]],
+	[2 ** 35 - 1, [0xff, 0xff, 0xff, 0xff, 0x7f]],
+	[2 ** 35, [0x80, 0x80, 0x80, 0x80, 0x80, 0x01]],
+	[2 ** 42 - 1, [0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]],
+	[2 ** 42, [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]],
+	[2 ** 49 - 1, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]],
+	[2 ** 49, [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]],
+	[Number.MAX_SAFE_INTEGER, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f]],
+];
 
-it('passes fuzzy test', () => {
-	for (let i = 0; i < 500; ++i) {
-		const expected = randint(0x7fffffff);
+it.each(VECTORS)('encodes and decodes %d', (value, encoded) => {
+	const buf = new Uint8Array(10);
 
-		const encoded = new Uint8Array(10);
-		const encodedLength = encode(expected, encoded);
-
-		const { value, nextOffset } = decode(encoded);
-
-		expect(value).toBe(expected);
-		expect(nextOffset).toBe(encodedLength);
-	}
+	expect(encode(value, buf)).toBe(encoded.length);
+	expect(Array.from(buf.subarray(0, encoded.length))).toEqual(encoded);
+	expect(encodingLength(value)).toBe(encoded.length);
+	expect(decode(Uint8Array.from(encoded))).toEqual({ value, nextOffset: encoded.length });
 });
 
 describe('encode', () => {
@@ -55,30 +71,6 @@ describe('decode', () => {
 		expect(decode(encoded, 0, 3)).toEqual({ value: 16384, nextOffset: 3 });
 	});
 
-	it('round-trips the maximum safe integer', () => {
-		const encoded = new Uint8Array(10);
-		const written = encode(Number.MAX_SAFE_INTEGER, encoded);
-
-		expect(decode(encoded)).toEqual({ value: Number.MAX_SAFE_INTEGER, nextOffset: written });
-	});
-
-	it('round-trips all bit-width boundaries', () => {
-		const buf = new Uint8Array(10);
-		for (let i = 0; i <= 53; i++) {
-			const n = 2 ** i - 1;
-			const written = encode(n, buf);
-
-			expect(decode(buf)).toEqual({ value: n, nextOffset: written });
-
-			if (i > 0 && i < 53) {
-				const next = 2 ** i;
-				const nextWritten = encode(next, buf);
-
-				expect(decode(buf)).toEqual({ value: next, nextOffset: nextWritten });
-			}
-		}
-	});
-
 	it('throws on values past the maximum safe integer', () => {
 		// 2^53 (8-byte varint with high byte 0x10)
 		expect(() => decode(new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]))).toThrow(
@@ -111,16 +103,5 @@ describe('decode', () => {
 
 		expect(() => decode(new Uint8Array([0x80, 0x80, 0x01]), 0, 2)).toThrow(/varint too long/);
 		expect(() => decode(new Uint8Array(10).fill(0x80))).toThrow(/varint too long/);
-	});
-});
-
-describe('encodingLength', () => {
-	it('matches encode() outputs', () => {
-		const buf = new Uint8Array(10);
-		for (let i = 0; i <= 53; i++) {
-			const n = 2 ** i - 1;
-
-			expect(encodingLength(n)).toBe(encode(n, buf));
-		}
 	});
 });

@@ -1,13 +1,14 @@
-import { writeCarStream } from '@atcute/car';
+import { type CarBlock, writeCar } from '@atcute/car';
 import * as CBOR from '@atcute/cbor';
 import { toBytes } from '@atcute/cbor';
 import * as CID from '@atcute/cid';
 import { type CidLink, fromCidLink, toCidLink, toString } from '@atcute/cid';
 import { fromBase64 } from '@atcute/multibase';
-import { concat, encodeUtf8 } from '@atcute/uint8array';
+import { encodeUtf8 } from '@atcute/uint8array';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { buildDiamondBlocks, buildSharedChainBlocks } from './_test-util/mst.ts';
 import {
 	BlockMap,
 	BlockMismatchError,
@@ -29,6 +30,27 @@ import { EMPTY_NODE_CID, MAX_MST_DEPTH, MAX_NODE_ENTRIES, MSTNode, type TreeEntr
 import type { Commit } from './types.ts';
 
 const suffix = (str: string): TreeEntry['k'] => toBytes(encodeUtf8(str));
+
+const createCommit = (data: CidLink) => {
+	const commit: Commit = {
+		version: 3,
+		did: 'did:plc:test',
+		data,
+		rev: '1',
+		prev: null,
+		sig: toBytes(new Uint8Array(64)),
+	};
+	const bytes = CBOR.encode(commit);
+
+	return { cid: CID.createSync(CID.CODEC_DCBOR, bytes), bytes };
+};
+
+/** builds a car out of the given blocks, preceded by a commit pointing to the MST root in `data` */
+const createRepoCar = (data: CidLink, blocks: CarBlock[]): Uint8Array<ArrayBuffer> => {
+	const { cid, bytes } = createCommit(data);
+
+	return writeCar([toCidLink(cid)], [{ cid: cid.bytes, data: bytes }, ...blocks]);
+};
 
 const SAMPLE_REPO_CAR = fromBase64(
 	'OqJlcm9vdHOB2CpYJQABcRIgkD8I0DL+GsJ3OKREpf9k73yHguuSEYzEiXPGueoJg8FndmVy' +
@@ -96,19 +118,19 @@ const EXPECTED_SAMPLE_RECORDS = [
  * builds a minimal CAR file containing a commit, single MST node, and one record block. the MST node has two
  * entries (different keys) pointing to the same record CID.
  */
-const buildDuplicateCidCar = async (
+const buildDuplicateCidCar = (
 	options: { extraRoot?: boolean; recordFirst?: boolean } = {},
-): Promise<{
+): {
 	car: Uint8Array<ArrayBuffer>;
 	recordCid: string;
 	record: Record<string, unknown>;
 	keys: [string, string];
-}> => {
+} => {
 	const { extraRoot = false, recordFirst = false } = options;
 
 	const record = { $type: 'app.bsky.feed.post', text: 'hello', createdAt: '2025-01-01T00:00:00.000Z' };
 	const recordBytes = CBOR.encode(record);
-	const recordCid = CID.createSync(0x71, recordBytes);
+	const recordCid = CID.createSync(CID.CODEC_DCBOR, recordBytes);
 	const recordLink = toCidLink(recordCid);
 
 	// two different keys pointing to the same record CID
@@ -117,16 +139,7 @@ const buildDuplicateCidCar = async (
 	const nodeBytes = node.bytes;
 	const nodeCid = fromCidLink(node.cid);
 
-	const commit: Commit = {
-		version: 3,
-		did: 'did:plc:test',
-		data: node.cid,
-		rev: '1',
-		prev: null,
-		sig: toBytes(new Uint8Array(64)),
-	};
-	const commitBytes = CBOR.encode(commit);
-	const commitCid = CID.createSync(0x71, commitBytes);
+	const { cid: commitCid, bytes: commitBytes } = createCommit(node.cid);
 	const commitLink = toCidLink(commitCid);
 
 	const blocks = recordFirst
@@ -141,12 +154,8 @@ const buildDuplicateCidCar = async (
 				{ cid: recordCid.bytes, data: recordBytes },
 			];
 
-	const chunks = await Array.fromAsync(
-		writeCarStream(extraRoot ? [commitLink, toCidLink(nodeCid)] : [commitLink], blocks),
-	);
-
 	return {
-		car: concat(chunks),
+		car: writeCar(extraRoot ? [commitLink, toCidLink(nodeCid)] : [commitLink], blocks),
 		recordCid: toString(recordCid),
 		record,
 		keys,
@@ -196,7 +205,7 @@ describe('fromUint8Array', () => {
 	});
 
 	it('decodes an empty repository (0 records) in both readers', async () => {
-		const car = await buildNodeCar([]);
+		const car = buildNodeCar([]);
 
 		const syncRepo = fromUint8Array(car);
 		expect(syncRepo.commit.did).toBe('did:plc:test');
@@ -254,12 +263,10 @@ describe('fromStream', () => {
 
 	it('throws MissingBlockError from commit() when the commit block is missing', async () => {
 		const dummyBytes = CBOR.encode({ hello: 'world' });
-		const dummyCid = CID.createSync(0x71, dummyBytes);
-		const missingRoot = toCidLink(CID.createSync(0x71, CBOR.encode({ missing: true })));
+		const dummyCid = CID.createSync(CID.CODEC_DCBOR, dummyBytes);
+		const missingRoot = toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ missing: true })));
 
-		const car = concat(
-			await Array.fromAsync(writeCarStream([missingRoot], [{ cid: dummyCid.bytes, data: dummyBytes }])),
-		);
+		const car = writeCar([missingRoot], [{ cid: dummyCid.bytes, data: dummyBytes }]);
 
 		await using repo = fromStream(new Blob([car]).stream());
 		await expect(repo.commit()).rejects.toThrow(MissingBlockError);
@@ -283,8 +290,8 @@ describe('repoEntryTransform', () => {
 });
 
 describe('duplicate CID handling', () => {
-	it('fromUint8Array yields both records when two keys share a CID', async () => {
-		const { car, recordCid, record } = await buildDuplicateCidCar();
+	it('fromUint8Array yields both records when two keys share a CID', () => {
+		const { car, recordCid, record } = buildDuplicateCidCar();
 
 		const result = Array.from(fromUint8Array(car), (entry) => ({
 			collection: entry.collection,
@@ -301,7 +308,7 @@ describe('duplicate CID handling', () => {
 
 	it('fromStream yields both records when two keys share a CID (record after or before MST)', async () => {
 		for (const recordFirst of [false, true]) {
-			const { car, recordCid, record } = await buildDuplicateCidCar({ recordFirst });
+			const { car, recordCid, record } = buildDuplicateCidCar({ recordFirst });
 
 			const blob = new Blob([car]);
 			await using repo = fromStream(blob.stream());
@@ -336,27 +343,27 @@ const tamper = (car: Uint8Array<ArrayBuffer>, record: Record<string, unknown>): 
 };
 
 describe('block verification', () => {
-	it('fromUint8Array rejects a record that does not match its cid', async () => {
-		const { car, record } = await buildDuplicateCidCar();
+	it('fromUint8Array rejects a record that does not match its cid', () => {
+		const { car, record } = buildDuplicateCidCar();
 
 		expect(() => Array.from(fromUint8Array(tamper(car, record)))).toThrow(BlockMismatchError);
 	});
 
 	it('fromStream rejects a record that does not match its cid', async () => {
-		const { car, record } = await buildDuplicateCidCar();
+		const { car, record } = buildDuplicateCidCar();
 
 		await using repo = fromStream(new Blob([tamper(car, record)]).stream());
 		await expect(Array.fromAsync(repo)).rejects.toThrow(BlockMismatchError);
 	});
 
-	it('fromUint8Array can skip verification', async () => {
-		const { car, record } = await buildDuplicateCidCar();
+	it('fromUint8Array can skip verification', () => {
+		const { car, record } = buildDuplicateCidCar();
 
 		expect(Array.from(fromUint8Array(tamper(car, record), { verifyBlocks: false }))).toHaveLength(2);
 	});
 
-	it('RepoEntry.record caches the decoded value across accesses', async () => {
-		const { car } = await buildDuplicateCidCar();
+	it('RepoEntry.record caches the decoded value across accesses', () => {
+		const { car } = buildDuplicateCidCar();
 		const [entry] = Array.from(fromUint8Array(car));
 
 		expect(entry).toBeDefined();
@@ -364,7 +371,7 @@ describe('block verification', () => {
 	});
 
 	it('fromStream can skip verification', async () => {
-		const { car, record } = await buildDuplicateCidCar();
+		const { car, record } = buildDuplicateCidCar();
 
 		await using repo = fromStream(new Blob([tamper(car, record)]).stream(), { verifyBlocks: false });
 		await expect(Array.fromAsync(repo)).resolves.toHaveLength(2);
@@ -373,7 +380,7 @@ describe('block verification', () => {
 	it('rejects raw (0x55) blocks referenced as repo records', async () => {
 		const rawBytes = encodeUtf8('not dag-cbor');
 		const rawCid = CID.createSync(CID.CODEC_RAW, rawBytes);
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: toCidLink(rawCid), t: null }],
 			[{ cid: rawCid.bytes, data: rawBytes }],
 		);
@@ -387,8 +394,8 @@ describe('block verification', () => {
 });
 
 describe('multiple roots', () => {
-	it('fromUint8Array reads a car with more than one root', async () => {
-		const { car } = await buildDuplicateCidCar({ extraRoot: true });
+	it('fromUint8Array reads a car with more than one root', () => {
+		const { car } = buildDuplicateCidCar({ extraRoot: true });
 
 		const result = Array.from(fromUint8Array(car), (entry) => ({
 			collection: entry.collection,
@@ -402,7 +409,7 @@ describe('multiple roots', () => {
 	});
 
 	it('fromStream reads a car with more than one root', async () => {
-		const { car } = await buildDuplicateCidCar({ extraRoot: true });
+		const { car } = buildDuplicateCidCar({ extraRoot: true });
 
 		const blob = new Blob([car]);
 		await using repo = fromStream(blob.stream());
@@ -424,55 +431,34 @@ describe('multiple roots', () => {
  * builds a car with a single, hand-crafted (possibly malformed) MST node as the root's data. any additional
  * record blocks referenced by the node's entries should be passed so the walk can resolve them.
  */
-const buildNodeCar = async (
-	entries: TreeEntry[],
-	records: { cid: Uint8Array; data: Uint8Array }[] = [],
-): Promise<Uint8Array<ArrayBuffer>> => {
+const buildNodeCar = (entries: TreeEntry[], records: CarBlock[] = []): Uint8Array<ArrayBuffer> => {
 	const nodeBytes = CBOR.encode({ e: entries, l: null });
-	const nodeCid = CID.createSync(0x71, nodeBytes);
+	const nodeCid = CID.createSync(CID.CODEC_DCBOR, nodeBytes);
 
-	const commit: Commit = {
-		version: 3,
-		did: 'did:plc:test',
-		data: toCidLink(nodeCid),
-		rev: '1',
-		prev: null,
-		sig: toBytes(new Uint8Array(64)),
-	};
-	const commitBytes = CBOR.encode(commit);
-	const commitCid = CID.createSync(0x71, commitBytes);
-
-	const chunks = await Array.fromAsync(
-		writeCarStream(
-			[toCidLink(commitCid)],
-			[{ cid: commitCid.bytes, data: commitBytes }, { cid: nodeCid.bytes, data: nodeBytes }, ...records],
-		),
-	);
-
-	return concat(chunks);
+	return createRepoCar(toCidLink(nodeCid), [{ cid: nodeCid.bytes, data: nodeBytes }, ...records]);
 };
 
 describe('malformed mst nodes', () => {
 	let value: CidLink;
-	let record: { cid: Uint8Array; data: Uint8Array };
+	let record: CarBlock;
 
 	beforeAll(() => {
 		const data = CBOR.encode({ $type: 'app.bsky.feed.post' });
-		const cid = CID.createSync(0x71, data);
+		const cid = CID.createSync(CID.CODEC_DCBOR, data);
 
 		value = toCidLink(cid);
 		record = { cid: cid.bytes, data };
 	});
 
 	it('rejects a key prefix length larger than the previous key', async () => {
-		const car = await buildNodeCar([{ p: 5, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }]);
+		const car = buildNodeCar([{ p: 5, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }]);
 
 		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(InvalidMstNodeError);
 	});
 
 	it('rejects suboptimal (non-maximal) prefix compaction', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[
 				{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null },
 				{ p: 0, k: suffix('app.bsky.feed.post/aaab'), v: value, t: null },
@@ -485,7 +471,7 @@ describe('malformed mst nodes', () => {
 	});
 
 	it('rejects entries that are out of sort order', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[
 				{ p: 0, k: suffix('app.bsky.feed.post/zzzz'), v: value, t: null },
 				{ p: 19, k: suffix('aaaa'), v: value, t: null },
@@ -498,7 +484,7 @@ describe('malformed mst nodes', () => {
 	});
 
 	it('rejects a repo path with more than two segments', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa/bbbb'), v: value, t: null }],
 			[record],
 		);
@@ -508,7 +494,7 @@ describe('malformed mst nodes', () => {
 	});
 
 	it('rejects a repo path with an empty record key', async () => {
-		const car = await buildNodeCar([{ p: 0, k: suffix('app.bsky.feed.post/'), v: value, t: null }], [record]);
+		const car = buildNodeCar([{ p: 0, k: suffix('app.bsky.feed.post/'), v: value, t: null }], [record]);
 
 		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstKeyError);
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(InvalidMstKeyError);
@@ -516,183 +502,70 @@ describe('malformed mst nodes', () => {
 });
 
 /** builds a car whose MST is a left-spine chain of `chainLength` nodes, bottoming out in one record entry */
-const buildDeepCar = async (chainLength: number): Promise<Uint8Array<ArrayBuffer>> => {
+const buildDeepCar = (chainLength: number): Uint8Array<ArrayBuffer> => {
 	const recordData = CBOR.encode({ $type: 'app.bsky.feed.post' });
-	const recordCid = CID.createSync(0x71, recordData);
+	const recordCid = CID.createSync(CID.CODEC_DCBOR, recordData);
 
-	const blocks: { cid: Uint8Array; data: Uint8Array }[] = [{ cid: recordCid.bytes, data: recordData }];
+	const blocks: CarBlock[] = [{ cid: recordCid.bytes, data: recordData }];
 
 	const leafBytes = CBOR.encode({
 		e: [{ k: toBytes(encodeUtf8('app.bsky.feed.post/aaaa')), p: 0, t: null, v: toCidLink(recordCid) }],
 		l: null,
 	});
-	let childCid = CID.createSync(0x71, leafBytes);
+	let childCid = CID.createSync(CID.CODEC_DCBOR, leafBytes);
 	blocks.push({ cid: childCid.bytes, data: leafBytes });
 
 	for (let i = 0; i < chainLength; i++) {
 		const nodeBytes = CBOR.encode({ e: [], l: toCidLink(childCid) });
-		childCid = CID.createSync(0x71, nodeBytes);
+		childCid = CID.createSync(CID.CODEC_DCBOR, nodeBytes);
 		blocks.push({ cid: childCid.bytes, data: nodeBytes });
 	}
 
-	const commit: Commit = {
-		version: 3,
-		did: 'did:plc:test',
-		data: toCidLink(childCid),
-		rev: '1',
-		prev: null,
-		sig: toBytes(new Uint8Array(64)),
-	};
-	const commitBytes = CBOR.encode(commit);
-	const commitCid = CID.createSync(0x71, commitBytes);
-
-	const chunks = await Array.fromAsync(
-		writeCarStream([toCidLink(commitCid)], [{ cid: commitCid.bytes, data: commitBytes }, ...blocks]),
-	);
-	return concat(chunks);
-};
-
-/**
- * builds a diamond DAG CAR (two nodes per level, each pointing at both nodes of the level below). 2 * depth
- * blocks describe 2^depth leaves.
- */
-const buildDiamondCar = async (depth: number): Promise<Uint8Array<ArrayBuffer>> => {
-	const recordData = CBOR.encode({ $type: 'com.example.dummy' });
-	const recordCid = CID.createSync(0x71, recordData);
-	const value = toCidLink(recordCid);
-
-	const blocks: { cid: Uint8Array; data: Uint8Array }[] = [{ cid: recordCid.bytes, data: recordData }];
-
-	let level: CidLink[] = [];
-	for (let j = 0; j < 2; j++) {
-		const bytes = CBOR.encode({
-			l: null,
-			e: [{ p: 0, k: suffix(`com.example.lvl0/${j}`), v: value, t: null }],
-		});
-		const cid = CID.createSync(0x71, bytes);
-		blocks.push({ cid: cid.bytes, data: bytes });
-		level.push(toCidLink(cid));
-	}
-
-	for (let i = 1; i < depth; i++) {
-		const next: CidLink[] = [];
-		for (let j = 0; j < 2; j++) {
-			const bytes = CBOR.encode({
-				l: level[j]!,
-				e: [{ p: 0, k: suffix(`com.example.lvl${i}/${j}`), v: value, t: level[(j + 1) % 2]! }],
-			});
-			const cid = CID.createSync(0x71, bytes);
-			blocks.push({ cid: cid.bytes, data: bytes });
-			next.push(toCidLink(cid));
-		}
-		level = next;
-	}
-
-	const commit: Commit = {
-		version: 3,
-		did: 'did:plc:test',
-		data: level[0]!,
-		rev: '1',
-		prev: null,
-		sig: toBytes(new Uint8Array(64)),
-	};
-	const commitBytes = CBOR.encode(commit);
-	const commitCid = CID.createSync(0x71, commitBytes);
-
-	const chunks = await Array.fromAsync(
-		writeCarStream([toCidLink(commitCid)], [{ cid: commitCid.bytes, data: commitBytes }, ...blocks]),
-	);
-	return concat(chunks);
-};
-
-/** builds a CAR with one wide node whose every entry points to the same shared leafless chain */
-const buildSharedChainCar = async (width: number, chainLen: number): Promise<Uint8Array<ArrayBuffer>> => {
-	const recordData = CBOR.encode({ $type: 'com.example.dummy' });
-	const recordCid = CID.createSync(0x71, recordData);
-	const value = toCidLink(recordCid);
-
-	const blocks: { cid: Uint8Array; data: Uint8Array }[] = [{ cid: recordCid.bytes, data: recordData }];
-
-	const leafBytes = CBOR.encode({
-		l: null,
-		e: [{ p: 0, k: suffix('com.example.bottom/a'), v: value, t: null }],
-	});
-	let chainCid = CID.createSync(0x71, leafBytes);
-	blocks.push({ cid: chainCid.bytes, data: leafBytes });
-
-	for (let i = 0; i < chainLen; i++) {
-		const bytes = CBOR.encode({ l: toCidLink(chainCid), e: [] });
-		chainCid = CID.createSync(0x71, bytes);
-		blocks.push({ cid: chainCid.bytes, data: bytes });
-	}
-
-	const entries: TreeEntry[] = [];
-	let prev = '';
-	for (let i = 0; i < width; i++) {
-		const key = `com.example.wide/${String(i).padStart(6, '0')}`;
-		let p = 0;
-		while (p < prev.length && p < key.length && prev[p] === key[p]) {
-			p++;
-		}
-		entries.push({ p, k: suffix(key.slice(p)), v: value, t: toCidLink(chainCid) });
-		prev = key;
-	}
-
-	const rootBytes = CBOR.encode({ l: null, e: entries });
-	const rootCid = CID.createSync(0x71, rootBytes);
-	blocks.push({ cid: rootCid.bytes, data: rootBytes });
-
-	const commit: Commit = {
-		version: 3,
-		did: 'did:plc:test',
-		data: toCidLink(rootCid),
-		rev: '1',
-		prev: null,
-		sig: toBytes(new Uint8Array(64)),
-	};
-	const commitBytes = CBOR.encode(commit);
-	const commitCid = CID.createSync(0x71, commitBytes);
-
-	const chunks = await Array.fromAsync(
-		writeCarStream([toCidLink(commitCid)], [{ cid: commitCid.bytes, data: commitBytes }, ...blocks]),
-	);
-	return concat(chunks);
+	return createRepoCar(toCidLink(childCid), blocks);
 };
 
 describe('resource limits & DAG rejection', () => {
-	it('rejects a tree deeper than the recursion limit in both readers', async () => {
-		const car = await buildDeepCar(MAX_MST_DEPTH + 2);
+	it('reads trees up to the depth limit, and rejects deeper ones', async () => {
+		const allowed = buildDeepCar(MAX_MST_DEPTH);
+		expect(Array.from(fromUint8Array(allowed))).toHaveLength(1);
+		expect(await Array.fromAsync(fromStream(new Blob([allowed]).stream()))).toHaveLength(1);
 
-		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
-		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(InvalidMstNodeError);
+		const rejected = buildDeepCar(MAX_MST_DEPTH + 1);
+		expect(() => Array.from(fromUint8Array(rejected))).toThrow(InvalidMstNodeError);
+		await expect(Array.fromAsync(fromStream(new Blob([rejected]).stream()))).rejects.toThrow(
+			InvalidMstNodeError,
+		);
 	});
 
 	it('rejects a node with more entries than the limit', async () => {
-		const recordData = CBOR.encode({ $type: 'app.bsky.feed.post' });
-		const recordCid = CID.createSync(0x71, recordData);
-		const value = toCidLink(recordCid);
+		const value = toCidLink(CID.createSync(CID.CODEC_DCBOR, CBOR.encode({ $type: 'app.bsky.feed.post' })));
 
-		const entries: TreeEntry[] = Array.from({ length: MAX_NODE_ENTRIES + 1 }, () => ({
-			k: toBytes(encodeUtf8('app.bsky.feed.post/aaaa')),
-			p: 0,
-			t: null,
-			v: value,
-		}));
-		const car = await buildNodeCar(entries, [{ cid: recordCid.bytes, data: recordData }]);
+		const keys = Array.from(
+			{ length: MAX_NODE_ENTRIES + 1 },
+			(_, i) => `app.bsky.feed.post/${String(i).padStart(4, '0')}`,
+		);
+		// `MSTNode.create()` would reject this many keys
+		const node = MSTNode._trusted(
+			keys,
+			keys.map(() => value),
+			[null, ...keys.map(() => null)],
+			0,
+		);
+		const car = createRepoCar(node.cid, [{ cid: fromCidLink(node.cid).bytes, data: node.bytes }]);
 
-		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
-		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(InvalidMstNodeError);
+		expect(() => Array.from(fromUint8Array(car))).toThrow(/entries/);
+		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(/entries/);
 	});
 
-	it('rejects a diamond DAG in both readers', async () => {
-		const car = await buildDiamondCar(40);
-
-		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
-		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(VisitedCidError);
-	});
-
-	it('rejects leafless subtrees shared between entries in both readers', async () => {
-		const car = await buildSharedChainCar(50, 50);
+	// each of these is only wrong in that it links to a node twice
+	it.each([
+		['a diamond', buildDiamondBlocks],
+		['a subtree shared between entries', buildSharedChainBlocks],
+	])('rejects %s in both readers', async (_name, build) => {
+		const data = CBOR.encode({ $type: 'com.example.dummy' });
+		const cid = CID.createSync(CID.CODEC_DCBOR, data);
+		const { blocks, root } = build(toCidLink(cid));
+		const car = createRepoCar(root, [...blocks.carBlocks(), { cid: cid.bytes, data }]);
 
 		expect(() => Array.from(fromUint8Array(car))).toThrow(InvalidMstNodeError);
 		await expect(Array.fromAsync(fromStream(new Blob([car]).stream()))).rejects.toThrow(VisitedCidError);
@@ -706,12 +579,12 @@ describe('verifyRecord', () => {
 
 	beforeAll(() => {
 		recordData = CBOR.encode({ $type: 'app.bsky.feed.post', text: 'hi' });
-		recordCid = CID.createSync(0x71, recordData);
+		recordCid = CID.createSync(CID.CODEC_DCBOR, recordData);
 		value = toCidLink(recordCid);
 	});
 
 	it('returns the record and commit for a valid inclusion proof', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }],
 			[{ cid: recordCid.bytes, data: recordData }],
 		);
@@ -732,7 +605,7 @@ describe('verifyRecord', () => {
 	});
 
 	it('descends sub-trees to find a nested record', async () => {
-		const car = await buildDeepCar(3);
+		const car = buildDeepCar(3);
 
 		const result = await verifyRecord({
 			carBytes: car,
@@ -745,7 +618,7 @@ describe('verifyRecord', () => {
 	});
 
 	it('throws InvalidProofError when the record is not present', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }],
 			[{ cid: recordCid.bytes, data: recordData }],
 		);
@@ -756,7 +629,7 @@ describe('verifyRecord', () => {
 	});
 
 	it('throws when a block does not match its cid', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }],
 			[{ cid: recordCid.bytes, data: CBOR.encode({ $type: 'app.bsky.feed.post', text: 'tampered' }) }],
 		);
@@ -768,7 +641,7 @@ describe('verifyRecord', () => {
 
 	it('ignores mismatched blocks off the descended path', async () => {
 		const forged = CID.fromDigest(CID.CODEC_DCBOR, new Uint8Array(32).fill(7));
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }],
 			[
 				{ cid: recordCid.bytes, data: recordData },
@@ -786,7 +659,7 @@ describe('verifyRecord', () => {
 	});
 
 	it('throws CommitVerificationError when the commit did does not match', async () => {
-		const car = await buildNodeCar(
+		const car = buildNodeCar(
 			[{ p: 0, k: suffix('app.bsky.feed.post/aaaa'), v: value, t: null }],
 			[{ cid: recordCid.bytes, data: recordData }],
 		);

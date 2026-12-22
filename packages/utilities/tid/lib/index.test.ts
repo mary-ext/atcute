@@ -93,7 +93,15 @@ describe('parse', () => {
 
 describe('validate', () => {
 	describe('conforms to what interop considers valid', () => {
-		it.each(['3jzfcijpj2z2a', '7777777777777', '3zzzzzzzzzzzz'])('%s', (tid) => {
+		it.each([
+			'3jzfcijpj2z2a',
+			'7777777777777',
+			'3zzzzzzzzzzzz',
+			'2222222222222',
+			// the largest leading character which keeps the high bit clear
+			'jzzzzzzzzzzzz',
+			'a222222222222',
+		])('%s', (tid) => {
 			expect(TID.validate(tid)).toBe(true);
 		});
 	});

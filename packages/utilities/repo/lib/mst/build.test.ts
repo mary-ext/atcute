@@ -4,15 +4,12 @@ import * as CID from '@atcute/cid';
 
 import { describe, expect, it } from 'vitest';
 
+import { VALUE_CID } from '../_test-util/mst.ts';
 import { InvalidMstKeyError, InvalidMstNodeError } from '../errors.ts';
 
 import { buildMstFromEntries } from './build.ts';
 import { EMPTY_NODE_CID } from './node.ts';
 import { Mst } from './sync.ts';
-
-const VALUE_CID: CidLink = {
-	$link: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454',
-};
 
 describe('buildMstFromEntries', () => {
 	it('builds the canonical empty tree when given no entries', () => {

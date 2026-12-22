@@ -1,0 +1,62 @@
+{
+	"space": "at:space/did:example:authority/com.example.forum/general",
+	"repo": "did:example:alice",
+	"kem": {
+		"authorKey": "did:key:zDnaeTf3VV7wdfR3twmix5suoL6YnqSh4vo1PT7ajhyteQjmP",
+		"authorSecretKey": "f0355343496304de89266a261aadfe6ef5c537ab68193dad43bbe1cc1094dd05",
+		"keyShare": "did:key:zDnaeozhrADGKcQf5nbcVk1x312Uga1ChCBHVsfp8BGDqRJns",
+		"secret": "71e585120485b111fa7c682d067e196d961a093ef456e21fa49ccacfe413c400"
+	},
+	"repoArchive": {
+		"rev": "3kbcq3p7ad42b",
+		"data": "59c96ea75157081805131de2dde12451fc8183806c9988e209c7096d6622361b",
+		"records": [
+			{
+				"collection": "com.example.a",
+				"rkey": "long-key",
+				"cid": "bafyreiho3bjsw2bz4qvep3cj2qeeqd4fuxgr7qv6zllshbyahcsm5bvujq"
+			},
+			{
+				"collection": "com.example.post",
+				"rkey": "a",
+				"cid": "bafyreianrs3xkv5wzsfivlhdebhpobkuge64uvamn334cg4avaqoqg3xeu"
+			},
+			{
+				"collection": "com.example.post",
+				"rkey": "b",
+				"cid": "bafyreihmli4bhvoj5sp55stz3i2ugo42fqbfikwkwokdxtosqr5soyikfu"
+			}
+		],
+		"archive": "KmwBAK8BpmNyZXZtM2tiY3EzcDdhZDQyYmN2ZXIBZGRhdGFYIFnJbqdRVwgYBRMd4t3hJFH8gYOAbJmI4gnHCW1mIjYbZHJlcG9xZGlkOmV4YW1wbGU6YWxpY2VlJHR5cGVyYXRwcm90by1zcGFjZS1yZXBvZXNwYWNleDhhdDpzcGFjZS9kaWQ6ZXhhbXBsZTphdXRob3JpdHkvY29tLmV4YW1wbGUuZm9ydW0vZ2VuZXJhbAEWY29tLmV4YW1wbGUuYS9sb25nLWtleRiiYW4BZSR0eXBlbWNvbS5leGFtcGxlLmEBEmNvbS5leGFtcGxlLnBvc3QvYSmiZHRleHRraMOpbGxvIPCfkYtlJHR5cGVwY29tLmV4YW1wbGUucG9zdAESY29tLmV4YW1wbGUucG9zdC9iM6NlJHR5cGVwY29tLmV4YW1wbGUucG9zdGVieXRlc0MBAgNmbmVzdGVkoWRsaXN0g/b1IAA="
+	},
+	"commitMac": {
+		"request": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeozhrADGKcQf5nbcVk1x312Uga1ChCBHVsfp8BGDqRJns\";tag=\"atproto-space-commit\"",
+		"headers": {
+			"atproto-space-commit": "ver=1, repo=\"did:example:alice\", space=\"at:space/did:example:authority/com.example.forum/general\", rev=\"3kbcq3p7ad42b\", data=:Wclup1FXCBgFEx3i3eEkUfyBg4BsmYjiCccJbWYiNhs=:",
+			"signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeozhrADGKcQf5nbcVk1x312Uga1ChCBHVsfp8BGDqRJns\";tag=\"atproto-space-commit\"",
+			"signature": "mac=:B/1evBasuDct5zSCMl5l28pUn1YwzsjM01WMEcaiOx0=:"
+		}
+	},
+	"recordMac": {
+		"request": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeozhrADGKcQf5nbcVk1x312Uga1ChCBHVsfp8BGDqRJns\";tag=\"atproto-space-record\"",
+		"uri": "at:space/did:example:authority/com.example.forum/general/did:example:alice/com.example.post/a",
+		"headers": {
+			"atproto-space-record": "uri=\"at:space/did:example:authority/com.example.forum/general/did:example:alice/com.example.post/a\", cid=\"bafyreianrs3xkv5wzsfivlhdebhpobkuge64uvamn334cg4avaqoqg3xeu\"",
+			"signature-input": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeozhrADGKcQf5nbcVk1x312Uga1ChCBHVsfp8BGDqRJns\";tag=\"atproto-space-record\"",
+			"signature": "mac=:GfbOJOgyOL3SYUHdQRgHIDyMc70Bf9auCYDBPPzPRB4=:"
+		}
+	},
+	"credential": {
+		"issuedAt": 1797959166,
+		"authorityKey": "did:key:zQ3shkGmNA71rkXyg34kiugvCjdBhzD71PJF6Vef8jR19BhEm",
+		"holderKey": "did:key:zDnaeZgccXQTyEcdDWEzCXVtTFnTiK1aXDzfqocLj1FUowewn",
+		"audience": "did:web:pds.example.com",
+		"headers": {
+			"authorization": "Atproto-Space-Credential eyJhbGciOiJFUzI1NksiLCJ0eXAiOiJhdHByb3RvLXNwYWNlLWNyZWRlbnRpYWwrand0Iiwia2lkIjoiI2F0cHJvdG8ifQ.eyJpc3MiOiJkaWQ6ZXhhbXBsZTphdXRob3JpdHkiLCJzdWIiOiJhdDpzcGFjZS9kaWQ6ZXhhbXBsZTphdXRob3JpdHkvY29tLmV4YW1wbGUuZm9ydW0vZ2VuZXJhbCIsImNuZiI6eyJraWQiOiJkaWQ6a2V5OnpEbmFlWmdjY1hRVHlFY2REV0V6Q1hWdFRGblRpSzFhWER6ZnFvY0xqMUZVb3dld24ifSwiaWF0IjoxNzk3OTU5MTY2LCJleHAiOjE3OTc5NTk3NjYsImp0aSI6IjdkNmExMjJjYmZiYThlZWJhZmY5ZTNlZTlkOWZiMTliIn0.Bvm1UXItHdeA_Pxfy4FqOXlSExXsI15HdOPHfo3wH24ZS9yn7QewaHfGOWSzQTgI0AMINQQ0tSWI0K3XvgW1XQ",
+			"atproto-space-audience": "did:web:pds.example.com",
+			"signature-input": "sig=(\"authorization\" \"atproto-space-audience\");tag=\"atproto-space-credential\"",
+			"signature": "sig=:iVde2zOBaNSfOwviaIkauVT2cxCh94epitSrMUQJ7XJWH3nmCdfiLpjzYgzTAzJiQAO8kIU9ikTX+DxPBLASPw==:"
+		}
+	},
+	"metaArchive": "KmwBAF+jY3ZlcgFlJHR5cGVyYXRwcm90by1zcGFjZS1tZXRhZXNwYWNleDhhdDpzcGFjZS9kaWQ6ZXhhbXBsZTphdXRob3JpdHkvY29tLmV4YW1wbGUuZm9ydW0vZ2VuZXJhbAEGcG9saWN5LaJlJHR5cGVyY29tLmV4YW1wbGUucG9saWN5anJlYWRBY2Nlc3NnbWVtYmVycwEkY29tLmV4YW1wbGUubWVtYmVyL2RpZDpleGFtcGxlOmFsaWNlIaJlJHR5cGVyY29tLmV4YW1wbGUubWVtYmVyZXdyaXRl9QEiY29tLmV4YW1wbGUubWVtYmVyL2RpZDpleGFtcGxlOmJvYiGiZSR0eXBlcmNvbS5leGFtcGxlLm1lbWJlcmV3cml0ZfQBGHdyaXRlci9kaWQ6ZXhhbXBsZTphbGljZVWjZGRhdGFYIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBZ3JlcG9SZXZtM2tiY3EzcDdhZDQyYmhzcGFjZVJldm0za2JjcTNwN2FkNDJiARZ3cml0ZXIvZGlkOmV4YW1wbGU6Ym9iVaNkZGF0YVggAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQFncmVwb1Jldm0za2JjcTNwN2FkNDJjaHNwYWNlUmV2bTNrYmNxM3A3YWQ0MmMA"
+}

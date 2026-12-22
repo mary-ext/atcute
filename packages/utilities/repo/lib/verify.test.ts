@@ -5,6 +5,7 @@ import { concat } from '@atcute/uint8array';
 
 import { describe, expect, it } from 'vitest';
 
+import { keyAtHeight, permutations } from './_test-util/mst.ts';
 import { encodeCommit } from './commit.ts';
 import {
 	BlockMismatchError,
@@ -18,31 +19,6 @@ import { EMPTY_NODE_CID, MSTNode } from './mst/node.ts';
 import { BlockMap } from './storage.ts';
 import { verifyInductiveCommit, verifyRecord, verifyRecordProof, verifyRepo } from './verify.ts';
 import { buildRecordProofCar, exportRepoCar, prepareCommit } from './writer.ts';
-
-const permutations = <T>(items: readonly T[]): T[][] => {
-	if (items.length <= 1) {
-		return [items.slice()];
-	}
-
-	const result: T[][] = [];
-	for (let i = 0; i < items.length; i++) {
-		const head = items[i]!;
-		const rest = items.toSpliced(i, 1);
-		for (const perm of permutations(rest)) {
-			result.push([head, ...perm]);
-		}
-	}
-	return result;
-};
-
-const keyAtHeight = (collection: string, height: number): string => {
-	for (let i = 0; ; i++) {
-		const key = `${collection}/${String(i).padStart(5, '0')}`;
-		if (getKeyHeight(key) === height) {
-			return key;
-		}
-	}
-};
 
 describe('verifyRecordProof', () => {
 	it('distinguishes present, proven absent, missing path node, missing record block, and bound violations', async () => {
