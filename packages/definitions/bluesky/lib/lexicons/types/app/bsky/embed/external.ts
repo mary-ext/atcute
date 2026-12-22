@@ -83,7 +83,9 @@ const _viewArticleSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	likeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	likeCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Available profile previews. Selected deterministically by DID; not a ranking. Deprecated: use
 	 * viewer.knownLikers instead.
@@ -156,7 +158,9 @@ const _viewArticlePublicationSchema = /*#__PURE__*/ v.object({
 		);
 	},
 	/** @minimum 0 */
-	subscriptionCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	subscriptionCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	get theme() {
 		return /*#__PURE__*/ v.optional(viewArticlePublicationThemeSchema);
 	},
@@ -190,7 +194,9 @@ const _viewArticlePublicationViewerStateSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	knownSubscriberCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	knownSubscriberCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Up to 3 accounts the requesting account follows that subscribed to the subject, newest first. Never
 	 * includes the requesting account.
@@ -215,7 +221,9 @@ const _viewArticleViewerStateSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	knownLikerCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	knownLikerCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Up to 3 accounts the requesting account follows that recommended the subject, newest first. Never
 	 * includes the requesting account.
@@ -310,7 +318,9 @@ const _viewGallerySchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	likeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	likeCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Available profile previews. Selected deterministically by DID; not a ranking. Deprecated: use
 	 * viewer.knownLikers instead.
@@ -330,7 +340,9 @@ const _viewGallerySchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	photoCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	photoCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Best-effort provider domain for cosmetic attribution, such as grain.social. Not verified provenance.
 	 *
@@ -372,7 +384,9 @@ const _viewGalleryViewerStateSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	knownLikerCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	knownLikerCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * Up to 3 accounts the requesting account follows that favorited the subject, newest first. Never includes
 	 * the requesting account.

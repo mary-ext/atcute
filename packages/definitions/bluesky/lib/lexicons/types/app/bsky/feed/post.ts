@@ -112,9 +112,9 @@ const _replyRefSchema = /*#__PURE__*/ v.object({
 const _textSliceSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.feed.post#textSlice')),
 	/** @minimum 0 */
-	end: /*#__PURE__*/ v.integer(),
+	end: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	start: /*#__PURE__*/ v.integer(),
+	start: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _topicSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('app.bsky.feed.post#topic')),

@@ -50,7 +50,9 @@ const _listViewSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	listItemCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	listItemCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * @minLength 1
 	 * @maxLength 64
@@ -73,7 +75,9 @@ const _listViewBasicSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	listItemCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	listItemCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/**
 	 * @minLength 1
 	 * @maxLength 64
@@ -136,9 +140,13 @@ const _starterPackViewSchema = /*#__PURE__*/ v.object({
 	},
 	indexedAt: /*#__PURE__*/ v.datetimeString(),
 	/** @minimum 0 */
-	joinedAllTimeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	joinedAllTimeCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** @minimum 0 */
-	joinedWeekCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	joinedWeekCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	get labels() {
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
@@ -164,14 +172,20 @@ const _starterPackViewBasicSchema = /*#__PURE__*/ v.object({
 	},
 	indexedAt: /*#__PURE__*/ v.datetimeString(),
 	/** @minimum 0 */
-	joinedAllTimeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	joinedAllTimeCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** @minimum 0 */
-	joinedWeekCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	joinedWeekCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	get labels() {
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	listItemCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	listItemCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	record: /*#__PURE__*/ v.unknown(),
 	uri: /*#__PURE__*/ v.resourceUriString(),
 });

@@ -30,7 +30,9 @@ const _labelerViewSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	likeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	likeCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	uri: /*#__PURE__*/ v.resourceUriString(),
 	get viewer() {
 		return /*#__PURE__*/ v.optional(labelerViewerStateSchema);
@@ -47,7 +49,9 @@ const _labelerViewDetailedSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},
 	/** @minimum 0 */
-	likeCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	likeCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	get policies() {
 		return labelerPoliciesSchema;
 	},

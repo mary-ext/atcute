@@ -33,7 +33,7 @@ const _syncStatusSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	matchesCount: /*#__PURE__*/ v.integer(),
+	matchesCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** Last date when contacts where imported. */
 	syncedAt: /*#__PURE__*/ v.datetimeString(),
 });

@@ -42,13 +42,13 @@ const _topicViewSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	postCount: /*#__PURE__*/ v.integer(),
+	postCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * The number of posts that declared this topic within the recent count window.
 	 *
 	 * @minimum 0
 	 */
-	postCountWindow: /*#__PURE__*/ v.integer(),
+	postCountWindow: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * The display value of the topic.
 	 *
