@@ -242,9 +242,6 @@ export const space = (options: SpaceOptions): string => {
 	return formatScope('space', params);
 };
 
-// characters that should remain unencoded in scope strings
-const ALLOWED_CHARS = new Set([':', '/', '+', ',', '@', '%']);
-
 // format a scope string matching atproto oauth-scopes format
 const formatScope = (prefix: string, params: URLSearchParams): string => {
 	if (params.size === 0) {
@@ -254,14 +251,8 @@ const formatScope = (prefix: string, params: URLSearchParams): string => {
 	return `${prefix}?${normalizeEncoding(params.toString())}`;
 };
 
-// normalize URL encoding to match atproto format
-// keeps : / + , @ unencoded, but # must stay as %23
+// normalize URL encoding to match atproto format, which keeps : / , @ unencoded.
+// + and % have to stay encoded, as servers would decode them into something else
 const normalizeEncoding = (value: string): string => {
-	return value.replace(/%[0-9A-F]{2}/gi, (match) => {
-		const char = decodeURIComponent(match);
-		if (ALLOWED_CHARS.has(char)) {
-			return char;
-		}
-		return match.toUpperCase();
-	});
+	return value.replace(/%(?:3A|2F|2C|40)/g, decodeURIComponent);
 };

@@ -35,6 +35,10 @@ it.each([
 		[{ aud: '*', lxm: [FOO] }, `rpc?aud=*&lxm=${FOO}`],
 		// the `#` would start a fragment, everything else about a DID stays readable
 		[{ aud: AUD, lxm: ['*'] }, 'rpc?aud=did:web:example.com%23service&lxm=*'],
+		[
+			{ aud: 'did:web:localhost%3A3000#service', lxm: ['*'] },
+			'rpc?aud=did:web:localhost%253A3000%23service&lxm=*',
+		],
 		[{ aud: AUD, lxm: [FOO, BAR] }, `rpc?aud=did:web:example.com%23service&lxm=${FOO}&lxm=${BAR}`],
 	]),
 	...scopeCases(scope.account, [
@@ -44,6 +48,7 @@ it.each([
 	...scopeCases(scope.blob, [
 		[{ accept: ['*/*'] }, 'blob?accept=*/*'],
 		[{ accept: ['image/*', 'video/mp4'] }, 'blob?accept=image/*&accept=video/mp4'],
+		[{ accept: ['image/svg+xml'] }, 'blob?accept=image/svg%2Bxml'],
 	]),
 	...scopeCases(scope.identity, [
 		[{ attr: 'handle' }, 'identity?attr=handle'],
