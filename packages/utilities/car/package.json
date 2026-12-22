@@ -14,7 +14,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -26,7 +27,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest --coverage",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -37,9 +38,7 @@
 	},
 	"devDependencies": {
 		"@atcute/multibase": "workspace:^",
-		"@types/node": "^26.6.11",
-		"@vitest/coverage-v8": "^5.1.2",
-		"vitest": "^5.1.2"
+		"@types/node": "^26.6.11"
 	},
 	"peerDependencies": {
 		"@atcute/cbor": "^2.0.0",

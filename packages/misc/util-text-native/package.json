@@ -29,7 +29,7 @@
 	"scripts": {
 		"build:native": "node build.native.js",
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build:native; pnpm run build"
 	},
 	"dependencies": {
@@ -37,7 +37,6 @@
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.11",
-		"vitest": "^5.1.2",
 		"zig-build": "^0.3.0"
 	}
 }

@@ -9,7 +9,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"exports": {
@@ -20,7 +21,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -33,8 +34,7 @@
 		"@atcute/xrpc-server": "workspace:^",
 		"@remix-run/node-fetch-server": "^1.1.0",
 		"@types/node": "^26.6.11",
-		"@types/ws": "^8.18.2",
-		"vitest": "^5.1.2"
+		"@types/ws": "^8.18.2"
 	},
 	"peerDependencies": {
 		"@atcute/xrpc-server": "workspace:^"

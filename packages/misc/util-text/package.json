@@ -26,14 +26,13 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
 		"unicode-segmenter": "^0.17.3"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11",
-		"vitest": "^5.1.2"
+		"@types/node": "^26.6.11"
 	}
 }

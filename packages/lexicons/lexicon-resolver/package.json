@@ -26,7 +26,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -39,9 +39,7 @@
 	},
 	"devDependencies": {
 		"@atcute/identity": "workspace:^",
-		"@atcute/identity-resolver": "workspace:^",
-		"@vitest/coverage-v8": "^5.1.2",
-		"vitest": "^5.1.2"
+		"@atcute/identity-resolver": "workspace:^"
 	},
 	"peerDependencies": {
 		"@atcute/identity": "^3.0.0",

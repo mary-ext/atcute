@@ -22,7 +22,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -30,8 +30,7 @@
 	},
 	"devDependencies": {
 		"@atcute/atproto": "workspace:^",
-		"@atcute/bluesky": "workspace:^",
-		"vitest": "^5.1.2"
+		"@atcute/bluesky": "workspace:^"
 	},
 	"peerDependencies": {
 		"@atcute/atproto": "^5.0.0",

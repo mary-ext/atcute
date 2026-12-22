@@ -26,11 +26,10 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"devDependencies": {
-		"@types/bun": "^1.4.5",
-		"vitest": "^5.1.2"
+		"@types/bun": "^1.4.5"
 	}
 }

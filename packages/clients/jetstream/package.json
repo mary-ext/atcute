@@ -9,7 +9,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -24,7 +25,7 @@
 		"build": "tsrs",
 		"generate": "lex-cli generate",
 		"pull": "lex-cli pull --update",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -39,7 +40,6 @@
 	"devDependencies": {
 		"@atcute/lex-cli": "workspace:^",
 		"@types/ws": "^8.18.2",
-		"vitest": "^5.1.2",
 		"ws": "^8.23.1"
 	},
 	"peerDependencies": {

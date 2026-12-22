@@ -21,7 +21,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -33,7 +33,6 @@
 	},
 	"devDependencies": {
 		"@atcute/multibase": "workspace:^",
-		"@atcute/uint8array": "workspace:^",
-		"vitest": "^5.1.2"
+		"@atcute/uint8array": "workspace:^"
 	}
 }

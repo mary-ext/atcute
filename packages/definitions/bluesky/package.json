@@ -30,7 +30,7 @@
 	"scripts": {
 		"build": "tsrs",
 		"pull": "lex-cli pull --update",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"generate": "pnpm run generate:lexicons; pnpm run generate:limits",
 		"generate:lexicons": "lex-cli generate",
 		"generate:limits": "node scripts/generate-limits.js",
@@ -42,8 +42,7 @@
 	},
 	"devDependencies": {
 		"@atcute/lex-cli": "workspace:^",
-		"@atproto/api": "^0.33.3",
-		"vitest": "^5.1.2"
+		"@atproto/api": "^0.33.3"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

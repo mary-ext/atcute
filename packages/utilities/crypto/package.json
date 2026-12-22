@@ -17,7 +17,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -43,7 +44,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -53,10 +54,6 @@
 	},
 	"devDependencies": {
 		"@noble/curves": "^2.5.0",
-		"@types/node": "^26.6.11",
-		"@vitest/browser-playwright": "^5.1.2",
-		"@vitest/coverage-v8": "^5.1.2",
-		"playwright": "^1.65.2",
-		"vitest": "^5.1.2"
+		"@types/node": "^26.6.11"
 	}
 }

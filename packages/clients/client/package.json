@@ -22,7 +22,7 @@
 	"scripts": {
 		"build": "tsrs",
 		"postbuild": "node ./scripts/ensure-files.js",
-		"test": "vitest --coverage",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -31,9 +31,7 @@
 	},
 	"devDependencies": {
 		"@atcute/atproto": "workspace:^",
-		"@atcute/bluesky": "workspace:^",
-		"@vitest/coverage-v8": "^5.1.2",
-		"vitest": "^5.1.2"
+		"@atcute/bluesky": "workspace:^"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

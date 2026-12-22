@@ -21,15 +21,14 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
 		"@atcute/lexicons": "workspace:^"
 	},
 	"devDependencies": {
-		"@atcute/bluesky": "workspace:^",
-		"vitest": "^5.1.2"
+		"@atcute/bluesky": "workspace:^"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

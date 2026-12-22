@@ -4,17 +4,23 @@
 	"scripts": {
 		"fmt": "oxfmt",
 		"lint": "oxlint",
-		"test": "pnpm -r run test --run"
+		"test": "vitest run && pnpm --filter @atcute/xrpc-server-bun run test"
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.1.0",
 		"@mary-ext/oxlint-rules": "^0.1.2",
 		"@mitata/counters": "^0.0.8",
 		"@pnpm/workspace.root-finder": "^1100.1.8",
+		"@types/node": "^26.6.11",
+		"@vitest/browser-playwright": "^5.1.2",
+		"@vitest/coverage-v8": "^5.1.2",
 		"mitata": "^1.0.34",
 		"oxfmt": "^0.82.0",
 		"oxlint": "^1.97.0",
+		"playwright": "^1.65.2",
+		"resolve.exports": "^2.0.4",
 		"tsrs": "7.1.0-rc.2",
+		"vitest": "^5.1.2",
 		"zig-build": "^0.3.0"
 	}
 }

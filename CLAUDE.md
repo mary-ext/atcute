@@ -26,13 +26,26 @@ the packages are organized into categories under `packages/`:
 
 - format via `pnpm run fmt` (oxfmt)
 - lint via `pnpm run lint` (oxlint)
+- test every package via `pnpm run test` (vitest)
 
 #### package-level tasks
 
 run these inside the package directory, e.g. `cd packages/utilities/cbor; pnpm run ...`
 
 - build via `pnpm run build` (tsrs)
-- test via `pnpm run test` (vitest)
+- test via `pnpm run test` (vitest), which takes filters like `pnpm run test reader`
+
+#### tests
+
+- vitest resolves workspace packages to their sources, so there's no need to build first. the
+  exception is `xrpc-server-bun`, which runs under `bun test`
+- name tests `*.test.ts`, or `*.browser.test.ts` if they have to run in a browser (needs
+  `pnpm exec playwright install chromium`)
+- put shared helpers in `lib/_test-util/`, and exclude `dist/_test-util/` from the package's `files`
+- vendor conformance vectors only from a spec's own interop tests, like
+  `bluesky-social/atproto-interop-tests`, next to a README stating the revision and license.
+  otherwise generate or capture your own
+- wait for events or use fake timers, never for a fixed amount of time
 
 ### code writing
 

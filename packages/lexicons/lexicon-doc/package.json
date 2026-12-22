@@ -25,7 +25,7 @@
 	"scripts": {
 		"build": "pnpm run generate:schema && tsrs",
 		"generate:schema": "node scripts/generate-schema.js",
-		"test": "vitest --coverage",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -37,9 +37,7 @@
 	},
 	"devDependencies": {
 		"@valibot/to-json-schema": "^1.8.1",
-		"@vitest/coverage-v8": "^5.1.2",
-		"tschema": "^3.2.0",
-		"vitest": "^5.1.2"
+		"tschema": "^3.2.0"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

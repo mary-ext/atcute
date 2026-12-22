@@ -20,6 +20,15 @@ importers:
       '@pnpm/workspace.root-finder':
         specifier: ^1100.1.8
         version: 1100.1.8
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/browser-playwright':
+        specifier: ^5.1.2
+        version: 5.1.2(playwright@1.65.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))(vitest@5.1.2)
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       mitata:
         specifier: ^1.0.34
         version: 1.0.34
@@ -29,9 +38,18 @@ importers:
       oxlint:
         specifier: ^1.97.0
         version: 1.97.0
+      playwright:
+        specifier: ^1.65.2
+        version: 1.65.2
+      resolve.exports:
+        specifier: ^2.0.4
+        version: 2.0.4
       tsrs:
         specifier: 7.1.0-rc.2
         version: 7.1.0-rc.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
       zig-build:
         specifier: ^0.3.0
         version: 0.3.0
@@ -48,9 +66,6 @@ importers:
       '@atcute/bluesky':
         specifier: workspace:^
         version: link:../../definitions/bluesky
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/bluesky/richtext-builder:
     dependencies:
@@ -64,38 +79,19 @@ importers:
         specifier: workspace:^
         version: link:../../misc/uint8array
 
-  packages/bluesky/richtext-parser:
-    devDependencies:
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
+  packages/bluesky/richtext-parser: {}
 
   packages/bluesky/richtext-segmenter:
     devDependencies:
       '@atcute/bluesky':
         specifier: workspace:^
         version: link:../../definitions/bluesky
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/bluesky/search-parser:
     devDependencies:
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/bluesky/threading:
     dependencies:
@@ -130,9 +126,6 @@ importers:
       '@atcute/bluesky':
         specifier: workspace:^
         version: link:../../definitions/bluesky
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/clients/client:
     dependencies:
@@ -149,12 +142,6 @@ importers:
       '@atcute/bluesky':
         specifier: workspace:^
         version: link:../../definitions/bluesky
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/clients/firehose:
     dependencies:
@@ -183,9 +170,6 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -220,9 +204,6 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -251,9 +232,6 @@ importers:
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/clients/space-client:
     dependencies:
@@ -294,12 +272,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/clients/tap:
     dependencies:
@@ -331,9 +303,6 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -379,9 +348,6 @@ importers:
       '@atproto/api':
         specifier: ^0.33.3
         version: 0.33.3
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/definitions/frontpage:
     dependencies:
@@ -539,13 +505,6 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
-    devDependencies:
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/identity/identity:
     dependencies:
@@ -555,13 +514,6 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
-    devDependencies:
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/identity/identity-resolver:
     dependencies:
@@ -578,12 +530,6 @@ importers:
       '@atcute/identity':
         specifier: workspace:^
         version: link:../identity
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/identity/identity-resolver-node:
     dependencies:
@@ -652,9 +598,6 @@ importers:
       tschema:
         specifier: ^3.2.0
         version: 3.2.0
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/lexicons/lexicon-doc:
     dependencies:
@@ -677,15 +620,9 @@ importers:
       '@valibot/to-json-schema':
         specifier: ^1.8.1
         version: 1.8.1(valibot@1.6.0)
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       tschema:
         specifier: ^3.2.0
         version: 3.2.0
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/lexicons/lexicon-resolver:
     dependencies:
@@ -714,12 +651,6 @@ importers:
       '@atcute/identity-resolver':
         specifier: workspace:^
         version: link:../../identity/identity-resolver
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/lexicons/lexicon-resolver-node:
     dependencies:
@@ -761,12 +692,6 @@ importers:
       '@atcute/multibase':
         specifier: workspace:^
         version: link:../../utilities/multibase
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/misc/time-ms:
     devDependencies:
@@ -782,19 +707,12 @@ importers:
       '@types/bun':
         specifier: ^1.4.5
         version: 1.4.5
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/misc/util-fetch:
     dependencies:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
-    devDependencies:
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/misc/util-text:
     dependencies:
@@ -805,9 +723,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/misc/util-text-native:
     dependencies:
@@ -818,9 +733,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
       zig-build:
         specifier: ^0.3.0
         version: 0.3.0
@@ -842,10 +754,6 @@ importers:
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
-    devDependencies:
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/oauth/cab:
     dependencies:
@@ -871,9 +779,6 @@ importers:
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/oauth/crypto:
     dependencies:
@@ -892,10 +797,6 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
-    devDependencies:
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/oauth/keyset:
     dependencies:
@@ -939,9 +840,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/oauth/node-client-example:
     dependencies:
@@ -972,7 +870,7 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: latest
-        version: 1.4.5
+        version: 1.5.0
 
   packages/oauth/node-client-public-example:
     dependencies:
@@ -997,7 +895,7 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: latest
-        version: 1.4.5
+        version: 1.5.0
 
   packages/oauth/types:
     dependencies:
@@ -1013,10 +911,6 @@ importers:
       valibot:
         specifier: ^1.6.0
         version: 1.6.0
-    devDependencies:
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/servers/labeler:
     dependencies:
@@ -1042,12 +936,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/servers/xrpc-server:
     dependencies:
@@ -1082,12 +970,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/servers/xrpc-server-bun:
     devDependencies:
@@ -1149,9 +1031,6 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/car:
     dependencies:
@@ -1174,12 +1053,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/cbor:
     dependencies:
@@ -1199,15 +1072,9 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       cbor-x:
         specifier: ^1.6.9
         version: 1.6.9
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/cid:
     dependencies:
@@ -1217,13 +1084,6 @@ importers:
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
-    devDependencies:
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/crypto:
     dependencies:
@@ -1243,18 +1103,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/browser-playwright':
-        specifier: ^5.1.2
-        version: 5.1.2(playwright@1.65.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))(vitest@5.1.2)
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      playwright:
-        specifier: ^1.65.2
-        version: 1.65.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/multibase:
     dependencies:
@@ -1265,12 +1113,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/repo:
     dependencies:
@@ -1296,12 +1138,6 @@ importers:
       '@atcute/multibase':
         specifier: workspace:^
         version: link:../multibase
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/space:
     dependencies:
@@ -1330,12 +1166,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/star:
     dependencies:
@@ -1352,12 +1182,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/utilities/tid:
     dependencies:
@@ -1368,15 +1192,8 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
-  packages/utilities/varint:
-    devDependencies:
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
+  packages/utilities/varint: {}
 
 packages:
 
@@ -2046,6 +1863,9 @@ packages:
   '@types/bun@1.4.5':
     resolution: {integrity: sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q==}
 
+  '@types/bun@1.5.0':
+    resolution: {integrity: sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ==}
+
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
@@ -2145,6 +1965,9 @@ packages:
 
   bun-types@1.4.5:
     resolution: {integrity: sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg==}
+
+  bun-types@1.5.0:
+    resolution: {integrity: sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w==}
 
   cac@7.1.1:
     resolution: {integrity: sha512-8zc+h51HxpodKsA7L4PpBNd+9qlrfuUcyUDE5a793BJfN4NZgwk7v9NmrY3ptZ+Sk0+ToigxSzkb47AsEgyizw==}
@@ -2482,6 +2305,10 @@ packages:
   read-yaml-file@3.0.0:
     resolution: {integrity: sha512-7urDNDyx3oJt9NGkymzT3qudju76BoJhT6ICWclx6274zxMeSUOhyiceHscSBk4Lfbs0IYpjOjUwLkaOzrsJdQ==}
     engines: {node: '>=22.13'}
+
+  resolve.exports@2.0.4:
+    resolution: {integrity: sha512-zepuGL0ulf+nt+XaFrlKeaiTJeyPFPLLY62+ncq1/VTHBdt3HsfXOH60priZ6tnXQozdGcDeIF5JVTanvIcYWQ==}
+    engines: {node: '>=10'}
 
   rolldown@1.4.0:
     resolution: {integrity: sha512-Ta8smLdthVphb6Zmlyv4YisqDiIYDEbBq1YredOKKeZ2BiA20iQNdXH2Ox6k8y0g+sqH3JOu46rvnaU2MmO8nQ==}
@@ -3201,6 +3028,10 @@ snapshots:
     dependencies:
       bun-types: 1.4.5
 
+  '@types/bun@1.5.0':
+    dependencies:
+      bun-types: 1.5.0
+
   '@types/chai@5.2.3':
     dependencies:
       '@types/deep-eql': 4.0.2
@@ -3327,6 +3158,11 @@ snapshots:
       fill-range: 7.1.1
 
   bun-types@1.4.5:
+    dependencies:
+      '@types/node': 26.6.11
+      undici-types: 8.14.1
+
+  bun-types@1.5.0:
     dependencies:
       '@types/node': 26.6.11
       undici-types: 8.14.1
@@ -3606,6 +3442,8 @@ snapshots:
     dependencies:
       js-yaml: 4.3.3
       strip-bom: 5.0.0
+
+  resolve.exports@2.0.4: {}
 
   rolldown@1.4.0:
     dependencies:

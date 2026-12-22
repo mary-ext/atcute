@@ -14,7 +14,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -34,7 +35,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -45,9 +46,7 @@
 	"devDependencies": {
 		"@ipld/dag-cbor": "^11.0.0",
 		"@types/node": "^26.6.11",
-		"@vitest/coverage-v8": "^5.1.2",
-		"cbor-x": "^1.6.9",
-		"vitest": "^5.1.2"
+		"cbor-x": "^1.6.9"
 	},
 	"peerDependencies": {
 		"@atcute/cid": "^2.5.0"

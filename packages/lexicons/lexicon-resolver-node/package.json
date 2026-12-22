@@ -26,6 +26,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {

@@ -13,7 +13,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -25,7 +26,7 @@
 	},
 	"scripts": {
 		"build": "tsrs",
-		"test": "vitest --coverage",
+		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"dependencies": {
@@ -34,9 +35,7 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@atcute/identity": "workspace:^",
-		"@vitest/coverage-v8": "^5.1.2",
-		"vitest": "^5.1.2"
+		"@atcute/identity": "workspace:^"
 	},
 	"peerDependencies": {
 		"@atcute/identity": "^3.0.0",
