@@ -33,6 +33,8 @@ const VECTORS = {
 			['00zz00', 'invalid pair in the middle'],
 			['de ad', 'whitespace'],
 			['aĀ', 'non-ASCII'],
+			// the low byte of these is 0x30, the character `0`
+			['İİ', 'non-ASCII with a hexadecimal low byte'],
 		],
 	},
 	base32: {
