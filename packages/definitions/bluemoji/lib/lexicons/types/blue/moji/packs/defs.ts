@@ -44,7 +44,9 @@ const _packViewSchema = /*#__PURE__*/ v.object({
 	 */
 	name: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [/*#__PURE__*/ v.stringLength(1, 64)]),
 	/** @minimum 0 */
-	packItemCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	packItemCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	uri: /*#__PURE__*/ v.resourceUriString(),
 	get viewer() {
 		return /*#__PURE__*/ v.optional(packViewerStateSchema);
@@ -69,7 +71,9 @@ const _packViewBasicSchema = /*#__PURE__*/ v.object({
 	},
 	indexedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 	/** @minimum 0 */
-	itemCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	itemCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	get labels() {
 		return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema));
 	},

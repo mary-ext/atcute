@@ -9,7 +9,9 @@ const _collectionViewSchema = /*#__PURE__*/ v.object({
 	avatar: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
 	cid: /*#__PURE__*/ v.cidString(),
 	/** @minimum 0 */
-	collectionItemCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	collectionItemCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	get creator() {
 		return AppBskyActorDefs.profileViewSchema;
 	},
