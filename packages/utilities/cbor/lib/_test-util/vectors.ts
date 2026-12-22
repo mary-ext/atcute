@@ -61,6 +61,7 @@ export const VECTORS: [value: unknown, encoded: string][] = [
 	// é is a single UTF-16 code unit, but takes up two bytes
 	[{ é: 1, aa: 2 }, 'a26261610262c3a901'],
 	[{ '\ufffd': 1 }, 'a163efbfbd01'],
+	[{ constructor: 1 }, 'a16b636f6e7374727563746f7201'],
 
 	[toBytes(new Uint8Array(0)), '40'],
 	[toBytes(Uint8Array.of(1, 2, 3, 4)), '4401020304'],

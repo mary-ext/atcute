@@ -308,7 +308,8 @@ const writeValue = (state: State, val: any): void => {
 			}
 
 			// case: POJO
-			if (val.constructor === Object) {
+			// `constructor` might be shadowed by a key of the same name
+			if (val.constructor === Object || Object.getPrototypeOf(val) === Object.prototype) {
 				const keys = getOrderedObjectKeys(val);
 				const len = keys.length;
 
