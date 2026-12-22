@@ -28,11 +28,23 @@ export const on = <T>(
 
 	signal?.addEventListener('abort', cleanup, { once: true });
 
-	return (async function* () {
+	const events = (async function* () {
 		try {
 			yield* buffer.events();
 		} finally {
 			cleanup();
 		}
 	})();
+
+	return {
+		next: () => events.next(),
+		return: () => {
+			// a generator that hasn't started yet skips its `finally` block
+			cleanup();
+			return events.return(undefined);
+		},
+		[Symbol.asyncIterator]() {
+			return this;
+		},
+	};
 };

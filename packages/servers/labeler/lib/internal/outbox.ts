@@ -71,23 +71,23 @@ export class LabelerOutbox {
 		// start listening to local labeler events
 		const tail = on(this.#events, { signal, maxSize: this.#maxBufferSize });
 
-		// ensure we're truly caught up
-		if (!caughtUp) {
-			const events = await this.#store.listLabelEvents({
-				after: lastBackfillSeq > -1 ? lastBackfillSeq : backfillCursor,
-			});
-
-			if (events.length > 0) {
-				yield* events;
-
-				signal.throwIfAborted();
-
-				lastBackfillSeq = events.at(-1)!.seq;
-			}
-		}
-
-		// start tailing
 		try {
+			// ensure we're truly caught up
+			if (!caughtUp) {
+				const events = await this.#store.listLabelEvents({
+					after: lastBackfillSeq > -1 ? lastBackfillSeq : backfillCursor,
+				});
+
+				if (events.length > 0) {
+					yield* events;
+
+					signal.throwIfAborted();
+
+					lastBackfillSeq = events.at(-1)!.seq;
+				}
+			}
+
+			// start tailing
 			for await (const event of tail) {
 				if (!caughtUp) {
 					// we're tailing now, but we still have to omit previous events
@@ -106,6 +106,8 @@ export class LabelerOutbox {
 			}
 
 			throw err;
+		} finally {
+			await tail.return?.();
 		}
 	}
 }

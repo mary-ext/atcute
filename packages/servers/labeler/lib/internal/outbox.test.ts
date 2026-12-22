@@ -100,26 +100,31 @@ describe('LabelerOutbox', () => {
 		await expect(events.next()).rejects.toThrow(ConsumerTooSlowError);
 	});
 
-	it.each(['during backfill', 'once live'])('stops listening when the consumer leaves %s', async (when) => {
-		const { outbox, store, emitter, publish } = await setup({ backlog: 1 });
-		// have something to deliver while switching
-		beforeGoingLive(store, () => store.appendLabels([label]));
+	it.each(['during backfill', 'while switching to live events', 'once live'])(
+		'stops listening when the consumer leaves %s',
+		async (when) => {
+			const { outbox, store, emitter, publish } = await setup({ backlog: 1 });
+			// have something to deliver while switching
+			beforeGoingLive(store, () => store.appendLabels([label]));
 
-		const events = outbox.events(0, new AbortController().signal);
-		await readSeqs(events, 1);
-
-		if (when === 'once live') {
+			const events = outbox.events(0, new AbortController().signal);
 			await readSeqs(events, 1);
-			expect(emitter.hasListeners()).toBe(true);
 
-			const live = readSeqs(events, 1);
-			await publish();
-			await live;
-		}
+			if (when !== 'during backfill') {
+				await readSeqs(events, 1);
+				expect(emitter.hasListeners()).toBe(true);
+			}
 
-		await events.return?.();
-		expect(emitter.hasListeners()).toBe(false);
-	});
+			if (when === 'once live') {
+				const live = readSeqs(events, 1);
+				await publish();
+				await live;
+			}
+
+			await events.return?.();
+			expect(emitter.hasListeners()).toBe(false);
+		},
+	);
 
 	it('stops listening when the signal aborts', async () => {
 		const { outbox, emitter, publish } = await setup({ backlog: 0 });
@@ -135,6 +140,18 @@ describe('LabelerOutbox', () => {
 		controller.abort();
 
 		await expect(pending).resolves.toEqual({ done: true, value: undefined });
+		expect(emitter.hasListeners()).toBe(false);
+	});
+
+	it('stops listening when the store fails while switching to live events', async () => {
+		const { outbox, store, emitter } = await setup({ backlog: 0 });
+		vi.spyOn(store, 'listLabelEvents')
+			.mockResolvedValueOnce([])
+			.mockRejectedValueOnce(new Error('disk full'));
+
+		const events = outbox.events(0, new AbortController().signal);
+
+		await expect(events.next()).rejects.toThrow('disk full');
 		expect(emitter.hasListeners()).toBe(false);
 	});
 });
