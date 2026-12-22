@@ -42,7 +42,12 @@ export class NodeDnsHandleResolver implements HandleResolver {
 			results = await resolver.resolveTxt(`${SUBDOMAIN}.${handle}`);
 			signal?.throwIfAborted();
 		} catch (cause) {
-			if (cause instanceof Error && 'code' in cause && cause.code === 'ENOTFOUND') {
+			// ENODATA means that the name exists, but has no TXT records
+			if (
+				cause instanceof Error &&
+				'code' in cause &&
+				(cause.code === 'ENOTFOUND' || cause.code === 'ENODATA')
+			) {
 				throw new DidNotFoundError(handle);
 			}
 

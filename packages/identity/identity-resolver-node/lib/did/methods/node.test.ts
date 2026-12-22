@@ -40,6 +40,8 @@ describe('NodeDnsHandleResolver', () => {
 
 	it.each([
 		['ENOTFOUND', 'DidNotFoundError'],
+		// the name exists, but has no TXT records
+		['ENODATA', 'DidNotFoundError'],
 		['ESERVFAIL', 'FailedHandleResolutionError'],
 	])('converts %s to %s', async (code, name) => {
 		using _resolveTxt = vi
