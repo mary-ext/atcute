@@ -20,7 +20,7 @@ export const create = (timestamp: number, clockid: number): string => {
 		throw new Error(`invalid timestamp`);
 	}
 
-	if (clockid < 0 || clockid > 1023) {
+	if (clockid < 0 || clockid > 1023 || !Number.isInteger(clockid)) {
 		throw new Error(`invalid clockid`);
 	}
 

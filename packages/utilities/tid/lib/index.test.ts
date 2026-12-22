@@ -24,6 +24,8 @@ describe('create', () => {
 
 		expect(() => TID.create(1, -1)).toThrow('invalid clockid');
 		expect(() => TID.create(1, 1024)).toThrow('invalid clockid');
+		expect(() => TID.create(1, 1.5)).toThrow('invalid clockid');
+		expect(() => TID.create(1, NaN)).toThrow('invalid clockid');
 	});
 });
 
