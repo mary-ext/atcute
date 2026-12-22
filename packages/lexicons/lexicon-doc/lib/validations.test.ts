@@ -188,6 +188,9 @@ describe('RecordValidator', () => {
 			[{ minimum: 10, maximum: 100 }, [10, 100], [9, 101]],
 			[{ minimum: 0, maximum: 5 }, [0, 5], [-1, 6]],
 			[{ minimum: 5 }, [5, 1000], [4]],
+			[{ minimum: 0 }, [0, 1000], [-1]],
+			[{ minimum: -5 }, [-5, 0], [-6]],
+			[{ maximum: 5 }, [-10, 0, 5], [6]],
 		])('limits integers to %j', (bounds, valid, invalid) => {
 			const validator = createValidator({ properties: { field: { type: 'integer', ...bounds } } });
 

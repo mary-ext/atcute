@@ -216,12 +216,12 @@ const buildLexInteger = (ctx: BuildContext, path: LexPath, spec: t.LexInteger): 
 		default: defaultValue,
 		enum: enumValues,
 		maximum = Infinity,
-		minimum = 0,
+		minimum = -Infinity,
 	} = spec;
 
 	const constraints: v.BaseConstraint<any>[] = [];
 
-	if (minimum > 0 || maximum < Infinity) {
+	if (minimum > -Infinity || maximum < Infinity) {
 		constraints.push(v.integerRange(minimum, maximum));
 	}
 

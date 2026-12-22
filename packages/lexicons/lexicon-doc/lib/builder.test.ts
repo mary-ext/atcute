@@ -148,6 +148,7 @@ describe('constraints', () => {
 	it.each([
 		['boolean', () => boolean({ const: true, default: true })],
 		['integer', () => integer({ minimum: 0, maximum: 100, enum: [10, 20], default: 20 })],
+		['negative integer', () => integer({ maximum: 0, enum: [-1, -2], default: -1 })],
 		['string enum', () => string({ minLength: 2, maxLength: 3, enum: ['foo', 'ba'], default: 'ba' })],
 		['string known values', () => string({ maxLength: 3, knownValues: ['foo'], default: 'bar' })],
 		['string default format', () => string({ format: 'did', default: 'did:web:example.com' })],

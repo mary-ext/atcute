@@ -49,7 +49,7 @@ export const refineLexBoolean = (spec: t.LexBoolean): RefineIssue[] => {
  */
 export const refineLexInteger = (spec: t.LexInteger): RefineIssue[] => {
 	const {
-		minimum = 0,
+		minimum = -Infinity,
 		maximum = Infinity,
 		const: constValue,
 		default: defaultValue,

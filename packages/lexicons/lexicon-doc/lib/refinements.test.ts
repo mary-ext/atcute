@@ -18,6 +18,9 @@ describe('refineLexInteger()', () => {
 		{ enum: [0, 1], default: 0 },
 		{ minimum: 0, maximum: 5, default: 0 },
 		{ minimum: 5, const: 5 },
+		{ maximum: -1 },
+		{ const: -5 },
+		{ enum: [-1, 0, 1], default: -1 },
 	])('accepts %j', (spec) => {
 		expect(refineLexInteger({ type: 'integer', ...spec })).toEqual([]);
 	});

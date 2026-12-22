@@ -109,7 +109,13 @@ export interface LexIntegerBuilder extends Annotations {
  * @returns integer builder definition
  */
 export const integer = (def: Omit<LexIntegerBuilder, 'type'> = {}): LexIntegerBuilder => {
-	const { minimum = 0, maximum = Infinity, const: constValue, default: defaultValue, enum: enumValues } = def;
+	const {
+		minimum = -Infinity,
+		maximum = Infinity,
+		const: constValue,
+		default: defaultValue,
+		enum: enumValues,
+	} = def;
 
 	if (minimum > maximum) {
 		throw new Error(`integer/minimum: value (${minimum}) can't be greater than maximum value (${maximum})`);
