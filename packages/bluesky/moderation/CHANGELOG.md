@@ -1,5 +1,24 @@
 # @atcute/bluesky-moderation
 
+## 6.1.0
+
+### Minor Changes
+
+- 0a3bca8: add `getBadgeKey()` for deduplicating badges, as `getCauseKey()` tells apart the same
+  label on different subjects
+- 69074c0: add a `post` option to `moderateExternalView()`
+
+  without it, a keyword on a link card covered both the post and the card, and cards on the viewer's
+  own posts or on posts by accounts they follow could be covered when the post itself was not. pass
+  the embedding post when moderating its card:
+
+  ```ts
+  moderateExternalView(embed.external, ctx, { post });
+  ```
+
+- 0bb1cdd: add a `notifications` option to `withKeywordFilters()` for matching the posts carried by
+  notifications
+
 ## 6.0.0
 
 ### Major Changes
