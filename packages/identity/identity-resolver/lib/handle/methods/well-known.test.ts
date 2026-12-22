@@ -1,105 +1,68 @@
-import { describe, expect, it } from 'vitest';
-
-import { DidNotFoundError, FailedHandleResolutionError, InvalidResolvedHandleError } from '../../errors.ts';
+import { describe, expect, it, vi } from 'vitest';
 
 import { WellKnownHandleResolver } from './well-known.ts';
 
+const DID = 'did:plc:ia76kvnndjutgedggx2ibrem';
+
+const createResolver = (respond: () => Response) => {
+	const fetch = vi.fn<typeof globalThis.fetch>(async () => respond());
+	return { fetch, resolver: new WellKnownHandleResolver({ fetch }) };
+};
+
 describe('WellKnownHandleResolver', () => {
-	it('resolves handle correctly', async () => {
-		const resolver = new WellKnownHandleResolver({
-			async fetch(input, init) {
-				const request = new Request(input, init);
-				const url = new URL(request.url);
+	it('requests the well-known document', async () => {
+		const { fetch, resolver } = createResolver(() => new Response(DID));
+		const signal = new AbortController().signal;
 
-				expect(url.protocol).toBe('https:');
-				expect(url.host).toBe('example.com');
-				expect(url.pathname).toBe('/.well-known/atproto-did');
+		expect(await resolver.resolve('example.com', { signal, noCache: true })).toBe(DID);
 
-				return new Response(`did:plc:ia76kvnndjutgedggx2ibrem`);
-			},
-		});
-
-		const did = await resolver.resolve('example.com');
-		expect(did).toBe('did:plc:ia76kvnndjutgedggx2ibrem');
+		const [input, init] = fetch.mock.calls[0]!;
+		expect(new Request(input).url).toBe('https://example.com/.well-known/atproto-did');
+		expect(init).toMatchObject({ signal, cache: 'no-cache', redirect: 'manual' });
 	});
 
-	it('handles whitespace in response', async () => {
-		const resolver = new WellKnownHandleResolver({
-			async fetch(_input, _init) {
-				return new Response(`   did:plc:ia76kvnndjutgedggx2ibrem  \n\n`);
-			},
-		});
+	it.each([
+		['surrounding whitespace', `   ${DID}  \n\n`],
+		['anything after the first line', `${DID}\nhello`],
+	])('ignores %s', async (_name, body) => {
+		const { resolver } = createResolver(() => new Response(body));
 
-		const did = await resolver.resolve('example.com');
-		expect(did).toBe('did:plc:ia76kvnndjutgedggx2ibrem');
+		expect(await resolver.resolve('example.com')).toBe(DID);
 	});
 
-	it('throws on 404 response', async () => {
-		const resolver = new WellKnownHandleResolver({
-			async fetch(_input, _init) {
-				return new Response(null, { status: 404 });
+	it.each<[name: string, respond: () => Response, error: object]>([
+		[
+			'a 404 response',
+			() => new Response(null, { status: 404 }),
+			{ name: 'DidNotFoundError', handle: 'example.com' },
+		],
+		['a server error', () => new Response(null, { status: 500 }), { name: 'FailedHandleResolutionError' }],
+		[
+			'a redirect',
+			() => new Response(null, { status: 302, headers: { location: 'https://other.example' } }),
+			{ name: 'FailedHandleResolutionError', cause: { message: 'unexpected redirect' } },
+		],
+		[
+			'an oversized response',
+			() => new Response(`${DID}\n${'a'.repeat(4096)}`),
+			{ name: 'FailedHandleResolutionError' },
+		],
+		[
+			'a DID that atproto does not support',
+			() => new Response('did:example:123'),
+			{ name: 'InvalidResolvedHandleError', did: 'did:example:123' },
+		],
+		['something other than a DID', () => new Response('hello'), { name: 'InvalidResolvedHandleError' }],
+		[
+			'a network error',
+			() => {
+				throw new TypeError('network error');
 			},
-		});
+			{ name: 'FailedHandleResolutionError', cause: { message: 'network error' } },
+		],
+	])('throws on %s', async (_name, respond, error) => {
+		const { resolver } = createResolver(respond);
 
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(DidNotFoundError);
-	});
-
-	it('throws on network error', async () => {
-		const resolver = new WellKnownHandleResolver({
-			async fetch(_input, _init) {
-				throw new TypeError('Network error');
-			},
-		});
-
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(FailedHandleResolutionError);
-		expect(error).toHaveProperty('cause', expect.any(TypeError));
-	});
-
-	it('throws on non-atproto DID', async () => {
-		const resolver = new WellKnownHandleResolver({
-			async fetch(_input, _init) {
-				return new Response(`did:example:123`);
-			},
-		});
-
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(InvalidResolvedHandleError);
-	});
-
-	it('throws on invalid content', async () => {
-		const resolver = new WellKnownHandleResolver({
-			async fetch(_input, _init) {
-				return new Response(`not-a-did`);
-			},
-		});
-
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(InvalidResolvedHandleError);
+		await expect(resolver.resolve('example.com')).rejects.toMatchObject(error);
 	});
 });

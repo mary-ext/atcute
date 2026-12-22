@@ -1,203 +1,83 @@
-import { describe, expect, it } from 'vitest';
-
-import {
-	AmbiguousHandleError,
-	DidNotFoundError,
-	FailedHandleResolutionError,
-	InvalidResolvedHandleError,
-} from '../../errors.ts';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DohJsonHandleResolver } from './doh-json.ts';
 
-const DOH_URL = 'https://dns.resolver.com/dns-query';
+const DID = 'did:plc:ia76kvnndjutgedggx2ibrem';
+
+/**
+ * creates a DNS-over-HTTPS response to a TXT query.
+ *
+ * @param options DNS status code, and the contents of the TXT records
+ * @returns response in the JSON format shared by Google and Cloudflare
+ */
+const dohResponse = ({ status = 0, txt = [] }: { status?: number; txt?: string[] }): Response => {
+	const name = '_atproto.example.com.';
+
+	return Response.json({
+		Status: status,
+		TC: false,
+		RD: true,
+		RA: true,
+		AD: false,
+		CD: false,
+		Question: [{ name, type: 16 }],
+		Answer: txt.length > 0 ? txt.map((data) => ({ name, type: 16, TTL: 300, data })) : undefined,
+	});
+};
+
+const createResolver = (respond: () => Response) => {
+	const fetch = vi.fn<typeof globalThis.fetch>(async () => respond());
+	return { fetch, resolver: new DohJsonHandleResolver({ dohUrl: 'https://dns.example/dns-query', fetch }) };
+};
 
 describe('DohJsonHandleResolver', () => {
-	it('resolves handle correctly', async () => {
-		const resolver = new DohJsonHandleResolver({
-			dohUrl: DOH_URL,
-			async fetch(input, init) {
-				const request = new Request(input, init);
-				const url = new URL(request.url);
+	it('queries the TXT records of the handle', async () => {
+		const { fetch, resolver } = createResolver(() => dohResponse({ txt: [`did=${DID}`] }));
+		const signal = new AbortController().signal;
 
-				expect(url.host).toBe('dns.resolver.com');
-				expect(url.pathname).toBe('/dns-query');
+		expect(await resolver.resolve('example.com', { signal, noCache: true })).toBe(DID);
 
-				const fqdn = url.searchParams.get('name');
-				const type = url.searchParams.get('type');
-
-				expect(fqdn).toBe('_atproto.example.com');
-				expect(type).toBe('TXT');
-
-				return Response.json({
-					Status: 0,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_atproto.example.com.', type: 16 }],
-					Answer: [
-						{
-							name: '_atproto.example.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ia76kvnndjutgedggx2ibrem',
-						},
-					],
-					Comment: 'Hello!',
-				});
-			},
-		});
-
-		const did = await resolver.resolve('example.com');
-		expect(did).toBe('did:plc:ia76kvnndjutgedggx2ibrem');
+		const [input, init] = fetch.mock.calls[0]!;
+		expect(new Request(input).url).toBe('https://dns.example/dns-query?name=_atproto.example.com&type=TXT');
+		expect(init).toMatchObject({ signal, cache: 'no-cache', headers: { accept: 'application/dns-json' } });
 	});
 
-	it('throws on multiple entries', async () => {
-		const resolver = new DohJsonHandleResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 0,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_atproto.example.com.', type: 16 }],
-					Answer: [
-						{
-							name: '_atproto.example.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ia76kvnndjutgedggx2ibrem',
-						},
-						{
-							name: '_atproto.example.com.',
-							type: 16,
-							TTL: 300,
-							data: 'did=did:plc:ia76kvnndjutgedggx2ibrem',
-						},
-					],
-				});
-			},
-		});
+	it('ignores unrelated records', async () => {
+		const { resolver } = createResolver(() => dohResponse({ txt: ['v=spf1 -all', `did=${DID}`, 'x'] }));
 
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(AmbiguousHandleError);
+		expect(await resolver.resolve('example.com')).toBe(DID);
 	});
 
-	it('throws on no entries', async () => {
-		const resolver = new DohJsonHandleResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 3,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_atproto.example.com.', type: 16 }],
-					Authority: [
-						{
-							name: 'example.com.',
-							type: 6,
-							TTL: 1800,
-							data: 'deborah.ns.cloudflare.com. dns.cloudflare.com. 2363900468 10000 2400 604800 1800',
-						},
-					],
-				});
-			},
-		});
+	it.each<[name: string, response: Parameters<typeof dohResponse>[0], error: object]>([
+		['multiple DIDs', { txt: [`did=${DID}`, 'did=did:web:other.example'] }, { name: 'AmbiguousHandleError' }],
+		['a nonexistent domain', { status: 3 }, { name: 'DidNotFoundError', handle: 'example.com' }],
+		['no records', {}, { name: 'DidNotFoundError' }],
+		['only unrelated records', { txt: ['v=spf1 -all'] }, { name: 'DidNotFoundError' }],
+		[
+			'a DID that atproto does not support',
+			{ txt: ['did=did:example:123'] },
+			{ name: 'InvalidResolvedHandleError', did: 'did:example:123' },
+		],
+		[
+			'a DNS failure',
+			{ status: 2, txt: [`did=${DID}`] },
+			{ name: 'FailedHandleResolutionError', cause: { message: 'dns returned 2' } },
+		],
+	])('throws on %s', async (_name, response, error) => {
+		const { resolver } = createResolver(() => dohResponse(response));
 
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(DidNotFoundError);
+		await expect(resolver.resolve('example.com')).rejects.toMatchObject(error);
 	});
 
-	it('throws on non-atproto dids', async () => {
-		const resolver = new DohJsonHandleResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 0,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_atproto.example.com.', type: 16 }],
-					Answer: [{ name: '_atproto.example.com.', type: 16, TTL: 300, data: 'did=did:example:123' }],
-				});
-			},
+	it('throws on network errors', async () => {
+		const cause = new TypeError('network error');
+		const { resolver } = createResolver(() => {
+			throw cause;
 		});
 
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(InvalidResolvedHandleError);
-	});
-
-	it('throws on network error', async () => {
-		const resolver = new DohJsonHandleResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				throw new TypeError('Network error');
-			},
+		await expect(resolver.resolve('example.com')).rejects.toMatchObject({
+			name: 'FailedHandleResolutionError',
+			cause,
 		});
-
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(FailedHandleResolutionError);
-		expect(error).toHaveProperty('cause', expect.any(TypeError));
-	});
-
-	it('throws on non-ok dns response', async () => {
-		const resolver = new DohJsonHandleResolver({
-			dohUrl: DOH_URL,
-			async fetch() {
-				return Response.json({
-					Status: 1,
-					TC: false,
-					RD: true,
-					RA: true,
-					AD: false,
-					CD: false,
-					Question: [{ name: '_atproto.example.com.', type: 16 }],
-					Answer: [{ name: '_atproto.example.com.', type: 16, TTL: 300, data: 'did=did:example:123' }],
-				});
-			},
-		});
-
-		let error;
-		try {
-			await resolver.resolve('example.com');
-		} catch (e) {
-			error = e;
-		}
-
-		expect(error).toBeInstanceOf(FailedHandleResolutionError);
-		expect(error).toHaveProperty('cause', expect.any(TypeError));
 	});
 });

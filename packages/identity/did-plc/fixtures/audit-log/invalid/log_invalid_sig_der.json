@@ -1,0 +1,24 @@
+[
+	{
+		"did": "did:plc:ru3i4kqbprtzmfydm3vmn57w",
+		"operation": {
+			"sig": "MD4CHRiHVHmnqoitzAIq5NZXEkmBbtbfayatOLATwgsOAh1OFK0fSdkgNJGXpMkXMumSu0smNfVZPzElCm1jkA",
+			"prev": null,
+			"type": "plc_operation",
+			"services": {
+				"atproto_pds": {
+					"type": "AtprotoPersonalDataServer",
+					"endpoint": "https://mrSTdKI0ilD_bR23p5wCOfKGUSsbOSnI.example.com"
+				}
+			},
+			"alsoKnownAs": ["at://merry.xmas.from.retr0.id"],
+			"rotationKeys": ["did:key:zQ3shaTh3deVkniqT1r413817rJ3JDvTG61bzGX13dSwCkvGC"],
+			"verificationMethods": {
+				"atproto": "did:key:zQ3shaTh3deVkniqT1r413817rJ3JDvTG61bzGX13dSwCkvGC"
+			}
+		},
+		"cid": "bafyreieng2hcual4m6lboa3g5ldpp5xuh4jgvsvoi6zvtwwkmgk5ta2lea",
+		"nullified": false,
+		"createdAt": "2024-12-25T11:43:00.507Z"
+	}
+]

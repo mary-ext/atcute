@@ -1,0 +1,17 @@
+[
+	{
+		"did": "did:plc:vllxembwgplesifkkab6dopf",
+		"operation": {
+			"type": "plc_operation",
+			"rotationKeys": ["did:key:zDnaefqvvRQsME5c7LvxdghHeARNWEFbg2PfrAYiHhKVf9rH9"],
+			"verificationMethods": {},
+			"alsoKnownAs": ["at://weird_sig_padding"],
+			"services": {},
+			"prev": null,
+			"sig": "QHEeFBpqab-LHQzXL59DpQohJxaZt0tjwRqRGegX6vYfo3g9KlZZskecnZZietchQIBsN8DwBLgfkCGSxS7YKA=="
+		},
+		"cid": "bafyreifk25zdanrt2zesbksqapq3tzpxbxukaihb5sthlaljably6hfgoe",
+		"nullified": false,
+		"createdAt": "1970-01-01T00:00:00.000Z"
+	}
+]

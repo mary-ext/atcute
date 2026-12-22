@@ -3,218 +3,108 @@ import { describe, expect, it } from 'vitest';
 
 import { didDocument } from './typedefs.ts';
 
+const issuePaths = (input: unknown): string[] => {
+	const result = v.safeParse(didDocument, input);
+	return (result.issues ?? []).map((issue) => v.getDotPath(issue) ?? '');
+};
+
 describe('didDocument', () => {
-	it('parses a did:plc document', () => {
-		const doc = v.parse(didDocument, {
-			'@context': [
-				'https://www.w3.org/ns/did/v1',
-				'https://w3id.org/security/multikey/v1',
-				'https://w3id.org/security/suites/secp256k1-2019/v1',
-			],
-			id: 'did:plc:ia76kvnndjutgedggx2ibrem',
-			alsoKnownAs: ['at://mary.my.id'],
-			verificationMethod: [
-				{
-					id: 'did:plc:ia76kvnndjutgedggx2ibrem#atproto',
-					type: 'Multikey',
-					controller: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					publicKeyMultibase: 'zQ3shuqiNQXNGKBBbNvPhcaZy8DjP3BF3yhmSeAjFXQjgPJrG',
-				},
-			],
-			service: [
-				{
-					id: '#atproto_pds',
-					type: 'AtprotoPersonalDataServer',
-					serviceEndpoint: 'https://porcini.us-east.host.bsky.network',
-				},
-			],
-		});
+	const DID = 'did:web:example.com';
+	const PUBLIC_KEY = 'zQ3shYRepkfnXhDjKBmvBVNtu2tswxPjjTDgKWTUcuFdt7xtH';
 
-		expect(doc).toEqual({
-			'@context': [
-				'https://www.w3.org/ns/did/v1',
-				'https://w3id.org/security/multikey/v1',
-				'https://w3id.org/security/suites/secp256k1-2019/v1',
-			],
-			alsoKnownAs: ['at://mary.my.id'],
-			id: 'did:plc:ia76kvnndjutgedggx2ibrem',
-			service: [
-				{
-					id: '#atproto_pds',
-					serviceEndpoint: 'https://porcini.us-east.host.bsky.network',
-					type: 'AtprotoPersonalDataServer',
-				},
-			],
-			verificationMethod: [
-				{
-					controller: 'did:plc:ia76kvnndjutgedggx2ibrem',
-					id: 'did:plc:ia76kvnndjutgedggx2ibrem#atproto',
-					publicKeyMultibase: 'zQ3shuqiNQXNGKBBbNvPhcaZy8DjP3BF3yhmSeAjFXQjgPJrG',
-					type: 'Multikey',
-				},
-			],
-		});
+	const SIGNING_KEY = {
+		id: `${DID}#atproto`,
+		type: 'Multikey',
+		controller: DID,
+		publicKeyMultibase: PUBLIC_KEY,
+	};
+	const PDS = {
+		id: '#atproto_pds',
+		type: 'AtprotoPersonalDataServer',
+		serviceEndpoint: 'https://pds.example',
+	};
+
+	it.each<[name: string, document: Record<string, unknown>]>([
+		['only an id', {}],
+		[
+			'the fields used by atproto',
+			{
+				'@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
+				alsoKnownAs: [
+					'at://example.com',
+					'did:plc:kv7sv4lynbv5s6gdhn5r5vcw',
+					'web+ap://fedia.social/@example',
+					'https://t.me/example',
+				],
+				verificationMethod: [SIGNING_KEY],
+				service: [PDS],
+			},
+		],
+		[
+			'relative and absolute ids',
+			{ service: [PDS, { ...PDS, id: `${DID}#other` }], verificationMethod: [{ ...SIGNING_KEY, id: '#a' }] },
+		],
+		[
+			'every form of service type and endpoint',
+			{
+				service: [
+					{ ...PDS, type: ['A', 'B'] },
+					{ ...PDS, id: '#map', serviceEndpoint: { main: 'https://a.example' } },
+					{ ...PDS, id: '#list', serviceEndpoint: ['https://a.example', { main: 'https://b.example' }] },
+				],
+			},
+		],
+		[
+			'keys of an unknown type',
+			{
+				verificationMethod: [
+					{ id: '#jwk', type: 'JsonWebKey', controller: DID, publicKeyJwk: { kty: 'EC' } },
+				],
+			},
+		],
+		[
+			'controllers and authentication methods',
+			{ controller: [DID, 'did:web:other.example'], authentication: ['#atproto', SIGNING_KEY] },
+		],
+		['unknown fields', { hello: 'world' }],
+	])('accepts a document with %s', (_name, fields) => {
+		const document = { id: DID, ...fields };
+
+		expect(v.parse(didDocument, document)).toEqual(document);
 	});
 
-	it('parses a did:plc document containing a labeler', () => {
-		const doc = v.parse(didDocument, {
-			'@context': [
-				'https://www.w3.org/ns/did/v1',
-				'https://w3id.org/security/multikey/v1',
-				'https://w3id.org/security/suites/secp256k1-2019/v1',
+	it.each<[name: string, fields: Record<string, unknown>, path: string]>([
+		['an invalid id', { id: 'example.com' }, 'id'],
+		['a context that is not a URL', { '@context': 'context' }, '@context'],
+		['a list of contexts that are not URLs', { '@context': ['context'] }, '@context.0'],
+		['an alias that is not a URL', { alsoKnownAs: ['example.com'] }, 'alsoKnownAs.0'],
+		['repeated aliases', { alsoKnownAs: ['at://a.example', 'at://a.example'] }, 'alsoKnownAs'],
+		['repeated key ids', { verificationMethod: [SIGNING_KEY, SIGNING_KEY] }, 'verificationMethod'],
+		['repeated service ids', { service: [PDS, PDS] }, ''],
+		[
+			'the same service id in relative and absolute form',
+			{ service: [PDS, { ...PDS, id: `${DID}#atproto_pds` }] },
+			'',
+		],
+		['a service id without a fragment name', { service: [{ ...PDS, id: '#' }] }, 'service.0.id'],
+		[
+			'a service endpoint that is not a URL',
+			{ service: [{ ...PDS, serviceEndpoint: 'pds.example' }] },
+			'service.0.serviceEndpoint',
+		],
+		[
+			'a key which is not base58',
+			{ verificationMethod: [{ ...SIGNING_KEY, publicKeyMultibase: 'z0OIl' }] },
+			'verificationMethod.0.publicKeyMultibase',
+		],
+		...['Multikey', 'EcdsaSecp256k1VerificationKey2019', 'EcdsaSecp256r1VerificationKey2019'].map(
+			(type): [string, Record<string, unknown>, string] => [
+				`a ${type} without its key`,
+				{ verificationMethod: [{ id: '#atproto', type, controller: DID }] },
+				'verificationMethod.0.publicKeyMultibase',
 			],
-			id: 'did:plc:wkoofae5uytcm7bjncmev6n6',
-			alsoKnownAs: ['at://pronouns.diy'],
-			verificationMethod: [
-				{
-					id: 'did:plc:wkoofae5uytcm7bjncmev6n6#atproto',
-					type: 'Multikey',
-					controller: 'did:plc:wkoofae5uytcm7bjncmev6n6',
-					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
-				},
-				{
-					id: 'did:plc:wkoofae5uytcm7bjncmev6n6#atproto_label',
-					type: 'Multikey',
-					controller: 'did:plc:wkoofae5uytcm7bjncmev6n6',
-					publicKeyMultibase: 'zQ3shQo2ZK9ZwNRxkEM1sSkpJKfx1NN6WWcvtMTDyJeCwPB7o',
-				},
-			],
-			service: [
-				{
-					id: '#atproto_pds',
-					type: 'AtprotoPersonalDataServer',
-					serviceEndpoint: 'https://pds.bsky.mom',
-				},
-				{
-					id: '#atproto_labeler',
-					type: 'AtprotoLabeler',
-					serviceEndpoint: 'https://api.pronouns.diy',
-				},
-			],
-		});
-
-		expect(doc).toEqual({
-			'@context': [
-				'https://www.w3.org/ns/did/v1',
-				'https://w3id.org/security/multikey/v1',
-				'https://w3id.org/security/suites/secp256k1-2019/v1',
-			],
-			alsoKnownAs: ['at://pronouns.diy'],
-			id: 'did:plc:wkoofae5uytcm7bjncmev6n6',
-			service: [
-				{
-					id: '#atproto_pds',
-					serviceEndpoint: 'https://pds.bsky.mom',
-					type: 'AtprotoPersonalDataServer',
-				},
-				{
-					id: '#atproto_labeler',
-					serviceEndpoint: 'https://api.pronouns.diy',
-					type: 'AtprotoLabeler',
-				},
-			],
-			verificationMethod: [
-				{
-					controller: 'did:plc:wkoofae5uytcm7bjncmev6n6',
-					id: 'did:plc:wkoofae5uytcm7bjncmev6n6#atproto',
-					publicKeyMultibase: 'zQ3sho8kubdqeS5wbxPDpNBBqg2tvJTKF1jovJKzQzhu4S8fH',
-					type: 'Multikey',
-				},
-				{
-					controller: 'did:plc:wkoofae5uytcm7bjncmev6n6',
-					id: 'did:plc:wkoofae5uytcm7bjncmev6n6#atproto_label',
-					publicKeyMultibase: 'zQ3shQo2ZK9ZwNRxkEM1sSkpJKfx1NN6WWcvtMTDyJeCwPB7o',
-					type: 'Multikey',
-				},
-			],
-		});
-	});
-
-	it('parses a did:web document without @context', () => {
-		const doc = v.parse(didDocument, {
-			id: 'did:web:discover.bsky.app',
-			service: [
-				{
-					id: '#bsky_fg',
-					type: 'BskyFeedGenerator',
-					serviceEndpoint: 'https://discover.bsky.app',
-				},
-			],
-		});
-
-		expect(doc).toEqual({
-			id: 'did:web:discover.bsky.app',
-			service: [
-				{
-					id: '#bsky_fg',
-					type: 'BskyFeedGenerator',
-					serviceEndpoint: 'https://discover.bsky.app',
-				},
-			],
-		});
-	});
-
-	it('parses a did:web document', () => {
-		const doc = v.parse(didDocument, {
-			'@context': [
-				'https://www.w3.org/ns/did/v1',
-				'https://w3id.org/security/multikey/v1',
-				'https://w3id.org/security/suites/secp256k1-2019/v1',
-			],
-			id: 'did:web:didd.uk',
-			alsoKnownAs: [
-				'at://didd.uk',
-				'did:plc:kv7sv4lynbv5s6gdhn5r5vcw',
-				'web+ap://bsky.brid.gy/@ducky.ws',
-				'web+ap://fedia.social/@theducky',
-				'https://t.me/theducky',
-			],
-			verificationMethod: [
-				{
-					id: 'did:web:didd.uk#atproto',
-					type: 'Multikey',
-					controller: 'did:web:didd.uk',
-					publicKeyMultibase: 'zQ3shYRepkfnXhDjKBmvBVNtu2tswxPjjTDgKWTUcuFdt7xtH',
-				},
-			],
-			service: [
-				{
-					id: '#atproto_pds',
-					type: 'AtprotoPersonalDataServer',
-					serviceEndpoint: 'https://zio.blue',
-				},
-			],
-		});
-
-		expect(doc).toEqual({
-			'@context': [
-				'https://www.w3.org/ns/did/v1',
-				'https://w3id.org/security/multikey/v1',
-				'https://w3id.org/security/suites/secp256k1-2019/v1',
-			],
-			alsoKnownAs: [
-				'at://didd.uk',
-				'did:plc:kv7sv4lynbv5s6gdhn5r5vcw',
-				'web+ap://bsky.brid.gy/@ducky.ws',
-				'web+ap://fedia.social/@theducky',
-				'https://t.me/theducky',
-			],
-			id: 'did:web:didd.uk',
-			service: [
-				{
-					id: '#atproto_pds',
-					serviceEndpoint: 'https://zio.blue',
-					type: 'AtprotoPersonalDataServer',
-				},
-			],
-			verificationMethod: [
-				{
-					controller: 'did:web:didd.uk',
-					id: 'did:web:didd.uk#atproto',
-					publicKeyMultibase: 'zQ3shYRepkfnXhDjKBmvBVNtu2tswxPjjTDgKWTUcuFdt7xtH',
-					type: 'Multikey',
-				},
-			],
-		});
+		),
+	])('rejects a document with %s', (_name, fields, path) => {
+		expect(issuePaths({ id: DID, ...fields })).toEqual([path]);
 	});
 });

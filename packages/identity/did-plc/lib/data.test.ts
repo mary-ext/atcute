@@ -1,410 +1,315 @@
-import { Secp256k1PrivateKeyExportable } from '@atcute/crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import * as v from 'valibot';
-import { describe, expect, it } from 'vitest';
-
-import { processIndexedEntryLog } from './data.ts';
-import { indexedEntryLog } from './typedefs.ts';
+import { INVALID_LOGS, VALID_LOGS, getAuditLog } from './_test-util/audit-logs.ts';
+import { DISPUTE_WINDOW } from './constants.ts';
+import {
+	getDisputeCandidates,
+	isAuthorizedForDispute,
+	isDisputePeriodActive,
+	processIndexedEntryLog,
+	validateIncomingOp,
+} from './data.ts';
+import { GenesisHashError, InvalidHashError } from './errors.ts';
 import type * as t from './types.ts';
-import { deriveDidFromGenesisOp, isSignedOperationValid, signOperation } from './utils.ts';
+
+const cidsOf = (entries: t.IndexedEntry[]): string[] => entries.map((entry) => entry.cid);
+
+const offsetTime = (timestamp: string, offset: number): string => {
+	return new Date(new Date(timestamp).getTime() + offset).toISOString();
+};
+
+const DID_KEY: t.DidKeyString = 'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg';
 
 describe('processIndexedEntryLog()', () => {
-	it('validates an operation log', async () => {
-		const log = v.parse(indexedEntryLog, [
-			{
-				did: 'did:plc:oky5czdrnfjpqslsw2a5iclo',
-				operation: {
-					sig: 'KuN3A61golVNSDU71wZKLP9lVuXk6YekJAz1lwDzrPsNTEWHBBW_8zSyV6pDxV4KiYXuAXlS1Ik47XkjQZ94mA',
-					prev: null,
-					type: 'create',
-					handle: 'jay.bsky.social',
-					service: 'https://bsky.social',
-					signingKey: 'did:key:zQ3shP5TBe1sQfSttXty15FAEHV1DZgcxRZNxvEWnPfLFwLxJ',
-					recoveryKey: 'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-				},
-				cid: 'bafyreidswhiwi4ljkl4es4vwqhkas3spmmktortqbp6lkrb5v7qqdfr3mm',
-				nullified: false,
-				createdAt: '2022-11-17T06:31:40.296Z',
-			},
-			{
-				did: 'did:plc:oky5czdrnfjpqslsw2a5iclo',
-				operation: {
-					sig: 'TY3ot8yFF-0LL8ceoRwSGaNQj0F1aj-IApYXRGT21G1fnznKHUHT1QE7c1aTrYd9PQLVvXUGag6CZ9EEeIKqgA',
-					prev: 'bafyreidswhiwi4ljkl4es4vwqhkas3spmmktortqbp6lkrb5v7qqdfr3mm',
-					type: 'plc_operation',
-					services: { atproto_pds: { type: 'AtprotoPersonalDataServer', endpoint: 'https://bsky.social' } },
-					alsoKnownAs: ['at://jay.bsky.social'],
-					rotationKeys: [
-						'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-						'did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK',
-					],
-					verificationMethods: { atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF' },
-				},
-				cid: 'bafyreicgb25yf5fro22oyhtkbgerzr4nume4sx757r525skxdzpeoeseha',
-				nullified: false,
-				createdAt: '2023-03-09T23:18:25.247Z',
-			},
-			{
-				did: 'did:plc:oky5czdrnfjpqslsw2a5iclo',
-				operation: {
-					sig: 'WmQmobHA6abtu8xIkBSrDkkoMNjOxP1Tl_1zl1DbIZlA9kjOyxjX-J1rzwWVy3stdzMowpBeBnedkAug84n_RQ',
-					prev: 'bafyreicgb25yf5fro22oyhtkbgerzr4nume4sx757r525skxdzpeoeseha',
-					type: 'plc_operation',
-					services: { atproto_pds: { type: 'AtprotoPersonalDataServer', endpoint: 'https://bsky.social' } },
-					alsoKnownAs: ['at://jay.bsky.team'],
-					rotationKeys: [
-						'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-						'did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK',
-					],
-					verificationMethods: { atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF' },
-				},
-				cid: 'bafyreihmf7dapx27fexc7jwj4cdpbxcmhnnwo3x5vrpvbr6lclzj7gpsmi',
-				nullified: false,
-				createdAt: '2023-04-12T21:13:58.460Z',
-			},
-			{
-				did: 'did:plc:oky5czdrnfjpqslsw2a5iclo',
-				operation: {
-					sig: 'dhstt4uPua8OVs8TVzHTqtCnNMsBDN7kjxIBmTIYBDRkknrtprBJ_AISXFoBZyqfoxq2altp-vlRAPEKSh5zeg',
-					prev: 'bafyreihmf7dapx27fexc7jwj4cdpbxcmhnnwo3x5vrpvbr6lclzj7gpsmi',
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://morel.us-east.host.bsky.network',
-						},
-					},
-					alsoKnownAs: ['at://jay.bsky.team'],
-					rotationKeys: [
-						'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-						'did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK',
-					],
-					verificationMethods: { atproto: 'did:key:zQ3shtJpFGgEG3tv3ERKvjo7VHbjDPVyvjYvW7gpie49rtNtc' },
-				},
-				cid: 'bafyreiglmkkn32i3vhca4ejyus7ydjymqzox6qmeb6csvmy2kp7etvsp4m',
-				nullified: false,
-				createdAt: '2023-11-07T01:39:19.488Z',
-			},
-		]);
+	it.each(VALID_LOGS)('accepts %s and agrees on which operations are nullified', async (name) => {
+		const log = getAuditLog(name);
+		const { canonical, nullified } = await processIndexedEntryLog(log[0].did, log);
 
-		// test passes if no error is thrown
-		await processIndexedEntryLog('did:plc:oky5czdrnfjpqslsw2a5iclo', log);
+		expect(cidsOf(canonical)).toEqual(cidsOf(log.filter((entry) => !entry.nullified)));
+		expect(cidsOf(nullified).toSorted()).toEqual(cidsOf(log.filter((entry) => entry.nullified)).toSorted());
 	});
 
-	it('validates an operation log containing a nullified op', async () => {
-		const log = v.parse(indexedEntryLog, [
-			{
-				did: 'did:plc:pkmfz5soq2swsvbhvjekb36g',
-				operation: {
-					sig: '4DnqvrVFOZS4d_qoXSv_X87G0slZHbOxflyySVLEQLEZ4N1XtFYguoPd4gsVwDW52hNNrmQVa_mVUZGRc_s9PA',
-					prev: null,
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://bsky.social',
-						},
-					},
-					alsoKnownAs: ['at://goeo.bsky.social'],
-					rotationKeys: [
-						'did:key:zDnaepbLeZpNrs4jp24Rio9CumZzws9avgn8MDxgt63d8hPeY',
-						'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-						'did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK',
-					],
-					verificationMethods: {
-						atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
-					},
-				},
-				cid: 'bafyreid2tbopmtuguvuvij5kjcqo7rv7yvqza37uvfcvk5zdxyo57xlfdi',
-				nullified: false,
-				createdAt: '2023-10-10T18:37:35.152Z',
-			},
-			{
-				did: 'did:plc:pkmfz5soq2swsvbhvjekb36g',
-				operation: {
-					sig: 'K0ZmWKmH0a1hMuVrvO9L-Tl5qBZBkl4IcgP5QgqLRS1FJ2tbstKRA7KIlqbmSRBi08Gb7zDkAymnAECJ2nuEFA',
-					prev: 'bafyreid2tbopmtuguvuvij5kjcqo7rv7yvqza37uvfcvk5zdxyo57xlfdi',
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://bsky.social',
-						},
-					},
-					alsoKnownAs: ['at://genco.me'],
-					rotationKeys: [
-						'did:key:zDnaepbLeZpNrs4jp24Rio9CumZzws9avgn8MDxgt63d8hPeY',
-						'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-						'did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK',
-					],
-					verificationMethods: {
-						atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
-					},
-				},
-				cid: 'bafyreiahul3cohr3je7wyfezlkzzlv66g37nq5nojcrmv6kxn6xgesh6bi',
-				nullified: true,
-				createdAt: '2023-10-10T18:46:41.368Z',
-			},
-			{
-				did: 'did:plc:pkmfz5soq2swsvbhvjekb36g',
-				operation: {
-					sig: 'CyZxnGuw5eY_tQ6Zzc1vmLZDmfVnn3MkqMiPAGa1cdgdvZJkgTctPpCU9Alg1ICSYDaskcFdgPmctodC1SZ_Nw',
-					prev: 'bafyreiahul3cohr3je7wyfezlkzzlv66g37nq5nojcrmv6kxn6xgesh6bi',
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://bsky.social',
-						},
-					},
-					alsoKnownAs: ['at://genco.me'],
-					rotationKeys: ['did:key:zDnaepbLeZpNrs4jp24Rio9CumZzws9avgn8MDxgt63d8hPeY'],
-					verificationMethods: {
-						atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
-					},
-				},
-				cid: 'bafyreifgeojzcravnjlw3qw3nizra57iaoszgzqvit4gtjoijrab5aif3i',
-				nullified: true,
-				createdAt: '2023-10-10T19:40:19.420Z',
-			},
-			{
-				did: 'did:plc:pkmfz5soq2swsvbhvjekb36g',
-				operation: {
-					sig: 'tjKH4HiMCdm9gMEDwDpwWD-NIK2aGHg8IXbiZMoPHhVhOXz8JAmNFZxEHSTJ66itdS1HYpFTUiYMO7XzxXzFCg',
-					prev: 'bafyreifgeojzcravnjlw3qw3nizra57iaoszgzqvit4gtjoijrab5aif3i',
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://bsky.social',
-						},
-					},
-					alsoKnownAs: ['at://cyber.crime.rocks', 'at://crime.rocks', 'at://genco.me'],
-					rotationKeys: ['did:key:zDnaepbLeZpNrs4jp24Rio9CumZzws9avgn8MDxgt63d8hPeY'],
-					verificationMethods: {
-						atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
-					},
-				},
-				cid: 'bafyreicp5wh4hc3m5qbgfxg5haau45dxdgxtz7mhi65gl5cundmuggi3fy',
-				nullified: true,
-				createdAt: '2023-10-10T20:26:25.467Z',
-			},
-			{
-				did: 'did:plc:pkmfz5soq2swsvbhvjekb36g',
-				operation: {
-					sig: '2bBoiNZh9yPAmQq9w9SNaCNu77Lf0EAwsIEKXPkLc9tVAsTHBpngQFrxBgxixDQdrpwEnjSI_fyQrxVMDiFtfw',
-					prev: 'bafyreicp5wh4hc3m5qbgfxg5haau45dxdgxtz7mhi65gl5cundmuggi3fy',
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://bsky.social',
-						},
-					},
-					alsoKnownAs: ['at://cyber.crime.rocks'],
-					rotationKeys: ['did:key:zDnaepbLeZpNrs4jp24Rio9CumZzws9avgn8MDxgt63d8hPeY'],
-					verificationMethods: {
-						atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
-					},
-				},
-				cid: 'bafyreihsp7jfyteidzz2im4nxncmdyxdiqucakx45or2i63vhhslxddhrm',
-				nullified: true,
-				createdAt: '2023-10-10T20:34:23.366Z',
-			},
-			{
-				did: 'did:plc:pkmfz5soq2swsvbhvjekb36g',
-				operation: {
-					sig: 'wdTABQB7wYnOxQ4UwigC-JAlm0kCtPHpXdMWGX3ff10ptsDCIZcImEfBnvEET4Iiw9Nc41IKQXTArzAlXEhkPw',
-					prev: 'bafyreid2tbopmtuguvuvij5kjcqo7rv7yvqza37uvfcvk5zdxyo57xlfdi',
-					type: 'plc_operation',
-					services: {
-						atproto_pds: {
-							type: 'AtprotoPersonalDataServer',
-							endpoint: 'https://bsky.social',
-						},
-					},
-					alsoKnownAs: ['at://genco.me', 'at://crime.rocks', 'at://cyber.crime.rocks'],
-					rotationKeys: [
-						'did:key:zDnaepbLeZpNrs4jp24Rio9CumZzws9avgn8MDxgt63d8hPeY',
-						'did:key:zQ3shhCGUqDKjStzuDxPkTxN6ujddP4RkEKJJouJGRRkaLGbg',
-						'did:key:zQ3shpKnbdPx3g3CmPf5cRVTPe1HtSwVn5ish3wSnDPQCbLJK',
-					],
-					verificationMethods: {
-						atproto: 'did:key:zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
-					},
-				},
-				cid: 'bafyreiafe2tt3xhvufat3peri6qjqkjrv55fuxbnwtrjbfce5zdnbsdisy',
-				nullified: false,
-				createdAt: '2023-10-10T20:39:50.484Z',
-			},
-		]);
-
-		const result = await processIndexedEntryLog('did:plc:pkmfz5soq2swsvbhvjekb36g', log);
-
-		const cids = {
-			canonical: result.canonical.map((op) => op.cid),
-			nullified: result.nullified.map((op) => op.cid),
+	it.each(INVALID_LOGS)('rejects %s', async (name) => {
+		const errors: Record<string, object> = {
+			log_invalid_nullification_reused_key: { name: 'InvalidSignatureError' },
+			log_invalid_nullification_too_slow: { name: 'LateDisputeError' },
+			log_invalid_sig_b64_newline: { name: 'SyntaxError' },
+			log_invalid_sig_b64_padding_bits: { name: 'SyntaxError' },
+			log_invalid_sig_b64_padding_chars: { name: 'SyntaxError' },
+			log_invalid_sig_der: { name: 'InvalidSignatureError' },
+			log_invalid_sig_k256_high_s: { name: 'InvalidSignatureError' },
+			log_invalid_sig_p256_high_s: { name: 'InvalidSignatureError' },
+			log_invalid_update_nullified: { name: 'ImproperOperationError', reason: 'prev op not in history' },
+			log_invalid_update_tombstoned: { name: 'ImproperOperationError', reason: 'did is tombstoned' },
 		};
 
-		expect(cids).toMatchInlineSnapshot(`
-{
-  "canonical": [
-    "bafyreid2tbopmtuguvuvij5kjcqo7rv7yvqza37uvfcvk5zdxyo57xlfdi",
-    "bafyreiafe2tt3xhvufat3peri6qjqkjrv55fuxbnwtrjbfce5zdnbsdisy",
-  ],
-  "nullified": [
-    "bafyreiahul3cohr3je7wyfezlkzzlv66g37nq5nojcrmv6kxn6xgesh6bi",
-    "bafyreifgeojzcravnjlw3qw3nizra57iaoszgzqvit4gtjoijrab5aif3i",
-    "bafyreicp5wh4hc3m5qbgfxg5haau45dxdgxtz7mhi65gl5cundmuggi3fy",
-    "bafyreihsp7jfyteidzz2im4nxncmdyxdiqucakx45or2i63vhhslxddhrm",
-  ],
-}
-`);
+		const log = getAuditLog(name);
+		await expect(processIndexedEntryLog(log[0].did, log)).rejects.toMatchObject(errors[name]!);
+	});
+
+	it('rejects a dispute made any later than 72 hours', async () => {
+		// timestamps are assigned by the server, so they aren't covered by the signature
+		const log = getAuditLog('log_nullification_at_exactly_72h');
+		const dispute = log.at(-1)!;
+		dispute.createdAt = offsetTime(dispute.createdAt, 1);
+
+		await expect(processIndexedEntryLog(log[0].did, log)).rejects.toMatchObject({
+			name: 'LateDisputeError',
+			lapsed: DISPUTE_WINDOW + 1,
+		});
+	});
+
+	it('rejects a genesis operation belonging to another DID', async () => {
+		const log = getAuditLog('log_bskyapp');
+
+		await expect(processIndexedEntryLog('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', log)).rejects.toThrow(
+			GenesisHashError,
+		);
+	});
+
+	it.each([
+		['genesis operation', 0],
+		['later operation', 1],
+	])('rejects a %s that does not match its CID', async (_name, index) => {
+		const log = getAuditLog('log_bskyapp');
+		log[index]!.cid = 'bafyreidswhiwi4ljkl4es4vwqhkas3spmmktortqbp6lkrb5v7qqdfr3mm';
+
+		await expect(processIndexedEntryLog(log[0].did, log)).rejects.toThrow(InvalidHashError);
+	});
+
+	it.each([
+		[
+			'starts with a tombstone',
+			(log: t.IndexedEntryLog) => [getAuditLog('log_tombstone').at(-1)!, ...log.slice(1)],
+			'expected genesis op to not be tombstone',
+		],
+		['starts midway', (log: t.IndexedEntryLog) => log.slice(1), 'expected null prev on genesis op'],
+		['has two genesis operations', (log: t.IndexedEntryLog) => [log[0], log[0]], 'expected prev op'],
+		['skips an operation', (log: t.IndexedEntryLog) => [log[0], ...log.slice(2)], 'prev op not in history'],
+	])('rejects a log which %s', async (_name, alter, reason) => {
+		const log = getAuditLog('log_legacy_dholms');
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberately malformed
+		const altered = alter(log) as t.IndexedEntryLog;
+
+		await expect(processIndexedEntryLog(log[0].did, altered)).rejects.toMatchObject({
+			name: 'ImproperOperationError',
+			reason,
+		});
 	});
 });
 
-describe('genesis operation', () => {
-	it('derives correct DID from genesis operation', async () => {
-		const rotationKey = await Secp256k1PrivateKeyExportable.createKeypair();
-		const signingKey = await Secp256k1PrivateKeyExportable.createKeypair();
+const createEntry = (
+	rotationKeys: t.DidKeyString[],
+	signedBy: t.DidKeyString,
+	createdAt: string,
+): t.IndexedEntryWithSigner<t.Operation> => ({
+	did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+	operation: {
+		type: 'plc_operation',
+		prev: null,
+		alsoKnownAs: [],
+		rotationKeys,
+		verificationMethods: {},
+		services: {},
+		sig: '',
+	},
+	cid: 'bafyreidswhiwi4ljkl4es4vwqhkas3spmmktortqbp6lkrb5v7qqdfr3mm',
+	nullified: false,
+	createdAt,
+	allowedSigners: rotationKeys,
+	signedBy,
+});
 
-		const rotationKeyDid = await rotationKey.exportPublicKey('did');
-		const signingKeyDid = await signingKey.exportPublicKey('did');
+describe('disputes', () => {
+	const HIGH = 'did:key:high';
+	const MIDDLE = 'did:key:middle';
+	const LOW = 'did:key:low';
+	const KEYS: t.DidKeyString[] = [HIGH, MIDDLE, LOW];
+	const NOW = '2025-07-30T00:00:00.000Z';
 
-		const unsignedOp: t.UnsignedOperation = {
-			type: 'plc_operation',
-			prev: null,
-			alsoKnownAs: ['at://test.handle'],
-			rotationKeys: [rotationKeyDid],
-			services: {
-				atproto_pds: {
-					type: 'AtprotoPersonalDataServer',
-					endpoint: 'https://pds.example.com',
-				},
-			},
-			verificationMethods: {
-				atproto: signingKeyDid,
-			},
-		};
-
-		const signedOp = await signOperation(unsignedOp, rotationKey);
-		const did = await deriveDidFromGenesisOp(signedOp);
-
-		// DID should start with did:plc: and have 24 character suffix
-		expect(did).toMatch(/^did:plc:[a-z2-7]{24}$/);
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
-	it('produces consistent DID for the same operation', async () => {
-		const rotationKey = await Secp256k1PrivateKeyExportable.createKeypair();
-		const signingKey = await Secp256k1PrivateKeyExportable.createKeypair();
+	it('allows a dispute for up to 72 hours', () => {
+		const now = new Date(NOW).getTime();
+		const entry = (offset: number) => createEntry(KEYS, LOW, offsetTime(NOW, offset));
 
-		const rotationKeyDid = await rotationKey.exportPublicKey('did');
-		const signingKeyDid = await signingKey.exportPublicKey('did');
-
-		const unsignedOp: t.UnsignedOperation = {
-			type: 'plc_operation',
-			prev: null,
-			alsoKnownAs: ['at://test.handle'],
-			rotationKeys: [rotationKeyDid],
-			services: {
-				atproto_pds: {
-					type: 'AtprotoPersonalDataServer',
-					endpoint: 'https://pds.example.com',
-				},
-			},
-			verificationMethods: {
-				atproto: signingKeyDid,
-			},
-		};
-
-		const signedOp = await signOperation(unsignedOp, rotationKey);
-		const did1 = await deriveDidFromGenesisOp(signedOp);
-		const did2 = await deriveDidFromGenesisOp(signedOp);
-
-		expect(did1).toBe(did2);
+		expect(isDisputePeriodActive(entry(0), now)).toBe(true);
+		expect(isDisputePeriodActive(entry(-DISPUTE_WINDOW), now)).toBe(true);
+		expect(isDisputePeriodActive(entry(-DISPUTE_WINDOW - 1), now)).toBe(false);
 	});
 
-	it('produces different DIDs for different operations', async () => {
-		const key1 = await Secp256k1PrivateKeyExportable.createKeypair();
-		const key2 = await Secp256k1PrivateKeyExportable.createKeypair();
+	it.each<[key: t.DidKeyString, signedBy: t.DidKeyString, expected: boolean]>([
+		[HIGH, MIDDLE, true],
+		[HIGH, LOW, true],
+		[MIDDLE, MIDDLE, false],
+		[LOW, MIDDLE, false],
+		['did:key:unknown', LOW, false],
+		[HIGH, 'did:key:unknown', false],
+	])('decides whether %s can dispute an operation signed by %s: %s', (key, signedBy, expected) => {
+		const base = createEntry(KEYS, HIGH, NOW);
+		const disputed = createEntry(KEYS, signedBy, NOW);
 
-		const key1Did = await key1.exportPublicKey('did');
-		const key2Did = await key2.exportPublicKey('did');
-
-		const unsignedOp1: t.UnsignedOperation = {
-			type: 'plc_operation',
-			prev: null,
-			alsoKnownAs: ['at://alice.test'],
-			rotationKeys: [key1Did],
-			services: {
-				atproto_pds: {
-					type: 'AtprotoPersonalDataServer',
-					endpoint: 'https://pds.example.com',
-				},
-			},
-			verificationMethods: {
-				atproto: key1Did,
-			},
-		};
-
-		const unsignedOp2: t.UnsignedOperation = {
-			type: 'plc_operation',
-			prev: null,
-			alsoKnownAs: ['at://bob.test'],
-			rotationKeys: [key2Did],
-			services: {
-				atproto_pds: {
-					type: 'AtprotoPersonalDataServer',
-					endpoint: 'https://pds.example.com',
-				},
-			},
-			verificationMethods: {
-				atproto: key2Did,
-			},
-		};
-
-		const signedOp1 = await signOperation(unsignedOp1, key1);
-		const signedOp2 = await signOperation(unsignedOp2, key2);
-
-		const did1 = await deriveDidFromGenesisOp(signedOp1);
-		const did2 = await deriveDidFromGenesisOp(signedOp2);
-
-		expect(did1).not.toBe(did2);
+		expect(isAuthorizedForDispute(base, disputed, key)).toBe(expected);
 	});
 
-	it('validates signature correctly', async () => {
-		const rotationKey = await Secp256k1PrivateKeyExportable.createKeypair();
-		const signingKey = await Secp256k1PrivateKeyExportable.createKeypair();
-		const wrongKey = await Secp256k1PrivateKeyExportable.createKeypair();
+	it('ranks keys by the operation before the disputed one', () => {
+		const base = createEntry(KEYS, HIGH, NOW);
+		const disputed = createEntry([LOW], LOW, NOW);
 
-		const rotationKeyDid = await rotationKey.exportPublicKey('did');
-		const signingKeyDid = await signingKey.exportPublicKey('did');
-		const wrongKeyDid = await wrongKey.exportPublicKey('did');
+		expect(isAuthorizedForDispute(base, disputed, HIGH)).toBe(true);
+	});
 
-		const unsignedOp: t.UnsignedOperation = {
-			type: 'plc_operation',
+	it('finds the operations a key can still dispute', () => {
+		vi.useFakeTimers({ now: new Date(NOW) });
+
+		const canonical = [
+			createEntry(KEYS, LOW, offsetTime(NOW, -DISPUTE_WINDOW - 2)),
+			createEntry(KEYS, LOW, offsetTime(NOW, -DISPUTE_WINDOW - 1)),
+			createEntry(KEYS, LOW, offsetTime(NOW, -DISPUTE_WINDOW)),
+			createEntry(KEYS, HIGH, offsetTime(NOW, -1)),
+			createEntry(KEYS, MIDDLE, NOW),
+		];
+
+		expect(getDisputeCandidates(canonical, HIGH)).toEqual([
+			{ base: canonical[1], disputed: canonical[2] },
+			{ base: canonical[3], disputed: canonical[4] },
+		]);
+		expect(getDisputeCandidates(canonical, MIDDLE)).toEqual([{ base: canonical[1], disputed: canonical[2] }]);
+		expect(getDisputeCandidates(canonical, LOW)).toEqual([]);
+	});
+});
+
+const range = (length: number): number[] => Array.from({ length }, (_, index) => index);
+
+const didKey = (id: number | string): t.DidKeyString => `did:key:z${id}`;
+
+const createOp = (overrides: Partial<t.Operation> = {}): t.Operation => ({
+	type: 'plc_operation',
+	prev: null,
+	alsoKnownAs: ['at://alice.test'],
+	rotationKeys: [DID_KEY],
+	verificationMethods: { atproto: DID_KEY },
+	services: { atproto_pds: { type: 'AtprotoPersonalDataServer', endpoint: 'https://pds.example' } },
+	sig: '',
+	...overrides,
+});
+
+const services = (count: number) => {
+	return Object.fromEntries(
+		range(count).map((id) => [`s${id}`, { type: 'T', endpoint: 'https://a.example' }]),
+	);
+};
+
+const methods = (count: number) => Object.fromEntries(range(count).map((id) => [`m${id}`, DID_KEY]));
+
+describe('validateIncomingOp()', () => {
+	it.each<[name: string, create: (size: number) => Partial<t.Operation>, max: number, message: string]>([
+		[
+			'handles',
+			(size) => ({ alsoKnownAs: range(size).map((id) => `at://${id}.test`) }),
+			10,
+			'too many alsoKnownAs entries',
+		],
+		['handle length', (size) => ({ alsoKnownAs: ['a'.repeat(size)] }), 258, 'alsoKnownAs entry too long'],
+		[
+			'rotation keys',
+			(size) => ({ rotationKeys: range(size).map(didKey) }),
+			10,
+			'too many rotationKey entries',
+		],
+		['services', (size) => ({ services: services(size) }), 10, 'too many service entries'],
+		[
+			'service id length',
+			(size) => ({ services: { ['a'.repeat(size)]: { type: '', endpoint: '' } } }),
+			32,
+			'service id too long',
+		],
+		[
+			'service type length',
+			(size) => ({ services: { a: { type: 'a'.repeat(size), endpoint: '' } } }),
+			256,
+			'service type too long',
+		],
+		[
+			'service endpoint length',
+			(size) => ({ services: { a: { type: '', endpoint: 'a'.repeat(size) } } }),
+			512,
+			'service endpoint too long',
+		],
+		[
+			'verification methods',
+			(size) => ({ verificationMethods: methods(size) }),
+			10,
+			'too many verification method entries',
+		],
+		[
+			'verification method id length',
+			(size) => ({ verificationMethods: { ['a'.repeat(size)]: DID_KEY } }),
+			32,
+			'verification method id too long',
+		],
+		[
+			'verification method key length',
+			(size) => ({ verificationMethods: { a: didKey('a'.repeat(size - 'did:key:z'.length)) } }),
+			256,
+			'verification method key too long',
+		],
+	])('limits %s', (_name, create, max, message) => {
+		expect(() => validateIncomingOp(createOp(create(max)))).not.toThrow();
+		expect(() => validateIncomingOp(createOp(create(max + 1)))).toThrow(message);
+	});
+
+	it('limits the encoded size to 4000 bytes', () => {
+		// room for the bulk comes from fields without a limit of their own that's as low
+		const bulk = Object.fromEntries(range(7).map((id) => [id, { type: '', endpoint: 'a'.repeat(512) }]));
+
+		expect(() => validateIncomingOp(createOp({ services: bulk }))).not.toThrow();
+		expect(() => {
+			validateIncomingOp(createOp({ services: { ...bulk, 7: { type: '', endpoint: 'a'.repeat(512) } } }));
+		}).toThrow('operation too large');
+
+		// applies to tombstones as well
+		expect(() => {
+			validateIncomingOp({ type: 'plc_tombstone', prev: 'a'.repeat(4000), sig: '' });
+		}).toThrow('operation too large');
+	});
+
+	it.each<[name: string, overrides: Partial<t.Operation>, message: string]>([
+		['no rotation keys', { rotationKeys: [] }, 'missing rotation keys'],
+		['repeated rotation keys', { rotationKeys: [DID_KEY, DID_KEY] }, 'duplicate rotation key'],
+		[
+			'repeated handles',
+			{ alsoKnownAs: ['at://alice.test', 'at://alice.test'] },
+			'duplicate alsoKnownAs entry',
+		],
+		[
+			'a verification method that is not a did:key',
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberately malformed
+			{ verificationMethods: { atproto: 'did:web:example.com' as t.DidKeyString } },
+			'invalid verification method key',
+		],
+	])('rejects %s', (_name, overrides, message) => {
+		expect(() => validateIncomingOp(createOp(overrides))).toThrow(message);
+	});
+
+	it('accepts tombstones, and checks legacy operations in their current form', () => {
+		expect(() => validateIncomingOp({ type: 'plc_tombstone', prev: 'a', sig: '' })).not.toThrow();
+
+		const legacy: t.LegacyCreateOperation = {
+			type: 'create',
 			prev: null,
-			alsoKnownAs: ['at://test.handle'],
-			rotationKeys: [rotationKeyDid],
-			services: {
-				atproto_pds: {
-					type: 'AtprotoPersonalDataServer',
-					endpoint: 'https://pds.example.com',
-				},
-			},
-			verificationMethods: {
-				atproto: signingKeyDid,
-			},
+			handle: 'alice.test',
+			service: 'pds.example',
+			signingKey: didKey('signing'),
+			recoveryKey: didKey('recovery'),
+			sig: '',
 		};
 
-		const signedOp = await signOperation(unsignedOp, rotationKey);
-
-		// should validate with correct rotation key
-		const validSigner = await isSignedOperationValid([rotationKeyDid], signedOp);
-		expect(validSigner).toBe(rotationKeyDid);
-
-		// should not validate with wrong key
-		const invalidSigner = await isSignedOperationValid([wrongKeyDid], signedOp);
-		expect(invalidSigner).toBeNull();
+		expect(() => validateIncomingOp(legacy)).not.toThrow();
+		expect(() => validateIncomingOp({ ...legacy, handle: 'a'.repeat(254) })).toThrow(
+			'alsoKnownAs entry too long',
+		);
 	});
 });

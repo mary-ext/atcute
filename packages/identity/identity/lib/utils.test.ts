@@ -1,11 +1,16 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { didDocument } from './typedefs.ts';
+import { type DidDocument, type Service, didDocument } from './typedefs.ts';
 import {
+	getAtprotoHandle,
 	getAtprotoKemVerificationMaterial,
 	getAtprotoLabelerVerificationMaterial,
+	getAtprotoServiceEndpoint,
 	getAtprotoVerificationMaterial,
+	getBlueskyChatEndpoint,
+	getBlueskyFeedgenEndpoint,
+	getBlueskyNotificationEndpoint,
 	getLabelerEndpoint,
 	getPdsEndpoint,
 	getVerificationMaterial,
@@ -33,27 +38,65 @@ const PRONOUNS_LABELER_DID_DOC = v.parse(didDocument, {
 			publicKeyMultibase: 'zQ3shQo2ZK9ZwNRxkEM1sSkpJKfx1NN6WWcvtMTDyJeCwPB7o',
 		},
 	],
-	service: [
-		{
-			id: '#atproto_pds',
-			type: 'AtprotoPersonalDataServer',
-			serviceEndpoint: 'https://pds.bsky.mom',
-		},
-		{
-			id: '#atproto_labeler',
-			type: 'AtprotoLabeler',
-			serviceEndpoint: 'https://api.pronouns.diy',
-		},
-	],
 });
 
 describe('getAtprotoServiceEndpoint', () => {
-	it('grabs a PDS', () => {
-		expect(getPdsEndpoint(PRONOUNS_LABELER_DID_DOC)).toBe('https://pds.bsky.mom');
+	const DID = 'did:web:example.com';
+	const createDoc = (...service: Service[]): DidDocument => ({ id: DID, service });
+
+	it.each([
+		['getPdsEndpoint', getPdsEndpoint, '#atproto_pds', 'AtprotoPersonalDataServer'],
+		['getLabelerEndpoint', getLabelerEndpoint, '#atproto_labeler', 'AtprotoLabeler'],
+		['getBlueskyChatEndpoint', getBlueskyChatEndpoint, '#bsky_chat', 'BskyChatService'],
+		['getBlueskyFeedgenEndpoint', getBlueskyFeedgenEndpoint, '#bsky_fg', 'BskyFeedGenerator'],
+		[
+			'getBlueskyNotificationEndpoint',
+			getBlueskyNotificationEndpoint,
+			'#bsky_notif',
+			'BskyNotificationService',
+		],
+	])('%s matches both the id and type', (_name, getEndpoint, id, type) => {
+		const serviceEndpoint = 'https://service.example';
+
+		expect(getEndpoint(createDoc({ id, type, serviceEndpoint }))).toBe(serviceEndpoint);
+		expect(getEndpoint(createDoc({ id: `${DID}${id}`, type, serviceEndpoint }))).toBe(serviceEndpoint);
+		expect(getEndpoint(createDoc({ id, type: ['Other', type], serviceEndpoint }))).toBe(serviceEndpoint);
+
+		expect(getEndpoint(createDoc({ id, type: 'Other', serviceEndpoint }))).toBeUndefined();
+		expect(getEndpoint(createDoc({ id, type: ['Other'], serviceEndpoint }))).toBeUndefined();
+		expect(getEndpoint(createDoc({ id: '#other', type, serviceEndpoint }))).toBeUndefined();
+		expect(getEndpoint({ id: DID })).toBeUndefined();
 	});
 
-	it('grabs a labeler', () => {
-		expect(getLabelerEndpoint(PRONOUNS_LABELER_DID_DOC)).toBe('https://api.pronouns.diy');
+	it.each<[Service['serviceEndpoint'], boolean]>([
+		['http://localhost:2583', true],
+		['https://pds.example/', true],
+		['https://pds.example/path', false],
+		['https://pds.example/?query', false],
+		['https://pds.example/#hash', false],
+		['ftp://pds.example', false],
+		[['https://pds.example'], false],
+		[{ main: 'https://pds.example' }, false],
+	])('takes %j as an endpoint: %s', (serviceEndpoint, accepted) => {
+		const doc = createDoc({ id: '#a', type: 'A', serviceEndpoint });
+
+		expect(getAtprotoServiceEndpoint(doc, { id: '#a' })).toBe(accepted ? serviceEndpoint : undefined);
+	});
+});
+
+describe('getAtprotoHandle', () => {
+	it.each([
+		['no aliases', undefined, null],
+		['no at:// aliases', ['https://example.com'], null],
+		[
+			'a handle after other aliases',
+			['https://example.com', 'at://a.example', 'at://b.example'],
+			'a.example',
+		],
+		// the first at:// alias is the only one considered
+		['an invalid handle first', ['at://invalid', 'at://b.example'], undefined],
+	])('handles documents with %s', (_name, alsoKnownAs, expected) => {
+		expect(getAtprotoHandle({ id: 'did:web:example.com', alsoKnownAs })).toBe(expected);
 	});
 });
 
