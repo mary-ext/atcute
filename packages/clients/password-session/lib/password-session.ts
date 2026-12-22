@@ -347,14 +347,25 @@ export class PasswordSession implements FetchHandlerObject, AsyncDisposable {
 
 	// --- FetchHandlerObject ---
 
+	/**
+	 * makes a request to the PDS, refreshing the session if the access token is rejected.
+	 *
+	 * credentials are only sent to the PDS, a request for any other origin goes out without them.
+	 *
+	 * @param pathname request path relative to the dispatch URL
+	 * @param init fetch RequestInit options
+	 * @returns fetch response
+	 * @throws if the session has been destroyed
+	 */
 	async handle(pathname: string, init: RequestInit): Promise<Response> {
 		const sessionPromise = this.#sessionPromise;
 		const sessionData = await sessionPromise;
 
-		const url = new URL(pathname, sessionData.pdsUri ?? sessionData.service);
+		const dispatchUrl = sessionData.pdsUri ?? sessionData.service;
+		const url = new URL(pathname, dispatchUrl);
 		const headers = new Headers(init.headers);
 
-		if (headers.has('authorization')) {
+		if (headers.has('authorization') || !isSameOrigin(url, dispatchUrl)) {
 			return (0, this.#fetch)(url, init);
 		}
 
@@ -469,6 +480,10 @@ export class PasswordSession implements FetchHandlerObject, AsyncDisposable {
 // #endregion
 
 // #region helpers
+
+const isSameOrigin = (url: URL, base: string): boolean => {
+	return url.origin === new URL(base).origin;
+};
 
 const buildSessionData = (
 	service: string,

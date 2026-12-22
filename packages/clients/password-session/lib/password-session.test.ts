@@ -264,6 +264,16 @@ describe('handle()', () => {
 		expect(pds.requests[0]!.headers.get('authorization')).toBe('Bearer custom-token');
 	});
 
+	it.each(['https://other.example/x', '//other.example/x'])('sends no credentials to %s', async (url) => {
+		const { pds, session } = await loggedIn();
+		await session.handle(url, { headers: { 'x-test': 'yes' } });
+
+		expect(pds.requests).toHaveLength(1);
+		expect(pds.requests[0]!.url).toBe('https://other.example/x');
+		expect(pds.requests[0]!.headers.get('authorization')).toBeNull();
+		expect(pds.requests[0]!.headers.get('x-test')).toBe('yes');
+	});
+
 	it('refreshes once for concurrent requests', async () => {
 		const { pds, rpc, saved } = await loggedIn();
 		pds.expireAccessToken(saved.accessJwt);
