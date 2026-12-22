@@ -1,6 +1,6 @@
 import { encodeUtf8 } from '@atcute/uint8array';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
 	TEST_DID,
@@ -11,6 +11,7 @@ import {
 	makeSession,
 	useTestEnv,
 } from './_test-util/harness.ts';
+import { OAuthResponseError } from './errors.ts';
 import { getStoredSession, storeSession } from './sessions.ts';
 import { OAuthUserAgent } from './user-agent.ts';
 
@@ -170,7 +171,7 @@ describe('OAuthUserAgent', () => {
 		expect(env.mockFetch).toHaveBeenCalledTimes(1);
 	});
 
-	it('returns the original readable 401 response when refresh fails', async () => {
+	it('returns the original readable 401 response when the session cannot be refreshed', async () => {
 		const session = await makeSession({ access: 'tok-1', refresh: undefined });
 		storeSession(TEST_DID, session);
 		const agent = new OAuthUserAgent(session);
@@ -188,6 +189,57 @@ describe('OAuthUserAgent', () => {
 		const res = await agent.handle('/xrpc/com.example.test');
 		expect(res.status).toBe(401);
 		await expect(res.json()).resolves.toEqual({ error: 'ExpiredToken' });
+	});
+
+	it('throws instead of returning the 401 when a refresh fails without invalidating the session', async () => {
+		const session = await makeSession({ access: 'tok-1' });
+		storeSession(TEST_DID, session);
+		const agent = new OAuthUserAgent(session);
+
+		const refresh = vi.fn<() => Promise<Response>>();
+		env.mockFetch.mockImplementation(async (input) => {
+			if (asRequest(input).url === `${TEST_ISSUER}/oauth/token`) {
+				return refresh();
+			}
+			return new Response('{}', {
+				status: 401,
+				headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
+			});
+		});
+
+		refresh.mockResolvedValueOnce(Response.json({ error: 'server_error' }, { status: 500 }));
+		await expect(agent.handle('/xrpc/com.example.test')).rejects.toThrow(OAuthResponseError);
+
+		refresh.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await expect(agent.handle('/xrpc/com.example.test')).rejects.toThrow('Failed to fetch');
+
+		expect(getStoredSession(TEST_DID)?.token.access).toBe('tok-1');
+	});
+
+	it('throws the abort reason when aborted while waiting to refresh a rejected token', async () => {
+		const session = await makeSession({ access: 'tok-1' });
+		storeSession(TEST_DID, session);
+		const agent = new OAuthUserAgent(session);
+
+		const release = Promise.withResolvers<void>();
+		const holder = env.lockManager.request(`${env.storagePrefix}:${TEST_DID}`, () => release.promise);
+
+		env.mockFetch.mockResolvedValueOnce(
+			new Response('{}', {
+				status: 401,
+				headers: { 'www-authenticate': 'DPoP error="invalid_token"' },
+			}),
+		);
+
+		const controller = new AbortController();
+		const pending = agent.handle('/xrpc/com.example.test', { signal: controller.signal });
+		// the holder is the first request, wait for the agent to queue behind it
+		await vi.waitFor(() => expect(env.lockManager.requestCount).toBe(2));
+		controller.abort(new Error('cancelled'));
+
+		await expect(pending).rejects.toThrow('cancelled');
+		release.resolve();
+		await holder;
 	});
 
 	it('refreshes the session but skips retrying a consumed ReadableStream body on 401 invalid_token', async () => {
