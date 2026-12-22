@@ -609,16 +609,22 @@ const generateObject = (
 
 	for (const [prop, propSpec] of sortedEntries) {
 		const lazy = isRefVariant(propSpec.type === 'array' ? propSpec.items : propSpec);
-		const optional = !required.has(prop) && !('default' in propSpec && propSpec.default !== undefined);
+		const defaultValue = 'default' in propSpec ? propSpec.default : undefined;
+		const optional = !required.has(prop) && defaultValue === undefined;
 		const nulled = nullable.has(prop);
 
-		let call = generateType(imports, path, propSpec, lazy);
+		// objects only look for defaults on the outermost schema, so it can't stay inside `nullable`
+		const innerSpec = nulled && 'default' in propSpec ? { ...propSpec, default: undefined } : propSpec;
+
+		let call = generateType(imports, path, innerSpec, lazy);
 
 		if (nulled) {
 			call = `${PURE} v.nullable(${call})`;
 		}
 
-		if (optional) {
+		if (nulled && defaultValue !== undefined) {
+			call = `${PURE} v.optional(${call}, ${lit(defaultValue)})`;
+		} else if (optional) {
 			call = `${PURE} v.optional(${call})`;
 		}
 

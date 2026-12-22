@@ -164,27 +164,30 @@ describe('generateLexiconApi()', () => {
 	it('generates required, nullable and default values', async () => {
 		const document = createRecordDoc({
 			required: ['required', 'requiredNullable'],
-			nullable: ['requiredNullable', 'nullable'],
+			nullable: ['requiredNullable', 'nullable', 'nullableDefault', 'nullableFalse'],
 			properties: {
 				optional: { type: 'string' },
 				required: { type: 'string' },
 				requiredNullable: { type: 'string' },
 				nullable: { type: 'string' },
 				default: { type: 'string', default: 'a' },
+				nullableDefault: { type: 'integer', minimum: 1, default: 5 },
+				nullableFalse: { type: 'boolean', default: false },
 			},
 		});
 
 		expect(
 			(await loadComparison(document))([
 				{ required: 'a', requiredNullable: null },
-				{ required: 'a', requiredNullable: 'a', nullable: null },
-				{ required: 'a', requiredNullable: 'a', nullable: 'a' },
+				{ required: 'a', requiredNullable: 'a', nullable: null, nullableDefault: null, nullableFalse: null },
+				{ required: 'a', requiredNullable: 'a', nullable: 'a', nullableDefault: 1, nullableFalse: true },
 				{},
 				{ required: null, requiredNullable: null },
 				{ required: 'a', requiredNullable: null, optional: null },
 				{ required: 'a', requiredNullable: null, default: null },
+				{ required: 'a', requiredNullable: null, nullableDefault: 0 },
 			]),
-		).toEqual([true, true, true, false, false, false, false]);
+		).toEqual([true, true, true, false, false, false, false, false]);
 	});
 
 	it('generates references', async () => {
