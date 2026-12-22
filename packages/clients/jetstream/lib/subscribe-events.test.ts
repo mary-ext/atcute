@@ -150,6 +150,16 @@ describe('cursor', () => {
 			seqs: [9, 10],
 		},
 		{
+			name: 'starts from a v1 timestamp, then resumes from a sequence',
+			cursor: 1_725_911_162_329_308,
+			script: [
+				[commitFrame(1), commitFrame(2)],
+				[commitFrame(2), commitFrame(3)],
+			],
+			cursors: ['1725911162329308', '2'],
+			seqs: [1, 2, 3],
+		},
+		{
 			name: 'is not moved by frames from a newer lexicon',
 			script: [[unknownFrame], [commitFrame(2)]],
 			cursors: [null, null],

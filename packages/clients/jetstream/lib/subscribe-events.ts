@@ -57,6 +57,9 @@ export interface SubscribeEventsOptions extends ForwardedOptions {
 	onInfo?: (info: SubscribeEventsInfo) => void;
 }
 
+/** cursors from here on are read by the server as unix microseconds instead of a sequence */
+const TIMESTAMP_CURSOR_MIN = 1e15;
+
 /**
  * subscribes to the Jetstream v2 live tail.
  *
@@ -110,11 +113,13 @@ export const subscribeEvents = async function* (
 		params: async () => {
 			// keep the store authoritative
 			await flush();
-			lastSeq = await store.load();
+			const resumeFrom = await store.load();
+			// sequences are far below any timestamp, comparing them would drop every event
+			lastSeq = resumeFrom !== undefined && resumeFrom < TIMESTAMP_CURSOR_MIN ? resumeFrom : undefined;
 
 			return {
 				collections,
-				cursor: lastSeq,
+				cursor: resumeFrom,
 				dids,
 				kinds,
 				maxMessageSizeBytes,
