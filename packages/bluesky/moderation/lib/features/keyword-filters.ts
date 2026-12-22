@@ -9,12 +9,14 @@ import {
 	unwrapMediaEmbed,
 	unwrapRawMediaEmbed,
 } from '@atcute/bluesky';
+import type { GenericUri } from '@atcute/lexicons';
 
 import {
 	type AccountSubject,
 	type KeywordFilter,
 	type ModerationFeature,
 	ModerationPriority,
+	type MutedKeywordModerationCause,
 	type PostSubject,
 	type SurfaceEffects,
 } from '../types.ts';
@@ -280,6 +282,18 @@ const selectFilterSet = (compiled: CompiledKeywordFilters, isFollowing: boolean)
 	return isFollowing ? compiled.following : compiled.all;
 };
 
+const createKeywordCause = (subject: GenericUri, source: KeywordFilter): MutedKeywordModerationCause => {
+	return {
+		type: 'muted-keyword',
+		subject,
+		priority: ModerationPriority.Mute,
+		source,
+		effects: KEYWORD_MUTE_EFFECTS,
+		noOverride: false,
+		downgraded: false,
+	};
+};
+
 /**
  * filters posts and external views whose text, tags, alt text, link cards, or embedded records match a
  * keyword filter
@@ -307,15 +321,7 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 
 			const match = checkPostKeywordFilters(post, compiled);
 			if (match !== null) {
-				sink({
-					type: 'muted-keyword',
-					subject: post.uri,
-					priority: ModerationPriority.Mute,
-					source: match,
-					effects: KEYWORD_MUTE_EFFECTS,
-					noOverride: false,
-					downgraded: false,
-				});
+				sink(createKeywordCause(post.uri, match));
 			}
 		},
 		externalView(view, scope, sink) {
@@ -341,15 +347,7 @@ export const withKeywordFilters = (filters: readonly KeywordFilter[]): Moderatio
 			}
 
 			if (match !== null) {
-				sink({
-					type: 'muted-keyword',
-					subject: view.uri,
-					priority: ModerationPriority.Mute,
-					source: match,
-					effects: KEYWORD_MUTE_EFFECTS,
-					noOverride: false,
-					downgraded: false,
-				});
+				sink(createKeywordCause(view.uri, match));
 			}
 		},
 	};
