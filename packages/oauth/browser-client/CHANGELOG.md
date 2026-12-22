@@ -28,6 +28,12 @@
 
   the `allowStale` and `noCache` options have been dropped
 
+- 87797cf: refresh expired tokens before sending the request in `OAuthUserAgent#handle()`, throwing
+  if the refresh fails
+
+  previously the expired token was sent anyway, and a failed refresh returned the PDS's 401
+  response. if you detect dead sessions by looking for a 401, catch `TokenRefreshError` as well.
+
 ### Minor Changes
 
 - 87797cf: add top-level `signOut()` helper to revoke and delete a session by DID
