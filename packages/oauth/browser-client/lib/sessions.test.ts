@@ -341,6 +341,49 @@ describe('sessions', () => {
 			}
 		});
 
+		it('fails queued and later callers without refreshing again once a grant is revoked, until reauthorized', async () => {
+			const stale = await makeSession({ expires_at: Date.now() - 1_000 });
+			storeSession(TEST_DID, stale);
+
+			vi.useFakeTimers();
+			try {
+				const fetchDone = Promise.withResolvers<void>();
+				env.mockFetch.mockImplementation(async () => {
+					fetchDone.resolve();
+					return Response.json({ error: 'invalid_grant' }, { status: 400 });
+				});
+
+				const caught = Promise.all(
+					Array.from({ length: 3 }, () => getSession(TEST_DID).catch((err: unknown) => err)),
+				);
+				await fetchDone.promise;
+				// enough for a single reconcile wait
+				await vi.advanceTimersByTimeAsync(2_000);
+
+				const errors = [...(await caught), await getSession(TEST_DID).catch((err: unknown) => err)];
+				for (const err of errors) {
+					expect(err).toBeInstanceOf(TokenRefreshError);
+					expect(err).toHaveProperty('cause', expect.any(OAuthResponseError));
+				}
+				expect(env.mockFetch).toHaveBeenCalledTimes(1);
+
+				storeSession(TEST_DID, await makeSession({ expires_at: Date.now() - 1_000 }));
+				env.mockFetch.mockImplementation(async () =>
+					Response.json({
+						access_token: 'reauth-access',
+						refresh_token: 'reauth-ref',
+						token_type: 'DPoP',
+						scope: 'atproto',
+						sub: TEST_DID,
+						expires_in: 3600,
+					}),
+				);
+				expect((await getSession(TEST_DID)).token.access).toBe('reauth-access');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('propagates non-invalid_grant OAuth errors immediately without reconciling', async () => {
 			const stale = await makeSession({ expires_at: Date.now() - 1_000 });
 			storeSession(TEST_DID, stale);

@@ -27,6 +27,12 @@ export interface SessionGetOptions {
 /** how long to wait for another document's rotation to reach us before giving up on a grant */
 const RECONCILE_TIMEOUT = 2_000;
 
+/**
+ * latest session revision per DID whose grant was found to be dead, so that callers queued on the lock don't
+ * each spend a request and {@link RECONCILE_TIMEOUT} rediscovering it. any newer session has a new revision.
+ */
+const deadGrants = new Map<Did, { revision: number; cause: OAuthResponseError }>();
+
 const getLockManager = (): LockManager => {
 	const locks = globalThis.navigator?.locks as LockManager | undefined;
 	if (locks === undefined) {
@@ -93,6 +99,11 @@ const refreshRecord = async (
 ): Promise<{ rotated: boolean; session: Session }> => {
 	const { dpopKey, info, token } = record.value;
 
+	const dead = deadGrants.get(sub);
+	if (dead !== undefined && dead.revision === record.revision) {
+		throw new TokenRefreshError(sub, `session was revoked`, { cause: dead.cause });
+	}
+
 	try {
 		const newToken = await refreshTokens(info.server, dpopKey, info.sub, token);
 
@@ -106,6 +117,7 @@ const refreshRecord = async (
 				return { rotated: false, session: reconciled.value };
 			}
 
+			deadGrants.set(sub, { revision: record.revision, cause });
 			throw new TokenRefreshError(sub, `session was revoked`, { cause });
 		}
 
