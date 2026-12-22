@@ -112,6 +112,12 @@ describe.each(READERS)('%s', (_name, read) => {
 		['another car version', frame(CBOR.encode({ version: 2, roots: [] })), /expected a car v1 archive/],
 		['a header without roots', frame(CBOR.encode({ version: 1 })), /expected a car v1 archive/],
 		['an overlong varint', new Uint8Array(10).fill(0xff), /varint too long/],
+		['a non-minimal varint', concat([HEADER, Uint8Array.of(0x80, 0x00)]), /non-minimal varint/],
+		[
+			'a varint above the safe integer range',
+			concat([HEADER, Uint8Array.of(0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10)]),
+			/exceeds maximum safe integer/,
+		],
 		['a truncated varint', concat([HEADER, Uint8Array.of(0x80)]), /unexpected e(of|nd)/],
 		// has enough bytes after it for a CID, which would read past the end of the block
 		[

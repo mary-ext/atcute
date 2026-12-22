@@ -1,6 +1,7 @@
 import * as CBOR from '@atcute/cbor';
 import type { Cid, CidLink } from '@atcute/cid';
 import * as CID from '@atcute/cid';
+import * as varint from '@atcute/varint';
 
 import { type CarEntry, type CarHeader, type CarReaderOptions, isCarV1Header } from './types.ts';
 import { verifyBlock } from './verify.ts';
@@ -112,18 +113,11 @@ export const fromStream = (
 	};
 
 	const readVarint = async (): Promise<number> => {
-		let value = 0;
-		let shift = 0;
-		let bytes = 0;
+		// a varint can span chunks, so gather its bytes before decoding
+		const bytes = new Uint8Array(8);
+		let length = 0;
 
-		const MSB = 0x80;
-		const REST = 0x7f;
-
-		while (true) {
-			if (++bytes > 8) {
-				throw new RangeError(`varint too long`);
-			}
-
+		while (length < bytes.length) {
 			if (chunkPos >= chunk.length && !(await refill())) {
 				throw new Error(`unexpected eof while decoding varint`);
 			}
@@ -131,13 +125,14 @@ export const fromStream = (
 			const byte = chunk[chunkPos++]!;
 			offset++;
 
-			value += shift < 28 ? (byte & REST) << shift : (byte & REST) * 2 ** shift;
-			shift += 7;
+			bytes[length++] = byte;
 
-			if ((byte & MSB) === 0) {
-				return value;
+			if (byte < 0x80) {
+				return varint.decode(bytes, 0, length).value;
 			}
 		}
+
+		throw new RangeError(`varint too long`);
 	};
 
 	const readExact = async (n: number): Promise<Uint8Array> => {
