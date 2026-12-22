@@ -27,19 +27,23 @@ interface SuiteConfig {
 	settings?: Record<string, LabelPreference>;
 }
 
-interface BehaviorScenario {
+interface ScenarioLabels {
+	post?: string[];
+	profile?: string[];
+	account?: string[];
+	quotedPost?: string[];
+	quotedAccount?: string[];
+}
+
+interface Scenario {
 	name: string;
-	cfg: keyof typeof CONFIGS;
 	subject: 'profile' | 'post';
-	author: keyof typeof USERS;
+	/** defaults to `none` */
+	cfg?: keyof typeof CONFIGS;
+	/** defaults to `alice`, who has no relationship to the viewer */
+	author?: keyof typeof USERS;
 	quoteAuthor?: keyof typeof USERS;
-	labels?: {
-		post?: string[];
-		profile?: string[];
-		account?: string[];
-		quotedPost?: string[];
-		quotedAccount?: string[];
-	};
+	labels?: ScenarioLabels;
 	expected: DecisionSummary;
 }
 
@@ -141,752 +145,317 @@ const MUTE_SUMMARY: DecisionSummary = {
 	profile: { filter: true, badge: { list: 'inform', view: 'alert' } },
 };
 
-const SCENARIOS: BehaviorScenario[] = [
-	// imperative !hide
-	{
-		name: '!hide on account',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!hide'] },
-		expected: ACCOUNT_HIDE,
-	},
-	{
-		name: '!hide on profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['!hide'] },
-		expected: PROFILE_HIDE,
-	},
-	{
-		name: '!hide on post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!hide'] },
-		expected: POST_HIDE,
-	},
-	{
-		name: '!hide on post author profile',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['!hide'] },
-		expected: PROFILE_HIDE,
-	},
-	{
-		name: '!hide on post author account',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['!hide'] },
-		expected: ACCOUNT_HIDE,
-	},
+const QUOTE_FILTER: DecisionSummary = {
+	content: { filter: true },
+	profile: { filter: true },
+};
 
-	// imperative !warn
-	{
-		name: '!warn on account',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!warn'] },
-		expected: ACCOUNT_WARN,
-	},
-	{
-		name: '!warn on profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['!warn'] },
-		expected: PROFILE_WARN,
-	},
-	{
-		name: '!warn on post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!warn'] },
-		expected: POST_WARN,
-	},
-	{
-		name: '!warn on post author profile',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['!warn'] },
-		expected: PROFILE_WARN,
-	},
-	{
-		name: '!warn on post author account',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['!warn'] },
-		expected: ACCOUNT_WARN,
-	},
+const postLabels = (did: string, vals: string[] = []) => {
+	return vals.map((val) => m.label({ val, uri: `at://${did}/app.bsky.feed.post/fake` }));
+};
 
-	// !no-unauthenticated when signed out (profile-URI labels are treated as account-level)
-	{
-		name: '!no-unauthenticated on account when signed out',
-		cfg: 'logged-out',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!no-unauthenticated'] },
-		expected: ACCOUNT_HIDE,
-	},
-	{
-		name: '!no-unauthenticated on profile when signed out',
-		cfg: 'logged-out',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['!no-unauthenticated'] },
-		expected: ACCOUNT_HIDE,
-	},
-	{
-		name: '!no-unauthenticated on post when signed out',
-		cfg: 'logged-out',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!no-unauthenticated'] },
-		expected: POST_HIDE,
-	},
-	{
-		name: '!no-unauthenticated on post author profile when signed out',
-		cfg: 'logged-out',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['!no-unauthenticated'] },
-		expected: ACCOUNT_HIDE,
-	},
-	{
-		name: '!no-unauthenticated on post author account when signed out',
-		cfg: 'logged-out',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['!no-unauthenticated'] },
-		expected: ACCOUNT_HIDE,
-	},
+const runScenario = ({
+	subject,
+	cfg = 'none',
+	author: authorName = 'alice',
+	quoteAuthor: quoteAuthorName,
+	labels = {},
+}: Omit<Scenario, 'name' | 'expected'>): DecisionSummary => {
+	const ctx = buildContext(cfg);
+	const author = buildProfile(authorName, labels);
 
-	// !no-unauthenticated when signed in
-	{
-		name: '!no-unauthenticated on account when signed in',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!no-unauthenticated'] },
-		expected: {},
-	},
-	{
-		name: '!no-unauthenticated on profile when signed in',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['!no-unauthenticated'] },
-		expected: {},
-	},
-	{
-		name: '!no-unauthenticated on post when signed in',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!no-unauthenticated'] },
-		expected: {},
-	},
-	{
-		name: '!no-unauthenticated on post author profile when signed in',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['!no-unauthenticated'] },
-		expected: {},
-	},
-	{
-		name: '!no-unauthenticated on post author account when signed in',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['!no-unauthenticated'] },
-		expected: {},
-	},
+	if (subject === 'profile') {
+		return summarizeDecision(moderateProfile(author, ctx));
+	}
 
-	// porn (hide / warn / ignore / adult-disabled)
-	{
-		name: 'porn on account (hide)',
-		cfg: 'porn-hide',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: { content: { filter: true }, profile: { filter: true, media: true } },
-	},
-	{
-		name: 'porn on profile (hide)',
-		cfg: 'porn-hide',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: { profile: { media: true } },
-	},
-	{
-		name: 'porn on post (hide)',
-		cfg: 'porn-hide',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['porn'] },
-		expected: { content: { filter: true, media: true } },
-	},
-	{
-		name: 'porn on post author profile (hide)',
-		cfg: 'porn-hide',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: { profile: { media: true } },
-	},
-	{
-		name: 'porn on post author account (hide)',
-		cfg: 'porn-hide',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: { content: { filter: true }, profile: { filter: true, media: true } },
-	},
-	{
-		name: 'porn on account (warn)',
-		cfg: 'porn-warn',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: { profile: { media: true } },
-	},
-	{
-		name: 'porn on profile (warn)',
-		cfg: 'porn-warn',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: { profile: { media: true } },
-	},
-	{
-		name: 'porn on post (warn)',
-		cfg: 'porn-warn',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['porn'] },
-		expected: { content: { media: true } },
-	},
-	{
-		name: 'porn on post author profile (warn)',
-		cfg: 'porn-warn',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: { profile: { media: true } },
-	},
-	{
-		name: 'porn on post author account (warn)',
-		cfg: 'porn-warn',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: { profile: { media: true } },
-	},
-	{
-		name: 'porn on account (ignore)',
-		cfg: 'porn-ignore',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: {},
-	},
-	{
-		name: 'porn on profile (ignore)',
-		cfg: 'porn-ignore',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: {},
-	},
-	{
-		name: 'porn on post (ignore)',
-		cfg: 'porn-ignore',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['porn'] },
-		expected: {},
-	},
-	{
-		name: 'porn on post author profile (ignore)',
-		cfg: 'porn-ignore',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: {},
-	},
-	{
-		name: 'porn on post author account (ignore)',
-		cfg: 'porn-ignore',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: {},
-	},
-	{
-		name: 'adult-only label on account when adult content is disabled',
-		cfg: 'adult-disabled',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: { content: { filter: true }, profile: { filter: true, media: 'adult' } },
-	},
-	{
-		name: 'adult-only label on profile when adult content is disabled',
-		cfg: 'adult-disabled',
-		subject: 'profile',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: { profile: { media: 'adult' } },
-	},
-	{
-		name: 'adult-only label on post when adult content is disabled',
-		cfg: 'adult-disabled',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['porn'] },
-		expected: { content: { filter: true, media: 'adult' } },
-	},
-	{
-		name: 'adult-only label on post author profile when adult content is disabled',
-		cfg: 'adult-disabled',
-		subject: 'post',
-		author: 'alice',
-		labels: { profile: ['porn'] },
-		expected: { profile: { media: 'adult' } },
-	},
-	{
-		name: 'adult-only label on post author account when adult content is disabled',
-		cfg: 'adult-disabled',
-		subject: 'post',
-		author: 'alice',
-		labels: { account: ['porn'] },
-		expected: { content: { filter: true }, profile: { filter: true, media: 'adult' } },
-	},
+	let embed: ReturnType<typeof m.embedRecordView> | undefined;
+	if (quoteAuthorName !== undefined) {
+		const quoteAuthor = buildProfile(quoteAuthorName, { account: labels.quotedAccount });
 
-	// self-authored subjects relax filter and noOverride
-	{
-		name: 'self profile with !hide on account',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'self',
-		labels: { account: ['!hide'] },
-		expected: {
-			content: { cover: 'always' },
-			profile: { cover: 'always', media: true, text: true },
-		},
-	},
-	{
-		name: 'self profile with !hide on profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'self',
-		labels: { profile: ['!hide'] },
-		expected: PROFILE_WARN,
-	},
-	{
-		name: 'self post with !hide on post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		labels: { post: ['!hide'] },
-		expected: POST_WARN,
-	},
-	{
-		name: 'self post with !hide on author profile',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		labels: { profile: ['!hide'] },
-		expected: PROFILE_WARN,
-	},
-	{
-		name: 'self post with !hide on author account',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		labels: { account: ['!hide'] },
-		expected: {
-			content: { cover: 'always' },
-			profile: { cover: 'always', media: true, text: true },
-		},
-	},
-	{
-		name: 'self post with !warn on post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		labels: { post: ['!warn'] },
-		expected: POST_WARN,
-	},
-	{
-		name: 'self post with !warn on author profile',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		labels: { profile: ['!warn'] },
-		expected: PROFILE_WARN,
-	},
-	{
-		name: 'self post with !warn on author account',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		labels: { account: ['!warn'] },
-		expected: ACCOUNT_WARN,
-	},
-	{
-		name: 'self post with porn when adult content is disabled relaxes filter and noOverride',
-		cfg: 'adult-disabled',
-		subject: 'post',
-		author: 'self',
-		labels: { post: ['porn'] },
-		expected: { content: { media: true } },
-	},
+		embed = m.embedRecordView({
+			record: m.post({ text: 'quoted text' }),
+			author: quoteAuthor,
+			labels: postLabels(quoteAuthor.did, labels.quotedPost),
+		});
+	}
 
-	// blocks and mutes
-	{
-		name: 'blocking user profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'bob',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'blocking-by-list user profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'georgia',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'blocked-by user profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'carla',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'blocking and blocked-by user profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'fern',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'post by blocked author',
-		cfg: 'none',
-		subject: 'post',
-		author: 'bob',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'post by author blocking viewer',
-		cfg: 'none',
-		subject: 'post',
-		author: 'carla',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'post by blocking and blocked-by author',
-		cfg: 'none',
-		subject: 'post',
-		author: 'fern',
-		expected: BLOCK_SUMMARY,
-	},
-	{
-		name: 'muted user profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'dan',
-		expected: MUTE_SUMMARY,
-	},
-	{
-		name: 'muted-by-list user profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'elise',
-		expected: MUTE_SUMMARY,
-	},
-	{
-		name: 'post by muted author',
-		cfg: 'none',
-		subject: 'post',
-		author: 'dan',
-		expected: MUTE_SUMMARY,
-	},
-	{
-		name: 'post by muted-by-list author',
-		cfg: 'none',
-		subject: 'post',
-		author: 'elise',
-		expected: MUTE_SUMMARY,
-	},
-
-	// merging multiple causes
-	{
-		name: 'merging !hide on account of blocked user',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'bob',
-		labels: { account: ['!hide'] },
-		expected: {
-			content: { filter: true, cover: 'always:forced' },
-			profile: {
-				filter: true,
-				cover: 'always:forced',
-				media: 'forced',
-				text: 'forced',
-				badge: { view: 'alert' },
-			},
-		},
-	},
-	{
-		name: 'merging !warn on account of blocked user (divergent list vs view cover noOverride)',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'bob',
-		labels: { account: ['!warn'] },
-		expected: {
-			content: { filter: true, cover: 'always:blocked' },
-			profile: {
-				filter: true,
-				cover: { list: 'blocked', view: true },
-				media: 'blocked',
-				badge: { view: 'alert' },
-			},
-		},
-	},
-	{
-		name: 'merging !hide and porn on account (hide)',
-		cfg: 'porn-hide',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!hide', 'porn'] },
-		expected: ACCOUNT_HIDE,
-	},
-	{
-		name: 'merging !warn and porn on account (hide)',
-		cfg: 'porn-hide',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!warn', 'porn'] },
-		expected: {
-			content: { filter: true, cover: 'always' },
-			profile: { filter: true, cover: 'always', media: true },
-		},
-	},
-	{
-		name: 'merging !hide on account and !warn on profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!hide'], profile: ['!warn'] },
-		expected: ACCOUNT_HIDE,
-	},
-	{
-		name: 'merging !warn on account and !hide on profile',
-		cfg: 'none',
-		subject: 'profile',
-		author: 'alice',
-		labels: { account: ['!warn'], profile: ['!hide'] },
-		expected: {
-			content: { cover: 'always' },
-			profile: { cover: 'always', media: 'forced', text: 'forced' },
-		},
-	},
-	{
-		name: 'merging !hide on post by blocked user',
-		cfg: 'none',
-		subject: 'post',
-		author: 'bob',
-		labels: { post: ['!hide'] },
-		expected: {
-			content: { filter: true, cover: 'always:forced' },
-			profile: { filter: true, cover: 'list:blocked', media: 'blocked', badge: { view: 'alert' } },
-		},
-	},
-	{
-		name: 'merging !warn on post by muted user',
-		cfg: 'none',
-		subject: 'post',
-		author: 'dan',
-		labels: { post: ['!warn'] },
-		expected: {
-			content: { filter: true, cover: 'always', badge: { view: 'inform' } },
-			profile: { filter: true, badge: { list: 'inform', view: 'alert' } },
-		},
-	},
-	{
-		name: 'merging !hide and porn on post (hide)',
-		cfg: 'porn-hide',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!hide', 'porn'] },
-		expected: {
-			content: { filter: true, cover: 'always:forced', media: true },
-		},
-	},
-	{
-		name: 'merging !hide and porn on post (adult-disabled)',
-		cfg: 'adult-disabled',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!hide', 'porn'] },
-		expected: {
-			content: { filter: true, cover: 'always:forced', media: 'adult' },
-		},
-	},
-	{
-		name: 'merging !warn and porn on post (hide)',
-		cfg: 'porn-hide',
-		subject: 'post',
-		author: 'alice',
-		labels: { post: ['!warn', 'porn'] },
-		expected: {
-			content: { filter: true, cover: 'always', media: true },
-		},
-	},
-
-	// quote posts
-	{
-		name: 'post quoting muted user filters without covering the outer post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'dan',
-		expected: {
-			content: { filter: true },
-			profile: { filter: true },
-		},
-	},
-	{
-		name: 'post quoting blocked user filters without covering the outer post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'bob',
-		expected: {
-			content: { filter: true },
-			profile: { filter: true },
-		},
-	},
-	{
-		name: 'post quoting blocked-by user filters without covering the outer post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'carla',
-		expected: {
-			content: { filter: true },
-			profile: { filter: true },
-		},
-	},
-	{
-		name: 'post quoting !hide post filters content without covering the outer post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'alice',
-		labels: { quotedPost: ['!hide'] },
-		expected: {
-			content: { filter: true },
-		},
-	},
-	{
-		name: 'post quoting !warn post neither filters nor covers the outer post',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'alice',
-		labels: { quotedPost: ['!warn'] },
-		expected: {},
-	},
-	{
-		name: 'post quoting account-labeled !hide user filters content and profile without covering',
-		cfg: 'none',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'alice',
-		labels: { quotedAccount: ['!hide'] },
-		expected: {
-			content: { filter: true },
-			profile: { filter: true },
-		},
-	},
-	{
-		name: 'viewer own post quoting muted or blocked user is not filtered',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		quoteAuthor: 'bob',
-		expected: {},
-	},
-	{
-		name: 'viewer own post quoting !hide post is not filtered',
-		cfg: 'none',
-		subject: 'post',
-		author: 'self',
-		quoteAuthor: 'alice',
-		labels: { quotedPost: ['!hide'] },
-		expected: {},
-	},
-	{
-		name: 'other user quoting viewer own porn (hide) post still filters the outer post',
-		cfg: 'porn-hide',
-		subject: 'post',
-		author: 'alice',
-		quoteAuthor: 'self',
-		labels: { quotedPost: ['porn'] },
-		expected: {
-			content: { filter: true },
-		},
-	},
-];
-
-describe('moderation behaviors', () => {
-	it.each(SCENARIOS)('$name', (scenario) => {
-		const ctx = buildContext(scenario.cfg);
-		const labels = scenario.labels ?? {};
-
-		const decision =
-			scenario.subject === 'profile'
-				? moderateProfile(buildProfile(scenario.author, labels), ctx)
-				: (() => {
-						const author = buildProfile(scenario.author, labels);
-						const quoteAuthor = scenario.quoteAuthor
-							? buildProfile(scenario.quoteAuthor, { account: labels.quotedAccount })
-							: undefined;
-
-						return moderatePost(
-							m.postView({
-								record: m.post({ text: 'post text' }),
-								author,
-								labels: (labels.post ?? []).map((val) =>
-									m.label({ val, uri: `at://${author.did}/app.bsky.feed.post/fake` }),
-								),
-								embed: quoteAuthor
-									? m.embedRecordView({
-											record: m.post({ text: 'quoted text' }),
-											author: quoteAuthor,
-											labels: (labels.quotedPost ?? []).map((val) =>
-												m.label({ val, uri: `at://${quoteAuthor.did}/app.bsky.feed.post/fake` }),
-											),
-										})
-									: undefined,
-							}),
-							ctx,
-						);
-					})();
-
-		expect(summarizeDecision(decision)).toEqual(scenario.expected);
+	const post = m.postView({
+		record: m.post({ text: 'post text' }),
+		author,
+		labels: postLabels(author.did, labels.post),
+		embed,
 	});
+
+	return summarizeDecision(moderatePost(post, ctx));
+};
+
+const scenarios = (rows: Scenario[]): void => {
+	it.each(rows)('$name', ({ expected, ...scenario }) => {
+		expect(runScenario(scenario)).toEqual(expected);
+	});
+};
+
+// labels on an account or profile have the same effect on the profile itself as on the posts of its author
+describe('labels by placement', () => {
+	const PORN_HIDE: DecisionSummary = { content: { filter: true }, profile: { filter: true, media: true } };
+	const PORN_ADULT: DecisionSummary = {
+		content: { filter: true },
+		profile: { filter: true, media: 'adult' },
+	};
+	const PROFILE_MEDIA: DecisionSummary = { profile: { media: true } };
+
+	// viewers can always reveal their own content, and never have it filtered
+	const OWN_ACCOUNT_HIDE: DecisionSummary = {
+		content: { cover: 'always' },
+		profile: { cover: 'always', media: true, text: true },
+	};
+
+	interface PlacementRow {
+		label: string;
+		cfg: keyof typeof CONFIGS;
+		author: keyof typeof USERS;
+		account: DecisionSummary;
+		profile: DecisionSummary;
+		post: DecisionSummary;
+	}
+
+	// prettier-ignore
+	const rows: PlacementRow[] = [
+		{ label: '!hide', cfg: 'none', author: 'alice', account: ACCOUNT_HIDE, profile: PROFILE_HIDE, post: POST_HIDE },
+		{ label: '!warn', cfg: 'none', author: 'alice', account: ACCOUNT_WARN, profile: PROFILE_WARN, post: POST_WARN },
+
+		// on a profile, this label applies to the entire account
+		{ label: '!no-unauthenticated', cfg: 'logged-out', author: 'alice', account: ACCOUNT_HIDE, profile: ACCOUNT_HIDE, post: POST_HIDE },
+		{ label: '!no-unauthenticated', cfg: 'none', author: 'alice', account: {}, profile: {}, post: {} },
+
+		{ label: 'porn', cfg: 'porn-hide', author: 'alice', account: PORN_HIDE, profile: PROFILE_MEDIA, post: { content: { filter: true, media: true } } },
+		{ label: 'porn', cfg: 'porn-warn', author: 'alice', account: PROFILE_MEDIA, profile: PROFILE_MEDIA, post: { content: { media: true } } },
+		{ label: 'porn', cfg: 'porn-ignore', author: 'alice', account: {}, profile: {}, post: {} },
+		{ label: 'porn', cfg: 'adult-disabled', author: 'alice', account: PORN_ADULT, profile: { profile: { media: 'adult' } }, post: { content: { filter: true, media: 'adult' } } },
+
+		{ label: '!hide', cfg: 'none', author: 'self', account: OWN_ACCOUNT_HIDE, profile: PROFILE_WARN, post: POST_WARN },
+		{ label: '!warn', cfg: 'none', author: 'self', account: ACCOUNT_WARN, profile: PROFILE_WARN, post: POST_WARN },
+		{ label: 'porn', cfg: 'adult-disabled', author: 'self', account: PROFILE_MEDIA, profile: PROFILE_MEDIA, post: { content: { media: true } } },
+	];
+
+	const placements = [
+		{ subject: 'profile', on: 'account' },
+		{ subject: 'profile', on: 'profile' },
+		{ subject: 'post', on: 'post' },
+		{ subject: 'post', on: 'account' },
+		{ subject: 'post', on: 'profile' },
+	] as const;
+
+	scenarios(
+		rows.flatMap(({ label, cfg, author, ...expected }) => {
+			return placements.map(({ subject, on }) => ({
+				name: `${label} on the ${on} of ${author}, as a ${subject} (${cfg})`,
+				subject,
+				cfg,
+				author,
+				labels: { [on]: [label] },
+				expected: expected[on],
+			}));
+		}),
+	);
+});
+
+describe('blocks and mutes', () => {
+	it.each<[author: keyof typeof USERS, expected: DecisionSummary]>([
+		['bob', BLOCK_SUMMARY],
+		['georgia', BLOCK_SUMMARY],
+		['carla', BLOCK_SUMMARY],
+		['fern', BLOCK_SUMMARY],
+		['dan', MUTE_SUMMARY],
+		['elise', MUTE_SUMMARY],
+	])('covers the profile and posts of %s', (author, expected) => {
+		expect(runScenario({ subject: 'profile', author })).toEqual(expected);
+		expect(runScenario({ subject: 'post', author })).toEqual(expected);
+	});
+});
+
+describe('merging', () => {
+	scenarios([
+		{
+			name: '!hide on account of blocked user',
+			subject: 'profile',
+			author: 'bob',
+			labels: { account: ['!hide'] },
+			expected: {
+				content: { filter: true, cover: 'always:forced' },
+				profile: {
+					filter: true,
+					cover: 'always:forced',
+					media: 'forced',
+					text: 'forced',
+					badge: { view: 'alert' },
+				},
+			},
+		},
+		{
+			name: '!warn on account of blocked user (divergent list vs view cover noOverride)',
+			subject: 'profile',
+			author: 'bob',
+			labels: { account: ['!warn'] },
+			expected: {
+				content: { filter: true, cover: 'always:blocked' },
+				profile: {
+					filter: true,
+					cover: { list: 'blocked', view: true },
+					media: 'blocked',
+					badge: { view: 'alert' },
+				},
+			},
+		},
+		{
+			name: '!hide and porn on account (hide)',
+			cfg: 'porn-hide',
+			subject: 'profile',
+			labels: { account: ['!hide', 'porn'] },
+			expected: ACCOUNT_HIDE,
+		},
+		{
+			name: '!warn and porn on account (hide)',
+			cfg: 'porn-hide',
+			subject: 'profile',
+			labels: { account: ['!warn', 'porn'] },
+			expected: {
+				content: { filter: true, cover: 'always' },
+				profile: { filter: true, cover: 'always', media: true },
+			},
+		},
+		{
+			name: '!hide on account and !warn on profile',
+			subject: 'profile',
+			labels: { account: ['!hide'], profile: ['!warn'] },
+			expected: ACCOUNT_HIDE,
+		},
+		{
+			name: '!warn on account and !hide on profile',
+			subject: 'profile',
+			labels: { account: ['!warn'], profile: ['!hide'] },
+			expected: {
+				content: { cover: 'always' },
+				profile: { cover: 'always', media: 'forced', text: 'forced' },
+			},
+		},
+		{
+			name: '!hide on post by blocked user',
+			subject: 'post',
+			author: 'bob',
+			labels: { post: ['!hide'] },
+			expected: {
+				content: { filter: true, cover: 'always:forced' },
+				profile: { filter: true, cover: 'list:blocked', media: 'blocked', badge: { view: 'alert' } },
+			},
+		},
+		{
+			name: '!warn on post by muted user',
+			subject: 'post',
+			author: 'dan',
+			labels: { post: ['!warn'] },
+			expected: {
+				content: { filter: true, cover: 'always', badge: { view: 'inform' } },
+				profile: { filter: true, badge: { list: 'inform', view: 'alert' } },
+			},
+		},
+		{
+			name: '!hide and porn on post (hide)',
+			cfg: 'porn-hide',
+			subject: 'post',
+			labels: { post: ['!hide', 'porn'] },
+			expected: {
+				content: { filter: true, cover: 'always:forced', media: true },
+			},
+		},
+		{
+			name: '!hide and porn on post (adult-disabled)',
+			cfg: 'adult-disabled',
+			subject: 'post',
+			labels: { post: ['!hide', 'porn'] },
+			expected: {
+				content: { filter: true, cover: 'always:forced', media: 'adult' },
+			},
+		},
+		{
+			name: '!warn and porn on post (hide)',
+			cfg: 'porn-hide',
+			subject: 'post',
+			labels: { post: ['!warn', 'porn'] },
+			expected: {
+				content: { filter: true, cover: 'always', media: true },
+			},
+		},
+	]);
+});
+
+describe('quote posts', () => {
+	scenarios([
+		{
+			name: 'post quoting muted user filters without covering the outer post',
+			subject: 'post',
+			quoteAuthor: 'dan',
+			expected: QUOTE_FILTER,
+		},
+		{
+			name: 'post quoting blocked user filters without covering the outer post',
+			subject: 'post',
+			quoteAuthor: 'bob',
+			expected: QUOTE_FILTER,
+		},
+		{
+			name: 'post quoting blocked-by user filters without covering the outer post',
+			subject: 'post',
+			quoteAuthor: 'carla',
+			expected: QUOTE_FILTER,
+		},
+		{
+			name: 'post quoting !hide post filters content without covering the outer post',
+			subject: 'post',
+			quoteAuthor: 'alice',
+			labels: { quotedPost: ['!hide'] },
+			expected: {
+				content: { filter: true },
+			},
+		},
+		{
+			name: 'post quoting !warn post neither filters nor covers the outer post',
+			subject: 'post',
+			quoteAuthor: 'alice',
+			labels: { quotedPost: ['!warn'] },
+			expected: {},
+		},
+		{
+			name: 'post quoting account-labeled !hide user filters content and profile without covering',
+			subject: 'post',
+			quoteAuthor: 'alice',
+			labels: { quotedAccount: ['!hide'] },
+			expected: QUOTE_FILTER,
+		},
+		{
+			name: 'viewer own post quoting muted or blocked user is not filtered',
+			subject: 'post',
+			author: 'self',
+			quoteAuthor: 'bob',
+			expected: {},
+		},
+		{
+			name: 'viewer own post quoting !hide post is not filtered',
+			subject: 'post',
+			author: 'self',
+			quoteAuthor: 'alice',
+			labels: { quotedPost: ['!hide'] },
+			expected: {},
+		},
+		{
+			name: 'other user quoting viewer own porn (hide) post still filters the outer post',
+			cfg: 'porn-hide',
+			subject: 'post',
+			quoteAuthor: 'self',
+			labels: { quotedPost: ['porn'] },
+			expected: {
+				content: { filter: true },
+			},
+		},
+	]);
 });

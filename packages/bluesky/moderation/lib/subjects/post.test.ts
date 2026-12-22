@@ -3,6 +3,7 @@ import type { Did, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
 
+import { createSubjectContext } from '../_test-util/context.ts';
 import * as m from '../_test-util/mock.ts';
 import { summarizeDecision } from '../_test-util/summarize.ts';
 import {
@@ -20,22 +21,6 @@ const LABELER: Did = m.FAKE_LABELER_DID;
 const VIEWER: Did = 'did:web:alice.test';
 const BOB: Did = 'did:web:bob.test';
 const CARLA: Did = 'did:web:carla.test';
-
-const makeContext = (viewerDid: Did | undefined = VIEWER) => {
-	return createModerationContext({
-		viewerDid,
-		features: [
-			withLabels({
-				preferences: {
-					adultContentEnabled: true,
-					global: { porn: 'hide' },
-					labelers: { [LABELER]: {} },
-				},
-			}),
-			withRelationships(),
-		],
-	});
-};
 
 describe('moderatePost', () => {
 	it('combines post labels, author account/profile labels, and author relationships', () => {
@@ -56,7 +41,7 @@ describe('moderatePost', () => {
 				author: bob,
 				labels: [m.label({ val: 'porn', uri: postUri })],
 			}),
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 
 		expect(decision).toMatchObject([
@@ -103,7 +88,7 @@ describe('moderatePost', () => {
 		});
 
 		for (const post of [directQuote, recordWithMediaQuote]) {
-			const decision = moderatePost(post, makeContext());
+			const decision = moderatePost(post, createSubjectContext(VIEWER));
 			expect(decision).toMatchObject([
 				{ type: 'label', target: 'content', subject: quotedUri, downgraded: true },
 				{ type: 'muted', subject: CARLA, downgraded: true },
@@ -118,7 +103,7 @@ describe('moderatePost', () => {
 
 	it('downgrades blocked quote author causes and ignores detached / not-found quote embeds', () => {
 		const bob = m.profileView({ handle: 'bob.test' });
-		const ctx = makeContext();
+		const ctx = createSubjectContext(VIEWER);
 
 		const blockedQuote = m.postView({
 			record: m.post({ text: 'quoting blocked' }),

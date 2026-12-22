@@ -3,36 +3,15 @@ import type { Did, Handle } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
 
+import { createSubjectContext } from '../_test-util/context.ts';
 import * as m from '../_test-util/mock.ts';
 import { summarizeDecision } from '../_test-util/summarize.ts';
-import {
-	type ExternalViewSubject,
-	createModerationContext,
-	moderateExternalView,
-	withLabels,
-	withRelationships,
-} from '../index.ts';
+import { type ExternalViewSubject, createModerationContext, moderateExternalView } from '../index.ts';
 
 const LABELER: Did = m.FAKE_LABELER_DID;
 const OWNER: Did = 'did:web:bob.test';
 const VIEWER: Did = 'did:web:alice.test';
 const EXTERNAL_URI = 'https://example.com/article' as const;
-
-const makeContext = (viewerDid: Did | undefined = VIEWER) => {
-	return createModerationContext({
-		viewerDid,
-		features: [
-			withLabels({
-				preferences: {
-					adultContentEnabled: true,
-					global: { porn: 'hide' },
-					labelers: { [LABELER]: {} },
-				},
-			}),
-			withRelationships(),
-		],
-	});
-};
 
 const externalLabel = (val: string, src: Did = LABELER): ComAtprotoLabelDefs.Label => {
 	return m.label({ val, uri: EXTERNAL_URI, src });
@@ -56,13 +35,13 @@ const ALL_VIEWS: ExternalViewSubject[] = [
 	{ $type: 'app.bsky.embed.external#viewLivestream', ...base, active: true },
 ];
 
-describe.each(ALL_VIEWS)('moderateExternalView ($type)', (view) => {
+describe.each(ALL_VIEWS)('moderateExternalView ($$type)', (view) => {
 	it('produces no causes when the view has no labels or matching profiles', () => {
-		expect(moderateExternalView(view, makeContext())).toHaveLength(0);
+		expect(moderateExternalView(view, createSubjectContext(VIEWER))).toHaveLength(0);
 	});
 
 	it('evaluates media and content labels from subscribed labelers and ignores unsubscribed ones', () => {
-		const ctx = makeContext();
+		const ctx = createSubjectContext(VIEWER);
 
 		expect(
 			summarizeDecision(moderateExternalView({ ...view, labels: [externalLabel('porn')] }, ctx)),
@@ -85,11 +64,11 @@ describe.each(ALL_VIEWS)('moderateExternalView ($type)', (view) => {
 			associatedProfiles: [m.profileView({ handle: 'alice.test' })],
 		};
 
-		const asOther = moderateExternalView(subject, makeContext(VIEWER));
+		const asOther = moderateExternalView(subject, createSubjectContext(VIEWER));
 		expect(asOther).toMatchObject([{ type: 'label', source: null, label: { src: OWNER } }]);
 		expect(summarizeDecision(asOther)).toEqual({ content: { filter: true, media: true } });
 
-		const asOwner = moderateExternalView(subject, makeContext(OWNER));
+		const asOwner = moderateExternalView(subject, createSubjectContext(OWNER));
 		expect(asOwner).toMatchObject([{ type: 'label', source: null, label: { src: OWNER } }]);
 		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
 	});
@@ -119,7 +98,7 @@ describe.each(ALL_VIEWS)('moderateExternalView ($type)', (view) => {
 			],
 		};
 
-		const decision = moderateExternalView(subject, makeContext());
+		const decision = moderateExternalView(subject, createSubjectContext(VIEWER));
 		expect(decision).toMatchObject([
 			{ type: 'label', target: 'content', subject: EXTERNAL_URI },
 			{ type: 'muted', subject: OWNER },
@@ -140,8 +119,8 @@ describe.each(ALL_VIEWS)('moderateExternalView ($type)', (view) => {
 		});
 	});
 
-	it('does not infer ownership when associatedRefs is missing, empty, or handle-based, and works when signed out', () => {
-		const ctx = makeContext();
+	it('does not infer ownership when associatedRefs is missing, empty, or handle-based', () => {
+		const ctx = createSubjectContext(VIEWER);
 
 		for (const associatedRefs of [undefined, []]) {
 			const noRefs = moderateExternalView(
@@ -172,12 +151,17 @@ describe.each(ALL_VIEWS)('moderateExternalView ($type)', (view) => {
 			ctx,
 		);
 		expect(handleRef).toMatchObject([{ type: 'label', source: LABELER }]);
+	});
 
-		const signedOut = moderateExternalView(
-			{ ...view, labels: [externalLabel('porn')] },
-			makeContext(undefined),
-		);
-		expect(summarizeDecision(signedOut)).toEqual({ content: { filter: true, media: true } });
+	it('applies labels for signed out viewers', () => {
+		const labeled = { ...view, labels: [externalLabel('porn'), externalLabel('!no-unauthenticated')] };
+
+		expect(summarizeDecision(moderateExternalView(labeled, createSubjectContext(undefined)))).toEqual({
+			content: { filter: true, cover: 'always:forced', media: true },
+		});
+		expect(summarizeDecision(moderateExternalView(labeled, createSubjectContext(VIEWER)))).toEqual({
+			content: { filter: true, media: true },
+		});
 	});
 });
 
@@ -194,18 +178,18 @@ describe('moderateExternalView with an embedding post', () => {
 	};
 
 	it('never filters cards on the viewer’s own post, while keeping label covers', () => {
-		const decision = moderateExternalView(view, makeContext(), { post: postBy('alice.test') });
+		const decision = moderateExternalView(view, createSubjectContext(VIEWER), { post: postBy('alice.test') });
 		expect(summarizeDecision(decision)).toEqual({ content: { media: true } });
 	});
 
 	it('evaluates the backing owner when someone else posts the card', () => {
 		const post = postBy('carla.test');
 
-		expect(moderateExternalView(view, makeContext(), { post })).toEqual(
-			moderateExternalView(view, makeContext()),
+		expect(moderateExternalView(view, createSubjectContext(VIEWER), { post })).toEqual(
+			moderateExternalView(view, createSubjectContext(VIEWER)),
 		);
 		// the viewer's own article gets no exemption inside another account's post
-		expect(summarizeDecision(moderateExternalView(view, makeContext(OWNER), { post }))).toEqual({
+		expect(summarizeDecision(moderateExternalView(view, createSubjectContext(OWNER), { post }))).toEqual({
 			content: { filter: true, media: true },
 		});
 	});

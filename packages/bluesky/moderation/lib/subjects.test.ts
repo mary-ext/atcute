@@ -2,6 +2,7 @@ import type { Did, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
 
+import { createSubjectContext } from './_test-util/context.ts';
 import * as m from './_test-util/mock.ts';
 import { summarizeDecision } from './_test-util/summarize.ts';
 import {
@@ -17,29 +18,11 @@ import {
 	moderateRecord,
 	moderateStarterPack,
 	moderateStatus,
-	withLabels,
-	withRelationships,
 } from './index.ts';
 
 const LABELER: Did = m.FAKE_LABELER_DID;
 const OWNER: Did = 'did:web:bob.test';
 const VIEWER: Did = 'did:web:alice.test';
-
-const makeContext = (viewerDid: Did | undefined = VIEWER) => {
-	return createModerationContext({
-		viewerDid,
-		features: [
-			withLabels({
-				preferences: {
-					adultContentEnabled: true,
-					global: { porn: 'hide' },
-					labelers: { [LABELER]: {} },
-				},
-			}),
-			withRelationships(),
-		],
-	});
-};
 
 describe('moderateProfile', () => {
 	it('partitions account and profile labels and combines them with relationships', () => {
@@ -52,7 +35,7 @@ describe('moderateProfile', () => {
 			],
 		});
 
-		const decision = moderateProfile(bob, makeContext());
+		const decision = moderateProfile(bob, createSubjectContext(VIEWER));
 		expect(decision).toMatchObject([
 			{ type: 'muted', subject: OWNER },
 			{ type: 'label', target: 'account', subject: OWNER },
@@ -77,7 +60,7 @@ describe('moderateList', () => {
 				name: 'List',
 				labels: [m.label({ val: '!warn', uri: listUri })],
 			}),
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 		expect(decision).toMatchObject([
 			{ type: 'label', target: 'content', subject: listUri },
@@ -94,12 +77,12 @@ describe('moderateList', () => {
 			labels: [m.label({ val: 'porn', uri: basicUri, src: OWNER })],
 		});
 
-		const asOther = moderateList(basic, makeContext(VIEWER));
+		const asOther = moderateList(basic, createSubjectContext(VIEWER));
 		expect(asOther).toMatchObject([{ type: 'label', source: null, subject: basicUri }]);
 		expect(summarizeDecision(asOther)).toEqual({ content: { filter: true, media: true } });
 
 		// viewer owns the canonical ListViewBasic, so filtering is relaxed
-		const asOwner = moderateList(basic, makeContext(OWNER));
+		const asOwner = moderateList(basic, createSubjectContext(OWNER));
 		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
 
 		// non-canonical handle-based URI does not throw or infer owner
@@ -113,7 +96,7 @@ describe('moderateList', () => {
 					m.label({ val: 'porn', uri: handleUri, src: OWNER }),
 				],
 			}),
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 		expect(handleBasic).toMatchObject([{ type: 'label', source: LABELER, subject: handleUri }]);
 	});
@@ -134,13 +117,13 @@ describe('moderateFeedGenerator, moderateStarterPack, moderateNotification, and 
 			labels: [m.label({ val: 'porn', uri, src: OWNER })],
 		});
 
-		const asOther = moderateFeedGenerator(feed, makeContext(VIEWER));
+		const asOther = moderateFeedGenerator(feed, createSubjectContext(VIEWER));
 		expect(asOther).toMatchObject([
 			{ type: 'label', target: 'content', source: null, subject: uri },
 			{ type: 'muted', subject: OWNER },
 		]);
 
-		const asOwner = moderateFeedGenerator(feed, makeContext(OWNER));
+		const asOwner = moderateFeedGenerator(feed, createSubjectContext(OWNER));
 		expect(asOwner).toMatchObject([{ type: 'label', target: 'content', source: null, subject: uri }]);
 		expect(summarizeDecision(asOwner)).toEqual({ content: { media: true } });
 	});
@@ -151,11 +134,11 @@ describe('moderateFeedGenerator, moderateStarterPack, moderateNotification, and 
 
 		const basic = moderateStarterPack(
 			m.starterPackViewBasic({ uri, creator: bob, name: 'Pack', labels }),
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 		const full = moderateStarterPack(
 			m.starterPackView({ uri, creator: bob, name: 'Pack', labels }),
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 
 		expect(basic.map((c) => c.type)).toEqual(['label', 'muted']);
@@ -169,7 +152,7 @@ describe('moderateFeedGenerator, moderateStarterPack, moderateNotification, and 
 				record: m.post({ text: 'reply' }),
 				labels: [m.label({ val: '!warn', uri: `at://${OWNER}/app.bsky.feed.post/fake` })],
 			}),
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 
 		expect(decision.map((c) => c.type)).toEqual(['label', 'muted']);
@@ -185,14 +168,14 @@ describe('moderateFeedGenerator, moderateStarterPack, moderateNotification, and 
 					labels: [m.label({ val: 'porn', uri: `at://${OWNER}/app.bsky.actor.status/self`, src: OWNER })],
 				},
 			},
-			makeContext(),
+			createSubjectContext(VIEWER),
 		);
 		expect(withStatus).toMatchObject([
 			{ type: 'label', target: 'content', source: null },
 			{ type: 'muted', subject: OWNER },
 		]);
 
-		const withoutStatus = moderateStatus({ ...bob }, makeContext());
+		const withoutStatus = moderateStatus({ ...bob }, createSubjectContext(VIEWER));
 		expect(withoutStatus).toMatchObject([{ type: 'muted', subject: OWNER }]);
 	});
 });

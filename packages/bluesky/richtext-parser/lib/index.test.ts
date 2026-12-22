@@ -1,1698 +1,428 @@
-import { expect, it } from 'vitest';
-
-import { tokenize } from './index.ts';
-
-it('plain', () => {
-	expect(tokenize('hello world')).toEqual([
-		{
-			content: 'hello world',
-			raw: 'hello world',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('\n')).toEqual([
-		{
-			content: '\n',
-			raw: '\n',
-			type: 'text',
-		},
-	]);
-});
-
-it('escapes', () => {
-	expect(tokenize('\\@bsky.app')).toEqual([
-		{
-			escaped: '@',
-			raw: '\\@',
-			type: 'escape',
-		},
-		{
-			content: 'bsky.app',
-			raw: 'bsky.app',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('\\＠bsky.app')).toEqual([
-		{
-			escaped: '＠',
-			raw: '\\＠',
-			type: 'escape',
-		},
-		{
-			content: 'bsky.app',
-			raw: 'bsky.app',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('\\h')).toEqual([
-		{
-			content: '\\h',
-			raw: '\\h',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('\\')).toEqual([
-		{
-			content: '\\',
-			raw: '\\',
-			type: 'text',
-		},
-	]);
-});
-
-it('mentions', () => {
-	expect(tokenize('@bsky.app')).toEqual([
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-	]);
-
-	expect(tokenize('＠bsky.app')).toEqual([
-		{
-			handle: 'bsky.app',
-			raw: '＠bsky.app',
-			type: 'mention',
-		},
-	]);
-
-	expect(tokenize('hello@bsky.app')).toEqual([
-		{
-			content: 'hello@bsky.app',
-			raw: 'hello@bsky.app',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello(@bsky.app')).toEqual([
-		{
-			content: 'hello(',
-			raw: 'hello(',
-			type: 'text',
-		},
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-	]);
-
-	expect(tokenize('@bsky.app.')).toEqual([
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-		{
-			content: '.',
-			raw: '.',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('@bsky.app@')).toEqual([
-		{
-			content: '@bsky.app@',
-			raw: '@bsky.app@',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('@@bsky.app')).toEqual([
-		{
-			content: '@@bsky.app',
-			raw: '@@bsky.app',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('@@@bsky.app')).toEqual([
-		{
-			content: '@@@bsky.app',
-			raw: '@@@bsky.app',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('@(@bsky.app')).toEqual([
-		{
-			content: '@(',
-			raw: '@(',
-			type: 'text',
-		},
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-	]);
-
-	expect(tokenize('@(@@bsky.app')).toEqual([
-		{
-			content: '@(@@bsky.app',
-			raw: '@(@@bsky.app',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello @bsky.app@')).toEqual([
-		{
-			content: 'hello @bsky.app@',
-			raw: 'hello @bsky.app@',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('@bsky.app.@')).toEqual([
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-		{
-			content: '.@',
-			raw: '.@',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('(@bsky.app)')).toEqual([
-		{
-			content: '(',
-			raw: '(',
-			type: 'text',
-		},
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-		{
-			content: ')',
-			raw: ')',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('@bsky.app hello')).toEqual([
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-		{
-			content: ' hello',
-			raw: ' hello',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello @bsky.app hello')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-		{
-			content: ' hello',
-			raw: ' hello',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello @bsky.app')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			handle: 'bsky.app',
-			raw: '@bsky.app',
-			type: 'mention',
-		},
-	]);
-
-	expect(tokenize('@abc.com @bca.com')).toEqual([
-		{
-			handle: 'abc.com',
-			raw: '@abc.com',
-			type: 'mention',
-		},
-		{
-			content: ' ',
-			raw: ' ',
-			type: 'text',
-		},
-		{
-			handle: 'bca.com',
-			raw: '@bca.com',
-			type: 'mention',
-		},
-	]);
-
-	expect(tokenize('@example.co.id')).toEqual([
-		{
-			handle: 'example.co.id',
-			raw: '@example.co.id',
-			type: 'mention',
-		},
-	]);
-});
-
-it('topics', () => {
-	expect(tokenize('#cool')).toEqual([
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-	]);
-
-	expect(tokenize('＃cool')).toEqual([
-		{
-			name: 'cool',
-			raw: '＃cool',
-			type: 'topic',
-		},
-	]);
-
-	expect(tokenize('#123')).toEqual([
-		{
-			content: '#123',
-			raw: '#123',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('#123cool')).toEqual([
-		{
-			name: '123cool',
-			raw: '#123cool',
-			type: 'topic',
-		},
-	]);
-
-	expect(tokenize('#cool123')).toEqual([
-		{
-			name: 'cool123',
-			raw: '#cool123',
-			type: 'topic',
-		},
-	]);
-
-	expect(tokenize('hello#cool')).toEqual([
-		{
-			content: 'hello#cool',
-			raw: 'hello#cool',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello(#cool')).toEqual([
-		{
-			content: 'hello(',
-			raw: 'hello(',
-			type: 'text',
-		},
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-	]);
-
-	expect(tokenize('#cool.')).toEqual([
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-		{
-			content: '.',
-			raw: '.',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('#cool#')).toEqual([
-		{
-			content: '#cool#',
-			raw: '#cool#',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello #cool#')).toEqual([
-		{
-			content: 'hello #cool#',
-			raw: 'hello #cool#',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('#cool.#')).toEqual([
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-		{
-			content: '.#',
-			raw: '.#',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('#cool hello')).toEqual([
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-		{
-			content: ' hello',
-			raw: ' hello',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello #cool hello')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-		{
-			content: ' hello',
-			raw: ' hello',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello #cool')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			name: 'cool',
-			raw: '#cool',
-			type: 'topic',
-		},
-	]);
-
-	expect(tokenize('#abc #def')).toEqual([
-		{
-			name: 'abc',
-			raw: '#abc',
-			type: 'topic',
-		},
-		{
-			content: ' ',
-			raw: ' ',
-			type: 'text',
-		},
-		{
-			name: 'def',
-			raw: '#def',
-			type: 'topic',
-		},
-	]);
-});
-
-it('cashtags', () => {
-	expect(tokenize('$AAPL')).toEqual([
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('＄AAPL')).toEqual([
-		{
-			name: 'AAPL',
-			raw: '＄AAPL',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('$aapl')).toEqual([
-		{
-			name: 'aapl',
-			raw: '$aapl',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('$BTC')).toEqual([
-		{
-			name: 'BTC',
-			raw: '$BTC',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('$DOGE2')).toEqual([
-		{
-			name: 'DOGE2',
-			raw: '$DOGE2',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('$LONGNAME')).toEqual([
-		{
-			name: 'LONGNAME',
-			raw: '$LONGNAME',
-			type: 'cashtag',
-		},
-	]);
-
-	// too long - doesn't match (no boundary after 8 chars)
-	expect(tokenize('$TOOLONGNAME')).toEqual([
-		{
-			content: '$TOOLONGNAME',
-			raw: '$TOOLONGNAME',
-			type: 'text',
-		},
-	]);
-
-	// must start with letter
-	expect(tokenize('$123')).toEqual([
-		{
-			content: '$123',
-			raw: '$123',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello$AAPL')).toEqual([
-		{
-			content: 'hello$AAPL',
-			raw: 'hello$AAPL',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello($AAPL')).toEqual([
-		{
-			content: 'hello(',
-			raw: 'hello(',
-			type: 'text',
-		},
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('$AAPL.')).toEqual([
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-		{
-			content: '.',
-			raw: '.',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('$AAPL$')).toEqual([
-		{
-			content: '$AAPL$',
-			raw: '$AAPL$',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello $AAPL$')).toEqual([
-		{
-			content: 'hello $AAPL$',
-			raw: 'hello $AAPL$',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('$AAPL.$')).toEqual([
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-		{
-			content: '.$',
-			raw: '.$',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('$AAPL hello')).toEqual([
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-		{
-			content: ' hello',
-			raw: ' hello',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello $AAPL hello')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-		{
-			content: ' hello',
-			raw: ' hello',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello $AAPL')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-	]);
-
-	expect(tokenize('$AAPL $MSFT')).toEqual([
-		{
-			name: 'AAPL',
-			raw: '$AAPL',
-			type: 'cashtag',
-		},
-		{
-			content: ' ',
-			raw: ' ',
-			type: 'text',
-		},
-		{
-			name: 'MSFT',
-			raw: '$MSFT',
-			type: 'cashtag',
-		},
-	]);
-});
-
-it('autolinks', () => {
-	expect(tokenize('https://example.com')).toEqual([
-		{
-			raw: 'https://example.com',
-			url: 'https://example.com',
-			type: 'autolink',
-		},
-	]);
-
-	expect(tokenize('https://')).toEqual([
-		{
-			content: 'https://',
-			raw: 'https://',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('https://example.com/.')).toEqual([
-		{
-			raw: 'https://example.com/',
-			url: 'https://example.com/',
-			type: 'autolink',
-		},
-		{
-			content: '.',
-			raw: '.',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('https://example.com/.)')).toEqual([
-		{
-			raw: 'https://example.com/.',
-			url: 'https://example.com/.',
-			type: 'autolink',
-		},
-		{
-			content: ')',
-			raw: ')',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('https://example.com/.))')).toEqual([
-		{
-			raw: 'https://example.com/.)',
-			url: 'https://example.com/.)',
-			type: 'autolink',
-		},
-		{
-			content: ')',
-			raw: ')',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('https://foo.com/thing_cool)')).toEqual([
-		{
-			raw: 'https://foo.com/thing_cool',
-			url: 'https://foo.com/thing_cool',
-			type: 'autolink',
-		},
-		{
-			content: ')',
-			raw: ')',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('https://foo.com/thing_(cool)')).toEqual([
-		{
-			raw: 'https://foo.com/thing_(cool)',
-			url: 'https://foo.com/thing_(cool)',
-			type: 'autolink',
-		},
-	]);
-
-	expect(tokenize('abchttps://example.com/')).toEqual([
-		{
-			content: 'abc',
-			raw: 'abc',
-			type: 'text',
-		},
-		{
-			raw: 'https://example.com/',
-			url: 'https://example.com/',
-			type: 'autolink',
-		},
-	]);
-
-	expect(
-		tokenize(
-			'https://github.com/mary-ext/atproto-scraping/commit/\ncaaa495ae654ef8a98f223f3cecfe2ca261d6b4f',
-		),
-	).toEqual([
-		{
-			raw: 'https://github.com/mary-ext/atproto-scraping/commit/',
-			url: 'https://github.com/mary-ext/atproto-scraping/commit/',
-			type: 'autolink',
-		},
-		{
-			content: '\ncaaa495ae654ef8a98f223f3cecfe2ca261d6b4f',
-			raw: '\ncaaa495ae654ef8a98f223f3cecfe2ca261d6b4f',
-			type: 'text',
-		},
-	]);
-});
-
-it('links', () => {
-	expect(tokenize('[abc](https://google.com)')).toEqual([
-		{
-			children: [
-				{
-					content: 'abc',
-					raw: 'abc',
-					type: 'text',
-				},
-			],
-			raw: '[abc](https://google.com)',
-			url: 'https://google.com',
-			type: 'link',
-		},
-	]);
-
-	expect(tokenize('[abc](https://google.com)[def](https://google.com)')).toEqual([
-		{
-			children: [
-				{
-					content: 'abc',
-					raw: 'abc',
-					type: 'text',
-				},
-			],
-			raw: '[abc](https://google.com)',
-			url: 'https://google.com',
-			type: 'link',
-		},
-		{
-			children: [
-				{
-					content: 'def',
-					raw: 'def',
-					type: 'text',
-				},
-			],
-			raw: '[def](https://google.com)',
-			url: 'https://google.com',
-			type: 'link',
-		},
-	]);
-
-	expect(tokenize('[abc[def](example.com)')).toEqual([
-		{
-			content: '[abc',
-			raw: '[abc',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'def',
-					raw: 'def',
-					type: 'text',
-				},
-			],
-			raw: '[def](example.com)',
-			url: 'example.com',
-			type: 'link',
-		},
-	]);
-
-	expect(tokenize('[abc]def](example.com)')).toEqual([
-		{
-			children: [
-				{
-					content: 'abc]def',
-					raw: 'abc]def',
-					type: 'text',
-				},
-			],
-			raw: '[abc]def](example.com)',
-			url: 'example.com',
-			type: 'link',
-		},
-	]);
-
-	expect(tokenize('[abc[]def](example.com)')).toEqual([
-		{
-			children: [
-				{
-					content: 'abc[]def',
-					raw: 'abc[]def',
-					type: 'text',
-				},
-			],
-			raw: '[abc[]def](example.com)',
-			url: 'example.com',
-			type: 'link',
-		},
-	]);
-
-	expect(tokenize('[**mixed** formatting](example.com)')).toEqual([
-		{
-			children: [
-				{
-					children: [
-						{
-							content: 'mixed',
-							raw: 'mixed',
-							type: 'text',
-						},
-					],
-					raw: '**mixed**',
-					type: 'strong',
-				},
-				{
-					content: ' formatting',
-					raw: ' formatting',
-					type: 'text',
-				},
-			],
-			raw: '[**mixed** formatting](example.com)',
-			type: 'link',
-			url: 'example.com',
-		},
-	]);
-});
-
-it('emotes', () => {
-	expect(tokenize(':foo:')).toEqual([
-		{
-			name: 'foo',
-			raw: ':foo:',
-			type: 'emote',
-		},
-	]);
-
-	expect(tokenize(':foo::bar:')).toEqual([
-		{
-			name: 'foo',
-			raw: ':foo:',
-			type: 'emote',
-		},
-		{
-			name: 'bar',
-			raw: ':bar:',
-			type: 'emote',
-		},
-	]);
-
-	expect(tokenize(':::')).toEqual([
-		{
-			content: ':::',
-			raw: ':::',
-			type: 'text',
-		},
-	]);
-	expect(tokenize('::::')).toEqual([
-		{
-			content: '::::',
-			raw: '::::',
-			type: 'text',
-		},
-	]);
-});
-
-it('delete', () => {
-	expect(tokenize('~~strike~~')).toEqual([
-		{
-			children: [
-				{
-					content: 'strike',
-					raw: 'strike',
-					type: 'text',
-				},
-			],
-			raw: '~~strike~~',
-			type: 'delete',
-		},
-	]);
-
-	expect(tokenize('~strike~')).toEqual([
-		{
-			content: '~strike~',
-			raw: '~strike~',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('~~')).toEqual([
-		{
-			content: '~~',
-			raw: '~~',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('~~~~')).toEqual([
-		{
-			content: '~~~~',
-			raw: '~~~~',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('~~ ~~')).toEqual([
-		{
-			children: [
-				{
-					content: ' ',
-					raw: ' ',
-					type: 'text',
-				},
-			],
-			raw: '~~ ~~',
-			type: 'delete',
-		},
-	]);
-
-	expect(tokenize('foo~~bar~~')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'bar',
-					raw: 'bar',
-					type: 'text',
-				},
-			],
-			raw: '~~bar~~',
-			type: 'delete',
-		},
-	]);
-
-	expect(tokenize('~~ strike~~')).toEqual([
-		{
-			children: [
-				{
-					content: ' strike',
-					raw: ' strike',
-					type: 'text',
-				},
-			],
-			raw: '~~ strike~~',
-			type: 'delete',
-		},
-	]);
-
-	expect(tokenize('~~~strike~~')).toEqual([
-		{
-			children: [
-				{
-					content: '~strike',
-					raw: '~strike',
-					type: 'text',
-				},
-			],
-			raw: '~~~strike~~',
-			type: 'delete',
-		},
-	]);
-
-	expect(tokenize('~~strike~~~')).toEqual([
-		{
-			children: [
-				{
-					content: 'strike',
-					raw: 'strike',
-					type: 'text',
-				},
-			],
-			raw: '~~strike~~',
-			type: 'delete',
-		},
-		{
-			content: '~',
-			raw: '~',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello ~~@alice.bsky.social~~ @bob.bsky.social!')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					handle: 'alice.bsky.social',
-					raw: '@alice.bsky.social',
-					type: 'mention',
-				},
-			],
-			raw: '~~@alice.bsky.social~~',
-			type: 'delete',
-		},
-		{
-			content: ' ',
-			raw: ' ',
-			type: 'text',
-		},
-		{
-			handle: 'bob.bsky.social',
-			raw: '@bob.bsky.social',
-			type: 'mention',
-		},
-		{
-			content: '!',
-			raw: '!',
-			type: 'text',
-		},
-	]);
-});
-
-it('emphasis/strong', () => {
-	expect(tokenize('*emphasized*')).toEqual([
-		{
-			children: [
-				{
-					content: 'emphasized',
-					raw: 'emphasized',
-					type: 'text',
-				},
-			],
-			raw: '*emphasized*',
-			type: 'emphasis',
-		},
-	]);
-	expect(tokenize('_emphasized_')).toEqual([
-		{
-			children: [
-				{
-					content: 'emphasized',
-					raw: 'emphasized',
-					type: 'text',
-				},
-			],
-			raw: '_emphasized_',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('**boldened**')).toEqual([
-		{
-			children: [
-				{
-					content: 'boldened',
-					raw: 'boldened',
-					type: 'text',
-				},
-			],
-			raw: '**boldened**',
-			type: 'strong',
-		},
-	]);
-
-	expect(tokenize('***emphasized and boldened***')).toEqual([
-		{
-			children: [
-				{
-					children: [
-						{
-							content: 'emphasized and boldened',
-							raw: 'emphasized and boldened',
-							type: 'text',
-						},
-					],
-					raw: '**emphasized and boldened**',
-					type: 'strong',
-				},
-			],
-			raw: '***emphasized and boldened***',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('___emphasized and underlined___')).toEqual([
-		{
-			children: [
-				{
-					children: [
-						{
-							content: 'emphasized and underlined',
-							raw: 'emphasized and underlined',
-							type: 'text',
-						},
-					],
-					raw: '__emphasized and underlined__',
-					type: 'underline',
-				},
-			],
-			raw: '___emphasized and underlined___',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('***boldened** but then not*')).toEqual([
-		{
-			children: [
-				{
-					children: [
-						{
-							content: 'boldened',
-							raw: 'boldened',
-							type: 'text',
-						},
-					],
-					raw: '**boldened**',
-					type: 'strong',
-				},
-				{
-					content: ' but then not',
-					raw: ' but then not',
-					type: 'text',
-				},
-			],
-			raw: '***boldened** but then not*',
-			type: 'emphasis',
-		},
-	]);
-	expect(tokenize('___underlined__ but then not_')).toEqual([
-		{
-			children: [
-				{
-					children: [
-						{
-							content: 'underlined',
-							raw: 'underlined',
-							type: 'text',
-						},
-					],
-					raw: '__underlined__',
-					type: 'underline',
-				},
-				{
-					content: ' but then not',
-					raw: ' but then not',
-					type: 'text',
-				},
-			],
-			raw: '___underlined__ but then not_',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('*emphasized **and also boldened***')).toEqual([
-		{
-			children: [
-				{
-					content: 'emphasized ',
-					raw: 'emphasized ',
-					type: 'text',
-				},
-				{
-					children: [
-						{
-							content: 'and also boldened',
-							raw: 'and also boldened',
-							type: 'text',
-						},
-					],
-					raw: '**and also boldened**',
-					type: 'strong',
-				},
-			],
-			raw: '*emphasized **and also boldened***',
-			type: 'emphasis',
-		},
-	]);
-	expect(tokenize('_emphasized __and underlined___')).toEqual([
-		{
-			children: [
-				{
-					content: 'emphasized ',
-					raw: 'emphasized ',
-					type: 'text',
-				},
-				{
-					children: [
-						{
-							content: 'and underlined',
-							raw: 'and underlined',
-							type: 'text',
-						},
-					],
-					raw: '__and underlined__',
-					type: 'underline',
-				},
-			],
-			raw: '_emphasized __and underlined___',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('**boldened *and also emphasized***')).toEqual([
-		{
-			children: [
-				{
-					content: 'boldened ',
-					raw: 'boldened ',
-					type: 'text',
-				},
-				{
-					children: [
-						{
-							content: 'and also emphasized',
-							raw: 'and also emphasized',
-							type: 'text',
-						},
-					],
-					raw: '*and also emphasized*',
-					type: 'emphasis',
-				},
-			],
-			raw: '**boldened *and also emphasized***',
-			type: 'strong',
-		},
-	]);
-
-	expect(tokenize('__underlined _and also emphasized___')).toEqual([
-		{
-			children: [
-				{
-					content: 'underlined ',
-					raw: 'underlined ',
-					type: 'text',
-				},
-				{
-					children: [
-						{
-							content: 'and also emphasized',
-							raw: 'and also emphasized',
-							type: 'text',
-						},
-					],
-					raw: '_and also emphasized_',
-					type: 'emphasis',
-				},
-			],
-			raw: '__underlined _and also emphasized___',
-			type: 'underline',
-		},
-	]);
-
-	expect(tokenize('foo*bar*')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'bar',
-					raw: 'bar',
-					type: 'text',
-				},
-			],
-			raw: '*bar*',
-			type: 'emphasis',
-		},
-	]);
-	expect(tokenize('foo_bar_')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'bar',
-					raw: 'bar',
-					type: 'text',
-				},
-			],
-			raw: '_bar_',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('foo*bar*buzz')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'bar',
-					raw: 'bar',
-					type: 'text',
-				},
-			],
-			raw: '*bar*',
-			type: 'emphasis',
-		},
-		{
-			content: 'buzz',
-			raw: 'buzz',
-			type: 'text',
-		},
-	]);
-	expect(tokenize('foo_bar_buzz')).toEqual([
-		{
-			content: 'foo_bar_buzz',
-			raw: 'foo_bar_buzz',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('foo*bar *')).toEqual([
-		{
-			content: 'foo*bar *',
-			raw: 'foo*bar *',
-			type: 'text',
-		},
-	]);
-	expect(tokenize('foo_bar _')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'bar ',
-					raw: 'bar ',
-					type: 'text',
-				},
-			],
-			raw: '_bar _',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('***foo**')).toEqual([
-		{
-			children: [
-				{
-					content: '*foo',
-					raw: '*foo',
-					type: 'text',
-				},
-			],
-			raw: '***foo**',
-			type: 'strong',
-		},
-	]);
-	expect(tokenize('**foo***')).toEqual([
-		{
-			children: [
-				{
-					content: 'foo*',
-					raw: 'foo*',
-					type: 'text',
-				},
-			],
-			raw: '**foo***',
-			type: 'strong',
-		},
-	]);
-
-	expect(tokenize('* *')).toEqual([
-		{
-			content: '* *',
-			raw: '* *',
-			type: 'text',
-		},
-	]);
-	expect(tokenize('_ _')).toEqual([
-		{
-			children: [
-				{
-					content: ' ',
-					raw: ' ',
-					type: 'text',
-				},
-			],
-			raw: '_ _',
-			type: 'emphasis',
-		},
-	]);
-
-	expect(tokenize('****')).toEqual([
-		{
-			content: '****',
-			raw: '****',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('hello **world**!')).toEqual([
-		{
-			content: 'hello ',
-			raw: 'hello ',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'world',
-					raw: 'world',
-					type: 'text',
-				},
-			],
-			raw: '**world**',
-			type: 'strong',
-		},
-		{
-			content: '!',
-			raw: '!',
-			type: 'text',
-		},
-	]);
-});
-
-it('underline', () => {
-	expect(tokenize('__underlined__')).toEqual([
-		{
-			children: [
-				{
-					content: 'underlined',
-					raw: 'underlined',
-					type: 'text',
-				},
-			],
-			raw: '__underlined__',
-			type: 'underline',
-		},
-	]);
-
-	expect(tokenize('__')).toEqual([
-		{
-			content: '__',
-			raw: '__',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('____')).toEqual([
-		{
-			content: '____',
-			raw: '____',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('__ __')).toEqual([
-		{
-			children: [
-				{
-					content: ' ',
-					raw: ' ',
-					type: 'text',
-				},
-			],
-			raw: '__ __',
-			type: 'underline',
-		},
-	]);
-
-	expect(tokenize('foo__bar__')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			children: [
-				{
-					content: 'bar',
-					raw: 'bar',
-					type: 'text',
-				},
-			],
-			raw: '__bar__',
-			type: 'underline',
-		},
-	]);
-
-	expect(tokenize('\\__underlined__')).toEqual([
-		{
-			escaped: '_',
-			raw: '\\_',
-			type: 'escape',
-		},
-		{
-			content: '_underlined__',
-			raw: '_underlined__',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('foo\\__bar__')).toEqual([
-		{
-			content: 'foo',
-			raw: 'foo',
-			type: 'text',
-		},
-		{
-			escaped: '_',
-			raw: '\\_',
-			type: 'escape',
-		},
-		{
-			content: '_bar__',
-			raw: '_bar__',
-			type: 'text',
-		},
-	]);
-});
-
-it('code', () => {
-	expect(tokenize('`code`')).toEqual([
-		{
-			content: 'code',
-			raw: '`code`',
-			type: 'code',
-		},
-	]);
-
-	expect(tokenize('``code``')).toEqual([
-		{
-			content: 'code',
-			raw: '``code``',
-			type: 'code',
-		},
-	]);
-
-	expect(tokenize('````foo`bar````')).toEqual([
-		{
-			content: 'foo`bar',
-			raw: '````foo`bar````',
-			type: 'code',
-		},
-	]);
-
-	expect(tokenize('``a`')).toEqual([
-		{
-			content: '``a`',
-			raw: '``a`',
-			type: 'text',
-		},
-	]);
-
-	expect(tokenize('`a``')).toEqual([
-		{
-			content: '`a``',
-			raw: '`a``',
-			type: 'text',
-		},
-	]);
-});
-
-const measureDepth = (tokens: ReturnType<typeof tokenize>): number => {
-	let max = 0;
-
-	for (const token of tokens) {
-		if ('children' in token) {
-			max = Math.max(max, 1 + measureDepth(token.children));
+import { describe, expect, it } from 'vitest';
+
+import { type Token, tokenize } from './index.ts';
+
+// #region compact notation
+
+/**
+ * token without its `raw`: a plain string for text, and `[type, value]` for everything else, where the value
+ * of a container is its children.
+ */
+type Compact = string | [type: Token['type'], value: string | Compact[], url?: string];
+
+const mention = (handle: string): Compact => ['mention', handle];
+const topic = (name: string): Compact => ['topic', name];
+const cashtag = (name: string): Compact => ['cashtag', name];
+const emote = (name: string): Compact => ['emote', name];
+const escape = (char: string): Compact => ['escape', char];
+const autolink = (url: string): Compact => ['autolink', url];
+const code = (content: string): Compact => ['code', content];
+const link = (url: string, ...children: Compact[]): Compact => ['link', children, url];
+const em = (...children: Compact[]): Compact => ['emphasis', children];
+const strong = (...children: Compact[]): Compact => ['strong', children];
+const underline = (...children: Compact[]): Compact => ['underline', children];
+const del = (...children: Compact[]): Compact => ['delete', children];
+
+const compact = (token: Token): Compact => {
+	switch (token.type) {
+		case 'text': {
+			return token.content;
+		}
+		case 'escape': {
+			return [token.type, token.escaped];
+		}
+		case 'mention': {
+			return [token.type, token.handle];
+		}
+		case 'topic':
+		case 'cashtag':
+		case 'emote': {
+			return [token.type, token.name];
+		}
+		case 'autolink': {
+			return [token.type, token.url];
+		}
+		case 'code': {
+			return [token.type, token.content];
+		}
+		case 'link': {
+			return [token.type, token.children.map(compact), token.url];
+		}
+		case 'strong':
+		case 'emphasis':
+		case 'underline':
+		case 'delete': {
+			return [token.type, token.children.map(compact)];
 		}
 	}
-
-	return max;
 };
 
-const sumRawLength = (tokens: ReturnType<typeof tokenize>): number => {
-	let total = 0;
+const joinRaw = (tokens: Token[]): string => tokens.map((token) => token.raw).join('');
+
+/** checks that no source text is lost, at every level of nesting */
+const expectLossless = (tokens: Token[], source: string): void => {
+	expect(joinRaw(tokens)).toBe(source);
 
 	for (const token of tokens) {
-		total += token.raw.length;
-	}
+		if (token.type === 'text') {
+			expect(token.content).toBe(token.raw);
+		} else if ('children' in token) {
+			const inner = joinRaw(token.children);
 
-	return total;
+			expect(token.raw).toContain(inner);
+			expectLossless(token.children, inner);
+		}
+	}
 };
 
-it('handles pathological inputs in linear time', () => {
-	{
-		const stars = '*'.repeat(100) + 'x';
-		const t0 = performance.now();
-		expect(tokenize(stars)).toEqual([{ type: 'text', raw: stars, content: stars }]);
-		expect(performance.now() - t0).toBeLessThan(20);
-	}
+const parse = (source: string): Compact[] => {
+	const tokens = tokenize(source);
+	expectLossless(tokens, source);
 
-	{
-		const underscores = '_'.repeat(100) + 'x';
-		const t0 = performance.now();
-		expect(tokenize(underscores)).toEqual([{ type: 'text', raw: underscores, content: underscores }]);
-		expect(performance.now() - t0).toBeLessThan(20);
-	}
+	return tokens.map(compact);
+};
 
-	{
-		const underscores = '_'.repeat(100);
-		const t0 = performance.now();
-		expect(tokenize(underscores)).toEqual([{ type: 'text', raw: underscores, content: underscores }]);
-		expect(performance.now() - t0).toBeLessThan(20);
-	}
+const cases = (rows: [source: string, ...expected: Compact[]][]): void => {
+	it.each(rows.map(([source, ...expected]) => ({ source, expected })))('$source', ({ source, expected }) => {
+		expect(parse(source)).toEqual(expected);
+	});
+};
 
-	{
-		const delSpaces = '~~' + ' '.repeat(100) + 'x';
-		const t0 = performance.now();
-		expect(tokenize(delSpaces)).toEqual([{ type: 'text', raw: delSpaces, content: delSpaces }]);
-		expect(performance.now() - t0).toBeLessThan(20);
-	}
+// #endregion
 
-	for (const input of ['[x](' + '(\\)'.repeat(100), '[x](' + '(a\\)'.repeat(100)]) {
-		const t0 = performance.now();
-		const tokens = tokenize(input);
-		expect(performance.now() - t0).toBeLessThan(20);
-		expect(sumRawLength(tokens)).toBe(input.length);
-		expect(tokens.some((token) => token.type === 'link')).toBe(false);
-	}
+describe('token shapes', () => {
+	const children = [{ type: 'text', raw: 'x', content: 'x' }];
 
-	for (const input of [
-		'['.repeat(2_000) + '[a]'.repeat(2_000),
-		'[' + ']'.repeat(5_000) + 'x',
-		'[a](u "'.repeat(2_000),
-	]) {
-		const t0 = performance.now();
-		expect(tokenize(input)).toEqual([{ type: 'text', raw: input, content: input }]);
-		expect(performance.now() - t0).toBeLessThan(20);
-	}
+	it.each([
+		{ type: 'text', raw: 'x', content: 'x' },
+		{ type: 'escape', raw: '\\*', escaped: '*' },
+		{ type: 'mention', raw: '@x.co', handle: 'x.co' },
+		{ type: 'topic', raw: '#x', name: 'x' },
+		{ type: 'cashtag', raw: '$X', name: 'X' },
+		{ type: 'emote', raw: ':x:', name: 'x' },
+		{ type: 'autolink', raw: 'https://x.co', url: 'https://x.co' },
+		{ type: 'code', raw: '`x`', content: 'x' },
+		{ type: 'link', raw: '[x](x.co)', url: 'x.co', children },
+		{ type: 'emphasis', raw: '*x*', children },
+		{ type: 'strong', raw: '**x**', children },
+		{ type: 'underline', raw: '__x__', children },
+		{ type: 'delete', raw: '~~x~~', children },
+	])('$type', (token) => {
+		expect(tokenize(token.raw)).toEqual([token]);
+	});
+});
 
-	{
-		const backticks = '`'.repeat(5_000) + 'a';
-		const t0 = performance.now();
-		expect(tokenize(backticks)).toEqual([{ type: 'text', raw: backticks, content: backticks }]);
-		expect(performance.now() - t0).toBeLessThan(20);
-	}
+it('returns no tokens for an empty string', () => {
+	expect(tokenize('')).toEqual([]);
+});
 
-	{
-		const escapedBackticks = '`>' + '\\``'.repeat(2_000);
-		const t0 = performance.now();
-		const tokens = tokenize(escapedBackticks);
-		expect(performance.now() - t0).toBeLessThan(20);
-		expect(sumRawLength(tokens)).toBe(escapedBackticks.length);
-		expect(tokens.some((token) => token.type === 'code')).toBe(false);
-	}
+describe('plain text and escapes', () => {
+	cases([
+		['hello world', 'hello world'],
+		['\n', '\n'],
+		['\\@bsky.app', escape('@'), 'bsky.app'],
+		['\\＠bsky.app', escape('＠'), 'bsky.app'],
+		['\\h', '\\h'],
+		['\\', '\\'],
+	]);
+});
 
-	{
-		const nestedStars = '*'.repeat(2_000) + 'a' + '*'.repeat(2_000);
-		const t0 = performance.now();
-		const tokens = tokenize(nestedStars);
-		expect(performance.now() - t0).toBeLessThan(20);
-		expect(sumRawLength(tokens)).toBe(nestedStars.length);
-		expect(measureDepth(tokens)).toBe(32);
-	}
+describe('mentions', () => {
+	cases([
+		['@bsky.app', mention('bsky.app')],
+		['＠bsky.app', mention('bsky.app')],
+		['@example.co.id', mention('example.co.id')],
+		['hello@bsky.app', 'hello@bsky.app'],
+		['hello(@bsky.app', 'hello(', mention('bsky.app')],
+		['@bsky.app.', mention('bsky.app'), '.'],
+		['@bsky.app@', '@bsky.app@'],
+		['@@bsky.app', '@@bsky.app'],
+		['@@@bsky.app', '@@@bsky.app'],
+		['@(@bsky.app', '@(', mention('bsky.app')],
+		['@(@@bsky.app', '@(@@bsky.app'],
+		['hello @bsky.app@', 'hello @bsky.app@'],
+		['@bsky.app.@', mention('bsky.app'), '.@'],
+		['(@bsky.app)', '(', mention('bsky.app'), ')'],
+		['hello @bsky.app hello', 'hello ', mention('bsky.app'), ' hello'],
+		['@abc.com @bca.com', mention('abc.com'), ' ', mention('bca.com')],
+	]);
+});
 
-	{
-		const nestedLinks = '['.repeat(1_000) + 'a' + '](u)'.repeat(1_000);
-		const t0 = performance.now();
-		const tokens = tokenize(nestedLinks);
-		expect(performance.now() - t0).toBeLessThan(20);
-		expect(sumRawLength(tokens)).toBe(nestedLinks.length);
-		expect(measureDepth(tokens)).toBeLessThanOrEqual(32);
+describe('topics', () => {
+	cases([
+		['#cool', topic('cool')],
+		['＃cool', topic('cool')],
+		['#123', '#123'],
+		['#123cool', topic('123cool')],
+		['#cool123', topic('cool123')],
+		['hello#cool', 'hello#cool'],
+		['hello(#cool', 'hello(', topic('cool')],
+		['#cool.', topic('cool'), '.'],
+		['#cool#', '#cool#'],
+		['hello #cool#', 'hello #cool#'],
+		['#cool.#', topic('cool'), '.#'],
+		['hello #cool hello', 'hello ', topic('cool'), ' hello'],
+		['#abc #def', topic('abc'), ' ', topic('def')],
+		// keycap emoji, which start with a number sign
+		['#\ufe0f\u20e3', '#\ufe0f\u20e3'],
+		['#\u20e3', '#\u20e3'],
+	]);
+});
+
+describe('cashtags', () => {
+	cases([
+		['$AAPL', cashtag('AAPL')],
+		['＄AAPL', cashtag('AAPL')],
+		['$aapl', cashtag('aapl')],
+		['$DOGE2', cashtag('DOGE2')],
+		['$LONGNAME', cashtag('LONGNAME')],
+		['$LONGNAMES', '$LONGNAMES'],
+		['$123', '$123'],
+		['hello$AAPL', 'hello$AAPL'],
+		['hello($AAPL', 'hello(', cashtag('AAPL')],
+		['$AAPL.', cashtag('AAPL'), '.'],
+		['$AAPL$', '$AAPL$'],
+		['hello $AAPL$', 'hello $AAPL$'],
+		['$AAPL.$', cashtag('AAPL'), '.$'],
+		['hello $AAPL hello', 'hello ', cashtag('AAPL'), ' hello'],
+		['$AAPL $MSFT', cashtag('AAPL'), ' ', cashtag('MSFT')],
+	]);
+});
+
+describe('emotes', () => {
+	cases([
+		[':foo:', emote('foo')],
+		[':foo::bar:', emote('foo'), emote('bar')],
+		[':foo-bar_1:', emote('foo-bar_1')],
+		[':foo bar:', ':foo bar:'],
+		[':::', ':::'],
+		['::::', '::::'],
+	]);
+});
+
+describe('autolinks', () => {
+	cases([
+		['https://example.com', autolink('https://example.com')],
+		['http://example.com', autolink('http://example.com')],
+		['https://', 'https://'],
+		['https://example.com/.', autolink('https://example.com/'), '.'],
+		['https://example.com/,;.', autolink('https://example.com/'), ',;.'],
+		['https://example.com/.)', autolink('https://example.com/.'), ')'],
+		['https://example.com/.))', autolink('https://example.com/.)'), ')'],
+		['https://foo.com/thing_cool)', autolink('https://foo.com/thing_cool'), ')'],
+		['https://foo.com/thing_(cool)', autolink('https://foo.com/thing_(cool)')],
+		['abchttps://example.com/', 'abc', autolink('https://example.com/')],
+		['https://example.com/commit/\ncaaa495', autolink('https://example.com/commit/'), '\ncaaa495'],
+	]);
+});
+
+describe('links', () => {
+	cases([
+		['[abc](https://google.com)', link('https://google.com', 'abc')],
+		['[abc](a.co)[def](b.co)', link('a.co', 'abc'), link('b.co', 'def')],
+		['[abc[def](example.com)', '[abc', link('example.com', 'def')],
+		['[abc]def](example.com)', link('example.com', 'abc]def')],
+		['[abc[]def](example.com)', link('example.com', 'abc[]def')],
+		['[**mixed** formatting](example.com)', link('example.com', strong('mixed'), ' formatting')],
+		['[abc]', '[abc]'],
+		['[abc](a b)', '[abc](a b)'],
+		// titles are accepted, but not exposed
+		['[abc](a.co "title")', link('a.co', 'abc')],
+		["[abc](a.co 'title')", link('a.co', 'abc')],
+		['[abc]( <a.co> )', link('a.co', 'abc')],
+		['[abc](a.co/(b))', link('a.co/(b)', 'abc')],
+		// only escaped punctuation is unescaped
+		['[abc](a.co/\\)\\_\\b)', link('a.co/)_\\b', 'abc')],
+	]);
+});
+
+describe('delete', () => {
+	cases([
+		['~~strike~~', del('strike')],
+		['~strike~', '~strike~'],
+		['~~', '~~'],
+		['~~~~', '~~~~'],
+		['~~ ~~', del(' ')],
+		['foo~~bar~~', 'foo', del('bar')],
+		['~~ strike~~', del(' strike')],
+		['~~~strike~~', del('~strike')],
+		['~~strike~~~', del('strike'), '~'],
+		[
+			'hello ~~@alice.bsky.social~~ @bob.bsky.social!',
+			'hello ',
+			del(mention('alice.bsky.social')),
+			' ',
+			mention('bob.bsky.social'),
+			'!',
+		],
+	]);
+});
+
+describe('emphasis and strong', () => {
+	cases([
+		['*a*', em('a')],
+		['**a**', strong('a')],
+		['***a***', em(strong('a'))],
+		['***a** but then not*', em(strong('a'), ' but then not')],
+		['*a **b***', em('a ', strong('b'))],
+		['**a *b***', strong('a ', em('b'))],
+		['foo*bar*', 'foo', em('bar')],
+		['foo*bar*buzz', 'foo', em('bar'), 'buzz'],
+		['foo*bar *', 'foo*bar *'],
+		['***foo**', strong('*foo')],
+		['**foo***', strong('foo*')],
+		['* *', '* *'],
+		['****', '****'],
+		['hello **world**!', 'hello ', strong('world'), '!'],
+	]);
+});
+
+// unlike asterisks, underscores need a word boundary, and allow whitespace next to them
+describe('emphasis and underline', () => {
+	cases([
+		['_a_', em('a')],
+		['__a__', underline('a')],
+		['___a___', em(underline('a'))],
+		['___a__ but then not_', em(underline('a'), ' but then not')],
+		['_a __b___', em('a ', underline('b'))],
+		['__a _b___', underline('a ', em('b'))],
+		['foo_bar_', 'foo', em('bar')],
+		['foo__bar__', 'foo', underline('bar')],
+		['foo_bar_buzz', 'foo_bar_buzz'],
+		['foo_bar _', 'foo', em('bar ')],
+		['_ _', em(' ')],
+		['__ __', underline(' ')],
+		['__', '__'],
+		['____', '____'],
+		['\\__a__', escape('_'), '_a__'],
+		['foo\\__bar__', 'foo', escape('_'), '_bar__'],
+	]);
+});
+
+describe('code', () => {
+	cases([
+		['`code`', code('code')],
+		['``code``', code('code')],
+		['````foo`bar````', code('foo`bar')],
+		['``a`', '``a`'],
+		['`a``', '`a``'],
+		['`**a** @bsky.app`', code('**a** @bsky.app')],
+		// padding is only dropped where it separates a backtick from the fence
+		['`` `a` ``', code('`a`')],
+		['` a `', code(' a ')],
+	]);
+});
+
+it('never loses text on arbitrary markup', () => {
+	const pieces = [
+		...'* _ ~ ` [ ] ( ) \\ : \n " < > a b 1'.split(' '),
+		' ',
+		'**',
+		'__',
+		'~~',
+		'```',
+		'](',
+		'@a.co',
+		'#b',
+		'$C',
+		'https://d.e',
+		'🦋',
+	];
+
+	// a fixed linear congruential generator, so that a failure can be reproduced
+	let seed = 1;
+	const next = (max: number): number => {
+		seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+		return (seed >>> 16) % max;
+	};
+
+	for (let i = 0; i < 1_000; i++) {
+		const source = Array.from({ length: 1 + next(24) }, () => pieces[next(pieces.length)]!).join('');
+
+		expectLossless(tokenize(source), source);
 	}
 });
+
+// #region pathological inputs
+
+const measureDepth = (tokens: Token[]): number => {
+	return Math.max(0, ...tokens.map((token) => ('children' in token ? 1 + measureDepth(token.children) : 0)));
+};
+
+const measureTime = (source: string): number => {
+	let fastest = Infinity;
+	for (let i = 0; i < 5; i++) {
+		const start = performance.now();
+		tokenize(source);
+		fastest = Math.min(fastest, performance.now() - start);
+	}
+
+	return fastest;
+};
+
+/** measures how many times longer parsing takes when the input grows eightfold */
+const measureGrowth = (generate: (n: number) => string): number => {
+	const small = generate(500);
+	const large = generate(4_000);
+
+	// the first runs of a pattern include compiling it
+	measureTime(small);
+
+	return measureTime(large) / measureTime(small);
+};
+
+interface PathologicalInput {
+	name: string;
+	/** whether it parses to a single text token */
+	isText?: boolean;
+	/** type of token which looks like it's there, but is never closed */
+	absent?: Token['type'];
+	generate: (n: number) => string;
+}
+
+describe('pathological inputs', () => {
+	const inputs: PathologicalInput[] = [
+		{ name: 'unclosed asterisks', isText: true, generate: (n) => '*'.repeat(n) + 'x' },
+		{ name: 'unclosed underscores', isText: true, generate: (n) => '_'.repeat(n) + 'x' },
+		{ name: 'underscores only', isText: true, generate: (n) => '_'.repeat(n) },
+		{ name: 'unclosed delete with spaces', isText: true, generate: (n) => '~~' + ' '.repeat(n) + 'x' },
+		{ name: 'unclosed brackets', isText: true, generate: (n) => '['.repeat(n) + '[a]'.repeat(n) },
+		{ name: 'closing brackets', isText: true, generate: (n) => '[' + ']'.repeat(n) + 'x' },
+		{ name: 'unclosed link titles', isText: true, generate: (n) => '[a](u "'.repeat(n) },
+		{ name: 'unclosed backticks', isText: true, generate: (n) => '`'.repeat(n) + 'a' },
+		{ name: 'escaped parentheses in a link', absent: 'link', generate: (n) => '[x](' + '(\\)'.repeat(n) },
+		{
+			name: 'escaped parentheses with text in a link',
+			absent: 'link',
+			generate: (n) => '[x](' + '(a\\)'.repeat(n),
+		},
+		{ name: 'escaped backticks', absent: 'code', generate: (n) => '`>' + '\\``'.repeat(n) },
+		{ name: 'nested asterisks', generate: (n) => '*'.repeat(n) + 'a' + '*'.repeat(n) },
+		{ name: 'nested links', generate: (n) => '['.repeat(n) + 'a' + '](u)'.repeat(n) },
+	];
+
+	// linear parsing takes 8 times as long, and quadratic parsing 64 times
+	it.each(inputs)('parses $name in linear time', ({ generate }) => {
+		expect(measureGrowth(generate)).toBeLessThan(24);
+	});
+
+	it.each(inputs)('keeps $name intact', ({ isText, absent, generate }) => {
+		const source = generate(100);
+		const tokens = tokenize(source);
+
+		expectLossless(tokens, source);
+		if (isText) {
+			expect(tokens.map(compact)).toEqual([source]);
+		}
+		if (absent !== undefined) {
+			expect(tokens.map((token) => token.type)).not.toContain(absent);
+		}
+	});
+
+	it('limits nesting', () => {
+		expect(measureDepth(tokenize('*'.repeat(200) + 'a' + '*'.repeat(200)))).toBe(32);
+		expect(measureDepth(tokenize('['.repeat(200) + 'a' + '](u)'.repeat(200)))).toBeLessThanOrEqual(32);
+	});
+});
+
+// #endregion

@@ -1,6 +1,6 @@
-import { parse } from '@atcute/lexicons';
+import { is, parse } from '@atcute/lexicons';
 
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { AppBskyFeedDefs, AppBskyFeedPost } from './lexicons/index.ts';
 
@@ -43,7 +43,12 @@ describe('app.bsky.feed.post', () => {
 			text: 'angel mode',
 		};
 
-		parse(AppBskyFeedPost.mainSchema, record);
+		expect(parse(AppBskyFeedPost.mainSchema, record)).toEqual(record);
+
+		// the limit is 300 graphemes
+		expect(is(AppBskyFeedPost.mainSchema, { ...record, text: 'a'.repeat(300) })).toBe(true);
+		expect(is(AppBskyFeedPost.mainSchema, { ...record, text: 'a'.repeat(301) })).toBe(false);
+		expect(is(AppBskyFeedPost.mainSchema, { ...record, createdAt: undefined })).toBe(false);
 	});
 });
 
@@ -130,6 +135,9 @@ describe('app.bsky.feed.defs', () => {
 			threadContext: {},
 		};
 
-		parse(AppBskyFeedDefs.threadViewPostSchema, thread);
+		expect(parse(AppBskyFeedDefs.threadViewPostSchema, thread)).toEqual(thread);
+		expect(is(AppBskyFeedDefs.threadViewPostSchema, { ...thread, post: { ...thread.post, cid: 'x' } })).toBe(
+			false,
+		);
 	});
 });

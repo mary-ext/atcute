@@ -1,7 +1,7 @@
-import type { AppBskyActorDefs, AppBskyEmbedRecord } from '@atcute/bluesky';
+import type { AppBskyActorDefs, AppBskyEmbedRecord, AppBskyRichtextFacet } from '@atcute/bluesky';
 import type { $type, ResourceUri } from '@atcute/lexicons';
 
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 import * as m from '../_test-util/mock.ts';
 import { summarizeDecision } from '../_test-util/summarize.ts';
@@ -22,6 +22,26 @@ import {
 } from '../index.ts';
 
 const FAKE_FOLLOW = 'at://did:web:alice.test/app.bsky.graph.follow/fake' as ResourceUri;
+
+const bob = m.profileView({ handle: 'bob.test' });
+const carla = m.profileView({ handle: 'carla.test' });
+const followed = m.actorViewerState({ following: FAKE_FOLLOW });
+const followedBob = m.profileView({ handle: 'bob.test', viewer: followed });
+
+const postBy = (
+	author: ReturnType<typeof m.profileView>,
+	{
+		embed,
+		...record
+	}: Omit<Partial<Parameters<typeof m.post>[0]>, 'embed'> & {
+		embed?: Parameters<typeof m.postView>[0]['embed'];
+	},
+) => m.postView({ record: m.post({ text: 'look', ...record }), author, embed });
+
+/** bob posting an embed that hasn't been hydrated by the AppView */
+const postWithRawEmbed = (embed: Parameters<typeof m.post>[0]['embed']) => {
+	return m.postView({ record: m.post({ text: 'look', embed }), author: bob });
+};
 
 const ctxWithWord = (
 	value: string,
@@ -178,13 +198,8 @@ describe('interpretKeywordFilters and matchKeywordFilters', () => {
 		expect(matchKeywordFilters([future], { text: 'a spoiler appears' })).toBe(future);
 		expect(matchKeywordFilters([inert], { text: 'a spoiler appears', tags: ['spoiler'] })).toBeNull();
 
-		const followed = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
-		});
-		const unfollowed = m.profileView({ handle: 'carla.test' });
-		expect(matchKeywordFilters([noFollow], { text: 'a spoiler appears', actor: followed })).toBeNull();
-		expect(matchKeywordFilters([noFollow], { text: 'a spoiler appears', actor: unfollowed })).toBe(noFollow);
+		expect(matchKeywordFilters([noFollow], { text: 'a spoiler appears', actor: followedBob })).toBeNull();
+		expect(matchKeywordFilters([noFollow], { text: 'a spoiler appears', actor: carla })).toBe(noFollow);
 
 		// returns first matching filter in order
 		expect(matchKeywordFilters([expired, future, noFollow], { text: 'a spoiler appears' })).toBe(future);
@@ -213,7 +228,7 @@ describe('withKeywordFilters on posts', () => {
 	it('filters and covers matching post text with Mute priority, filter name, and post URI as subject', () => {
 		const post = m.postView({
 			record: m.post({ text: 'big spoiler ahead' }),
-			author: m.profileView({ handle: 'bob.test' }),
+			author: bob,
 		});
 
 		const decision = moderatePost(post, ctxWithWord('spoiler'));
@@ -237,7 +252,7 @@ describe('withKeywordFilters on posts', () => {
 			author: self,
 			embed: m.embedRecordView({
 				record: m.post({ text: 'quoted spoiler' }),
-				author: m.profileView({ handle: 'bob.test' }),
+				author: bob,
 			}),
 		});
 
@@ -245,10 +260,6 @@ describe('withKeywordFilters on posts', () => {
 	});
 
 	it('honors expiry and mixed exclude-following / all filters on post authors', () => {
-		const followedBob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
-		});
 		const post = m.postView({ record: m.post({ text: 'alpha beta' }), author: followedBob });
 
 		expect(moderatePost(post, ctxWithWord('alpha', { expiresAt: '2000-01-01T00:00:00.000Z' }))).toHaveLength(
@@ -280,140 +291,64 @@ describe('withKeywordFilters on posts', () => {
 	});
 
 	it('matches outline tags and facet hashtags, including facets with multiple and non-tag features', () => {
-		const bob = m.profileView({ handle: 'bob.test' });
 		const ctx = ctxWithWord('spoiler', { targets: ['tag'] });
+		const facet: AppBskyRichtextFacet.Main = {
+			index: { byteStart: 3, byteEnd: 11 },
+			features: [
+				{ $type: 'app.bsky.richtext.facet#link', uri: 'https://example.com' },
+				{ $type: 'app.bsky.richtext.facet#tag', tag: 'other' },
+				{ $type: 'app.bsky.richtext.facet#tag', tag: 'spoiler' },
+			],
+		};
 
-		const tagged = m.postView({
-			record: m.post({ text: 'hi', tags: ['spoiler'] }),
-			author: bob,
-		});
-		const faceted = m.postView({
-			record: m.post({
-				text: 'hi #spoiler',
-				facets: [
-					{
-						index: { byteStart: 3, byteEnd: 11 },
-						features: [
-							{ $type: 'app.bsky.richtext.facet#link', uri: 'https://example.com' },
-							{ $type: 'app.bsky.richtext.facet#tag', tag: 'other' },
-							{ $type: 'app.bsky.richtext.facet#tag', tag: 'spoiler' },
-						],
-					},
-				],
-			}),
-			author: bob,
-		});
-
-		expect(moderatePost(tagged, ctx)).toHaveLength(1);
-		expect(moderatePost(faceted, ctx)).toHaveLength(1);
+		expect(moderatePost(postBy(bob, { tags: ['spoiler'] }), ctx)).toHaveLength(1);
+		expect(moderatePost(postBy(bob, { text: 'hi #spoiler', facets: [facet] }), ctx)).toHaveLength(1);
 	});
 
-	it('matches hydrated and raw media embeds (images, gallery, video, external, recordWithMedia)', () => {
-		const ctx = ctxWithWord('spoiler');
-		const tagOnlyCtx = ctxWithWord('spoiler', { targets: ['tag'] });
-		const bob = m.profileView({ handle: 'bob.test' });
-
-		const hydratedPosts = [
-			m.postView({
-				record: m.post({ text: 'look' }),
-				author: bob,
-				embed: m.imagesEmbedView({ alts: ['cat', 'spoiler alert'] }),
-			}),
-			m.postView({
-				record: m.post({ text: 'look' }),
-				author: bob,
-				embed: m.galleryEmbedView({ alts: ['cat', 'spoiler alert'] }),
-			}),
-			m.postView({
-				record: m.post({ text: 'look' }),
-				author: bob,
-				embed: m.videoEmbedView({ alt: 'spoiler clip' }),
-			}),
-			m.postView({
-				record: m.post({ text: 'look' }),
-				author: bob,
-				embed: m.externalEmbedView({ title: 'clean', description: 'contains spoiler' }),
-			}),
-			m.postView({
-				record: m.post({ text: 'look' }),
-				author: bob,
+	it.each([
+		['images', postBy(bob, { embed: m.imagesEmbedView({ alts: ['cat', 'spoiler alert'] }) })],
+		['a gallery', postBy(bob, { embed: m.galleryEmbedView({ alts: ['cat', 'spoiler alert'] }) })],
+		['a video', postBy(bob, { embed: m.videoEmbedView({ alt: 'spoiler clip' }) })],
+		['a link', postBy(bob, { embed: m.externalEmbedView({ title: 'clean', description: 'a spoiler' }) })],
+		[
+			'media next to a record',
+			postBy(bob, {
 				embed: m.embedRecordWithMediaView({
 					record: m.embedRecordView({ record: m.post({ text: 'clean' }), author: bob }),
-					media: m.galleryEmbedView({ alts: ['spoiler in recordWithMedia'] }),
+					media: m.galleryEmbedView({ alts: ['a spoiler'] }),
 				}),
 			}),
-		];
-
-		for (const post of hydratedPosts) {
-			expect(moderatePost(post, ctx)).toHaveLength(1);
-			expect(moderatePost(post, tagOnlyCtx)).toHaveLength(0);
-		}
-
-		// raw embeds when hydrated post.embed is absent
-		const rawPosts = [
-			m.postView({
-				record: m.post({ text: 'look', embed: m.rawImagesEmbed({ alts: ['spoiler raw image'] }) }),
-				author: bob,
-			}),
-			m.postView({
-				record: m.post({ text: 'look', embed: m.rawGalleryEmbed({ alts: ['spoiler raw gallery'] }) }),
-				author: bob,
-			}),
-			m.postView({
-				record: m.post({ text: 'look', embed: m.rawVideoEmbed({ alt: 'spoiler raw video' }) }),
-				author: bob,
-			}),
-			m.postView({
-				record: m.post({
-					text: 'look',
-					embed: m.rawExternalEmbed({ title: 'clean', description: 'spoiler raw link' }),
+		],
+		['raw images', postWithRawEmbed(m.rawImagesEmbed({ alts: ['a spoiler'] }))],
+		['a raw gallery', postWithRawEmbed(m.rawGalleryEmbed({ alts: ['a spoiler'] }))],
+		['a raw video', postWithRawEmbed(m.rawVideoEmbed({ alt: 'a spoiler' }))],
+		['a raw link', postWithRawEmbed(m.rawExternalEmbed({ title: 'clean', description: 'a spoiler' }))],
+		[
+			'raw media next to a record',
+			postWithRawEmbed(
+				m.rawRecordWithMediaEmbed({
+					uri: 'at://did:web:carla.test/app.bsky.feed.post/1',
+					media: m.rawGalleryEmbed({ alts: ['a spoiler'] }),
 				}),
-				author: bob,
-			}),
-			m.postView({
-				record: m.post({
-					text: 'look',
-					embed: m.rawRecordWithMediaEmbed({
-						uri: 'at://did:web:carla.test/app.bsky.feed.post/1',
-						media: m.rawGalleryEmbed({ alts: ['spoiler raw rwm gallery'] }),
-					}),
-				}),
-				author: bob,
-			}),
-		];
-
-		for (const post of rawPosts) {
-			expect(moderatePost(post, ctx)).toHaveLength(1);
-		}
-
-		// clean media / video without alt do not match
-		expect(
-			moderatePost(
-				m.postView({
-					record: m.post({ text: 'look' }),
-					author: bob,
-					embed: m.galleryEmbedView({ alts: ['cat', ''] }),
-				}),
-				ctx,
 			),
-		).toHaveLength(0);
-		expect(
-			moderatePost(
-				m.postView({
-					record: m.post({ text: 'look' }),
-					author: bob,
-					embed: m.videoEmbedView({}),
-				}),
-				ctx,
-			),
-		).toHaveLength(0);
+		],
+	])('matches the content of %s', (_name, post) => {
+		expect(moderatePost(post, ctxWithWord('spoiler'))).toHaveLength(1);
+		expect(moderatePost(post, ctxWithWord('spoiler', { targets: ['tag'] }))).toHaveLength(0);
+		expect(moderatePost(post, ctxWithWord('undefined'))).toHaveLength(0);
+	});
+
+	it('does not match "undefined" in a video without alt text', () => {
+		const post = postBy(bob, { embed: m.videoEmbedView({}) });
+
+		expect(moderatePost(post, ctxWithWord('undefined'))).toHaveLength(0);
 	});
 
 	it('falls back to hydrated media when post.record is not an app.bsky.feed.post', () => {
 		const post = {
 			...m.postView({
 				record: m.post({ text: 'unused' }),
-				author: m.profileView({ handle: 'bob.test' }),
+				author: bob,
 				embed: m.imagesEmbedView({ alts: ['spoiler alt'] }),
 			}),
 			record: { $type: 'com.example.other' },
@@ -422,178 +357,115 @@ describe('withKeywordFilters on posts', () => {
 		expect(moderatePost(post, ctxWithWord('spoiler'))).toHaveLength(1);
 	});
 
-	it('matches quoted post text, tags, hydrated embeds, and raw embeds without recursing into nested quotes', () => {
-		const bob = m.profileView({ handle: 'bob.test' });
-		const carla = m.profileView({ handle: 'carla.test' });
-
-		// hydrated gallery alt in quote
-		const quotedGallery = m.postView({
-			record: m.post({ text: 'check this out' }),
-			author: bob,
-			embed: m.embedRecordView({
-				record: m.post({ text: 'nothing here' }),
+	it.each([
+		[
+			'text next to media',
+			m.embedRecordWithMediaView({
+				record: m.embedRecordView({ record: m.post({ text: 'quoted spoiler' }), author: carla }),
+				media: m.imagesEmbedView({ alts: ['clean'] }),
+			}),
+		],
+		['tags', m.embedRecordView({ record: m.post({ text: 'clean', tags: ['spoiler'] }), author: carla })],
+		[
+			'hydrated embeds',
+			m.embedRecordView({
+				record: m.post({ text: 'clean' }),
 				author: carla,
 				embeds: [m.galleryEmbedView({ alts: ['spoiler alert'] })],
 			}),
-		});
-		expect(summarizeDecision(moderatePost(quotedGallery, ctxWithWord('spoiler')))).toEqual({
-			content: { filter: true, cover: 'always' },
-		});
-
-		// quoted post inside recordWithMedia#view
-		const quotedInRwm = m.postView({
-			record: m.post({ text: 'check this out' }),
-			author: bob,
-			embed: m.embedRecordWithMediaView({
-				record: m.embedRecordView({
-					record: m.post({ text: 'quoted spoiler' }),
-					author: carla,
-				}),
-				media: m.imagesEmbedView({ alts: ['clean'] }),
-			}),
-		});
-		expect(moderatePost(quotedInRwm, ctxWithWord('spoiler'))).toHaveLength(1);
-
-		// raw embed fallback on quoted post (including recordWithMedia)
-		const rawEmbedQuote = m.postView({
-			record: m.post({ text: 'look' }),
-			author: bob,
-			embed: m.embedRecordView({
+		],
+		[
+			'raw embeds',
+			m.embedRecordView({
 				record: m.post({
-					text: 'clean text',
+					text: 'clean',
 					embed: m.rawRecordWithMediaEmbed({
 						uri: 'at://did:web:dan.test/app.bsky.feed.post/inner',
-						media: m.rawGalleryEmbed({ alts: ['spoiler in raw quoted rwm'] }),
+						media: m.rawGalleryEmbed({ alts: ['a spoiler'] }),
 					}),
 				}),
 				author: carla,
 			}),
+		],
+	])('matches the %s of a quoted post', (_name, embed) => {
+		expect(summarizeDecision(moderatePost(postBy(bob, { embed }), ctxWithWord('spoiler')))).toEqual({
+			content: { filter: true, cover: 'always' },
 		});
-		expect(moderatePost(rawEmbedQuote, ctxWithWord('spoiler'))).toHaveLength(1);
+	});
 
-		// raw embed fallback when passing quoted ViewRecord directly to moderatePost
-		const quoted = m.embedRecordView({
-			record: m.post({
-				text: 'clean text',
-				embed: m.rawExternalEmbed({ title: 'spoiler headline' }),
-			}),
+	it('matches raw embeds of a quoted post that is moderated directly', () => {
+		const { record: quoted } = m.embedRecordView({
+			record: m.post({ text: 'clean text', embed: m.rawExternalEmbed({ title: 'spoiler headline' }) }),
 			author: bob,
-		}).record;
-		if (quoted.$type !== 'app.bsky.embed.record#viewRecord') {
-			throw new Error('expected viewRecord');
-		}
+		});
+		assert(quoted.$type === 'app.bsky.embed.record#viewRecord');
+
 		expect(moderatePost(quoted, ctxWithWord('spoiler'))).toHaveLength(1);
+	});
 
-		// does not recurse into nested quotes
-		const nestedQuote = m.postView({
-			record: m.post({ text: 'outer' }),
-			author: bob,
-			embed: m.embedRecordView({
-				record: m.post({ text: 'middle' }),
-				author: carla,
-				embeds: [
-					m.embedRecordView({
-						record: m.post({ text: 'inner spoiler' }),
-						author: m.profileView({ handle: 'dan.test' }),
-					}),
-				],
-			}),
+	it('does not match quotes inside of a quoted post', () => {
+		const inner = m.embedRecordView({ record: m.post({ text: 'inner spoiler' }), author: carla });
+		const post = postBy(bob, {
+			embed: m.embedRecordView({ record: m.post({ text: 'middle' }), author: carla, embeds: [inner] }),
 		});
-		expect(moderatePost(nestedQuote, ctxWithWord('spoiler'))).toHaveLength(0);
+
+		expect(moderatePost(post, ctxWithWord('spoiler'))).toHaveLength(0);
 	});
 
 	it('evaluates exclude-following against the quoted author for quoted embeds', () => {
 		const ctx = ctxWithWord('spoiler', { actorTarget: 'exclude-following' });
-		const followed = m.actorViewerState({ following: FAKE_FOLLOW });
+		const quote = (author: typeof bob, quotedAuthor: typeof bob) => {
+			const embeds = [m.externalEmbedView({ title: 'spoiler alert' })];
 
-		const makeQuote = (quotedFollowed: boolean) =>
-			m.postView({
-				record: m.post({ text: 'check this out' }),
-				author: m.profileView({
-					handle: 'bob.test',
-					viewer: quotedFollowed ? undefined : followed,
-				}),
-				embed: m.embedRecordView({
-					record: m.post({ text: 'nothing here' }),
-					author: m.profileView({
-						handle: 'carla.test',
-						viewer: quotedFollowed ? followed : undefined,
-					}),
-					embeds: [m.externalEmbedView({ title: 'spoiler alert' })],
-				}),
+			return postBy(author, {
+				embed: m.embedRecordView({ record: m.post({ text: 'clean' }), author: quotedAuthor, embeds }),
 			});
-
-		expect(moderatePost(makeQuote(false), ctx)).toHaveLength(1);
-		expect(moderatePost(makeQuote(true), ctx)).toHaveLength(0);
-	});
-
-	it('matches embedded feed generator, list, and starter pack metadata, honoring exclude-following and tag-only filters', () => {
-		const contentCtx = ctxWithWord('spoiler');
-		const excludeFollowingCtx = ctxWithWord('spoiler', { actorTarget: 'exclude-following' });
-		const tagOnlyCtx = ctxWithWord('spoiler', { targets: ['tag'] });
-		const bob = m.profileView({ handle: 'bob.test' });
-
-		const makeEmbeds = (creatorFollowed: boolean) => {
-			const creator = m.profileView({
-				handle: 'carla.test',
-				viewer: creatorFollowed ? m.actorViewerState({ following: FAKE_FOLLOW }) : undefined,
-			});
-
-			return [
-				m.postView({
-					record: m.post({ text: 'hi' }),
-					author: bob,
-					embed: {
-						$type: 'app.bsky.embed.record#view',
-						record: {
-							$type: 'app.bsky.feed.defs#generatorView',
-							...m.feedGeneratorView({ creator, displayName: 'Clean', description: 'Spoiler Feed' }),
-						},
-					},
-				}),
-				m.postView({
-					record: m.post({ text: 'hi' }),
-					author: bob,
-					embed: {
-						$type: 'app.bsky.embed.record#view',
-						record: {
-							$type: 'app.bsky.graph.defs#listView',
-							...m.listView({ creator, name: 'Clean', description: 'Spoiler List' }),
-						},
-					},
-				}),
-				m.postView({
-					record: m.post({ text: 'hi' }),
-					author: bob,
-					embed: {
-						$type: 'app.bsky.embed.record#view',
-						record: {
-							$type: 'app.bsky.graph.defs#starterPackViewBasic',
-							...m.starterPackViewBasic({ creator, name: 'Clean', description: 'Spoiler Pack' }),
-						},
-					},
-				}),
-			];
 		};
+		const followedCarla = m.profileView({ handle: 'carla.test', viewer: followed });
 
-		for (const post of makeEmbeds(false)) {
-			expect(moderatePost(post, contentCtx)).toHaveLength(1);
-			expect(moderatePost(post, excludeFollowingCtx)).toHaveLength(1);
-			expect(moderatePost(post, tagOnlyCtx)).toHaveLength(0);
-		}
-		for (const post of makeEmbeds(true)) {
-			expect(moderatePost(post, excludeFollowingCtx)).toHaveLength(0);
-		}
+		expect(moderatePost(quote(followedBob, carla), ctx)).toHaveLength(1);
+		expect(moderatePost(quote(bob, followedCarla), ctx)).toHaveLength(0);
 	});
 
-	it('ignores non-post, non-starterpack, blocked, detached, and not-found embedded records without matching "undefined"', () => {
-		const bob = m.profileView({ handle: 'bob.test' });
-		const carla = m.profileView({ handle: 'carla.test' });
+	it.each<[name: string, create: (creator: typeof bob) => AppBskyEmbedRecord.View['record']]>([
+		[
+			'feed generator',
+			(creator) => ({
+				$type: 'app.bsky.feed.defs#generatorView',
+				...m.feedGeneratorView({ creator, displayName: 'Clean', description: 'Spoiler Feed' }),
+			}),
+		],
+		[
+			'list',
+			(creator) => ({
+				$type: 'app.bsky.graph.defs#listView',
+				...m.listView({ creator, name: 'Clean', description: 'Spoiler List' }),
+			}),
+		],
+		[
+			'starter pack',
+			(creator) => ({
+				$type: 'app.bsky.graph.defs#starterPackViewBasic',
+				...m.starterPackViewBasic({ creator, name: 'Clean', description: 'Spoiler Pack' }),
+			}),
+		],
+	])('matches the description of an embedded %s, unless its creator is excluded', (_name, create) => {
+		const embedding = (creator: typeof bob) => {
+			return postBy(bob, { embed: { $type: 'app.bsky.embed.record#view', record: create(creator) } });
+		};
+		const byFollowed = embedding(m.profileView({ handle: 'carla.test', viewer: followed }));
+		const excludeFollowing = ctxWithWord('spoiler', { actorTarget: 'exclude-following' });
 
-		const nonPostQuote = m.postView({
-			record: m.post({ text: 'check this out' }),
-			author: bob,
-			embed: {
+		expect(moderatePost(embedding(carla), ctxWithWord('spoiler'))).toHaveLength(1);
+		expect(moderatePost(embedding(carla), ctxWithWord('spoiler', { targets: ['tag'] }))).toHaveLength(0);
+		expect(moderatePost(embedding(carla), excludeFollowing)).toHaveLength(1);
+		expect(moderatePost(byFollowed, excludeFollowing)).toHaveLength(0);
+	});
+
+	it.each<[name: string, embed: $type.enforce<AppBskyEmbedRecord.View>]>([
+		[
+			'a record that is not a post',
+			{
 				$type: 'app.bsky.embed.record#view',
 				record: {
 					$type: 'app.bsky.embed.record#viewRecord',
@@ -604,11 +476,10 @@ describe('withKeywordFilters on posts', () => {
 					indexedAt: m.FAKE_TIMESTAMP,
 				},
 			},
-		});
-		const nonStarterPackRecord = m.postView({
-			record: m.post({ text: 'check this out' }),
-			author: bob,
-			embed: {
+		],
+		[
+			'a starter pack with another record',
+			{
 				$type: 'app.bsky.embed.record#view',
 				record: {
 					$type: 'app.bsky.graph.defs#starterPackViewBasic',
@@ -616,26 +487,12 @@ describe('withKeywordFilters on posts', () => {
 					record: { $type: 'com.example.other' },
 				},
 			},
-		});
-		const blockedQuote = m.postView({
-			record: m.post({ text: 'check' }),
-			author: bob,
-			embed: m.embedRecordBlockedView({ did: carla.did }),
-		});
-		const detachedQuote = m.postView({
-			record: m.post({ text: 'check' }),
-			author: bob,
-			embed: m.embedRecordDetachedView({ uri: 'at://did:web:carla.test/app.bsky.feed.post/1' }),
-		});
-		const notFoundQuote = m.postView({
-			record: m.post({ text: 'check' }),
-			author: bob,
-			embed: m.embedRecordNotFoundView({ uri: 'at://did:web:carla.test/app.bsky.feed.post/1' }),
-		});
-
-		for (const post of [nonPostQuote, nonStarterPackRecord, blockedQuote, detachedQuote, notFoundQuote]) {
-			expect(moderatePost(post, ctxWithWord('undefined'))).toHaveLength(0);
-		}
+		],
+		['a blocked quote', m.embedRecordBlockedView({ did: carla.did })],
+		['a detached quote', m.embedRecordDetachedView({ uri: 'at://did:web:carla.test/app.bsky.feed.post/1' })],
+		['a missing quote', m.embedRecordNotFoundView({ uri: 'at://did:web:carla.test/app.bsky.feed.post/1' })],
+	])('does not match "undefined" in %s', (_name, embed) => {
+		expect(moderatePost(postBy(bob, { embed }), ctxWithWord('undefined'))).toHaveLength(0);
 	});
 });
 
@@ -658,7 +515,7 @@ describe('withKeywordFilters on external views', () => {
 		{ $type: 'app.bsky.embed.external#viewLivestream', ...base, active: true },
 	];
 
-	it.each(views)('matches title and description on $type with the view URI as subject', (view) => {
+	it.each(views)('matches title and description on $$type with the view URI as subject', (view) => {
 		const ctx = ctxWithWord('spoiler');
 
 		expect(moderateExternalView(view, ctx)).toHaveLength(0);
@@ -699,17 +556,11 @@ describe('withKeywordFilters on external views', () => {
 	});
 
 	it('honors exclude-following for the owner only, viewer ownership even without associatedProfiles, expiry, and tag-only filters', () => {
-		const bob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
-		});
-		const carla = m.profileView({ handle: 'carla.test' });
-
 		// followed owner is exempted
 		const fromFollowed = m.externalEmbedView({
 			title: 'spoiler review',
 			associatedRefs: [m.strongRef({ uri: `at://${bob.did}/site.standard.document/1` })],
-			associatedProfiles: [carla, bob],
+			associatedProfiles: [carla, followedBob],
 		}).external;
 		expect(
 			moderateExternalView(fromFollowed, ctxWithWord('spoiler', { actorTarget: 'exclude-following' })),
@@ -720,7 +571,7 @@ describe('withKeywordFilters on external views', () => {
 		const fromUnfollowed = m.externalEmbedView({
 			title: 'spoiler review',
 			associatedRefs: [m.strongRef({ uri: `at://${carla.did}/site.standard.document/1` })],
-			associatedProfiles: [bob, carla],
+			associatedProfiles: [followedBob, carla],
 		}).external;
 		expect(
 			moderateExternalView(fromUnfollowed, ctxWithWord('spoiler', { actorTarget: 'exclude-following' })),
@@ -741,7 +592,6 @@ describe('withKeywordFilters on external views', () => {
 	});
 
 	it('does not match card text again when the embedding post already checks it', () => {
-		const bob = m.profileView({ handle: 'bob.test' });
 		const embed = m.externalEmbedView({ title: 'spoiler review' });
 		const post = m.postView({ record: m.post({ text: 'read this' }), author: bob, embed });
 		const quote: AppBskyEmbedRecord.ViewRecord = {
@@ -764,7 +614,7 @@ describe('withKeywordFilters on external views', () => {
 	it('still matches hydrated text and gallery alts that the embedding post does not check', () => {
 		const post = m.postView({
 			record: m.post({ text: 'look' }),
-			author: m.profileView({ handle: 'bob.test' }),
+			author: bob,
 			embed: m.externalEmbedView({ title: 'Photos', description: 'Trip' }),
 		});
 		const gallery: ExternalViewSubject = {
@@ -798,19 +648,13 @@ describe('withKeywordFilters on external views', () => {
 		}).external;
 		const record = m.post({ text: 'read this' });
 		const own = m.postView({ record, author: m.profileView({ handle: 'alice.test' }) });
-		const followed = m.postView({
-			record,
-			author: m.profileView({
-				handle: 'bob.test',
-				viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
-			}),
-		});
-		const unfollowed = m.postView({ record, author: m.profileView({ handle: 'bob.test' }) });
+		const byFollowed = m.postView({ record, author: followedBob });
+		const byUnfollowed = m.postView({ record, author: bob });
 		const excludeFollowing = ctxWithWord('spoiler', { actorTarget: 'exclude-following' });
 
 		expect(moderateExternalView(view, ctxWithWord('spoiler'), { post: own })).toHaveLength(0);
-		expect(moderateExternalView(view, excludeFollowing, { post: followed })).toHaveLength(0);
-		expect(moderateExternalView(view, excludeFollowing, { post: unfollowed })).toHaveLength(1);
+		expect(moderateExternalView(view, excludeFollowing, { post: byFollowed })).toHaveLength(0);
+		expect(moderateExternalView(view, excludeFollowing, { post: byUnfollowed })).toHaveLength(1);
 	});
 });
 
@@ -830,8 +674,6 @@ const notificationContext = (value: string, flags: number = KeywordFilterFlags.A
 };
 
 describe('withKeywordFilters on notifications', () => {
-	const bob = m.profileView({ handle: 'bob.test' });
-
 	it('ignores notifications unless enabled', () => {
 		const notification = m.replyNotification({ author: bob, record: m.post({ text: 'a spoiler' }) });
 
@@ -849,10 +691,7 @@ describe('withKeywordFilters on notifications', () => {
 			author: bob,
 			record: m.post({
 				text: 'hi',
-				embed: {
-					$type: 'app.bsky.embed.external',
-					external: { uri: 'https://example.com', title: 'spoiler review', description: '' },
-				},
+				embed: m.rawExternalEmbed({ title: 'spoiler review' }),
 			}),
 		});
 
@@ -868,16 +707,12 @@ describe('withKeywordFilters on notifications', () => {
 
 	it('honors exclude-following and viewer ownership', () => {
 		const record = m.post({ text: 'a spoiler' });
-		const followed = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ following: FAKE_FOLLOW }),
-		});
 		const ctx = notificationContext(
 			'spoiler',
 			KeywordFilterFlags.ApplyContent | KeywordFilterFlags.NoFollowing,
 		);
 
-		expect(moderateNotification(m.replyNotification({ author: followed, record }), ctx)).toHaveLength(0);
+		expect(moderateNotification(m.replyNotification({ author: followedBob, record }), ctx)).toHaveLength(0);
 		expect(moderateNotification(m.replyNotification({ author: bob, record }), ctx)).toHaveLength(1);
 		expect(
 			moderateNotification(

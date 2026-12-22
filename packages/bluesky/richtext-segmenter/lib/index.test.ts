@@ -1,164 +1,110 @@
 import type { AppBskyRichtextFacet } from '@atcute/bluesky';
 
-import { expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { type Facet, type RichtextSegment, segmentize } from './index.ts';
 
-it('does utf8 slicing', () => {
-	expect(
-		segmentize('one👨‍👩‍👧‍👧 two👨‍👩‍👧‍👧 three👨‍👩‍👧‍👧 ', [
-			{
-				index: { byteStart: 0, byteEnd: 28 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-			},
-			{
-				index: { byteStart: 29, byteEnd: 57 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-			},
-			{
-				index: { byteStart: 58, byteEnd: 88 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-			},
-		]),
-	).toEqual([
-		{
-			text: 'one👨‍👩‍👧‍👧',
-			features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-		},
-		{
-			text: ' ',
-			features: undefined,
-		},
-		{
-			text: 'two👨‍👩‍👧‍👧',
-			features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-		},
-		{
-			text: ' ',
-			features: undefined,
-		},
-		{
-			text: 'three👨‍👩‍👧‍👧',
-			features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-		},
-		{
-			text: ' ',
-			features: undefined,
-		},
-	]);
+const FAMILY = '👨‍👩‍👧‍👧';
+
+const facet = <F>(byteStart: number, byteEnd: number, ...features: F[]): Facet<F> => ({
+	index: { byteStart, byteEnd },
+	features,
 });
 
-it('does not allow end<start', () => {
-	expect(
-		segmentize('abcd', [
-			{
-				index: { byteEnd: 2, byteStart: 4 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-			},
-		]),
-	).toEqual([
-		{
-			text: 'abcd',
-			features: undefined,
-		},
-	]);
+describe('segmentize', () => {
+	it.each<[name: string, text: string, facets: Facet<string>[] | undefined, expected: [string, string[]?][]]>(
+		[
+			['undefined facets', 'hello', undefined, [['hello']]],
+			['no facets', 'hello', [], [['hello']]],
+			['empty text', '', [facet(0, 1, 'a')], []],
+			['a facet over the entire text', 'hello', [facet(0, 5, 'a')], [['hello', ['a']]]],
+			['a facet in the middle', 'hello', [facet(1, 3, 'a')], [['h'], ['el', ['a']], ['lo']]],
+			[
+				'adjacent facets',
+				'hello',
+				[facet(0, 2, 'a'), facet(2, 5, 'b')],
+				[
+					['he', ['a']],
+					['llo', ['b']],
+				],
+			],
+			['several features on a facet', 'hello', [facet(0, 5, 'a', 'b')], [['hello', ['a', 'b']]]],
+			['a facet without features', 'hello', [facet(1, 3)], [['hello']]],
+			['a facet that ends before it starts', 'abcd', [facet(4, 2, 'a')], [['abcd']]],
+			['a zero-length facet', 'hello', [facet(2, 2, 'a')], [['he'], ['llo']]],
+			['a facet past the end', 'hello', [facet(3, 99, 'a')], [['hel'], ['lo', ['a']]]],
+			['a facet that starts past the end', 'hello', [facet(9, 12, 'a')], [['hello']]],
+			// the second facet must not take characters past its own end
+			['a facet inside another', 'hello', [facet(0, 4, 'a'), facet(2, 4, 'b')], [['hell', ['a']], ['o']]],
+			[
+				'multi-byte characters',
+				`one${FAMILY} two${FAMILY} three${FAMILY} `,
+				[facet(0, 28, 'a'), facet(29, 57, 'b'), facet(58, 88, 'c')],
+				[[`one${FAMILY}`, ['a']], [' '], [`two${FAMILY}`, ['b']], [' '], [`three${FAMILY}`, ['c']], [' ']],
+			],
+			// a lone surrogate is encoded as U+FFFD, which takes 3 bytes instead of the 4 of a pair
+			['a lone high surrogate', '\ud800X', [facet(3, 4, 'a')], [['\ud800'], ['X', ['a']]]],
+		],
+	)('handles %s', (_name, text, facets, expected) => {
+		expect(segmentize(text, facets)).toEqual(expected.map(([text, features]) => ({ text, features })));
+	});
+
+	it('slices the same text as the encoded bytes', () => {
+		const characters = ['a', 'b', ' ', 'é', 'ß', 'あ', '\u200d', '🦋', '👩'];
+		const encoder = new TextEncoder();
+
+		// a fixed linear congruential generator, so that a failure can be reproduced
+		let seed = 1;
+		const next = (max: number): number => {
+			seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+			return (seed >>> 16) % max;
+		};
+
+		for (let i = 0; i < 300; i++) {
+			const facets: Facet<string>[] = [];
+			const expected: string[] = [];
+			let text = '';
+
+			for (let j = next(5); j >= 0; j--) {
+				// long enough to reach the batched ASCII path
+				const plain = 'a'.repeat(next(24)) + characters[next(characters.length)]!;
+				const decorated = Array.from(
+					{ length: 1 + next(20) },
+					() => characters[next(characters.length)]!,
+				).join('');
+
+				const byteStart = encoder.encode(text + plain).length;
+				facets.push(facet(byteStart, byteStart + encoder.encode(decorated).length, 'x'));
+				expected.push(decorated);
+				text += plain + decorated;
+			}
+
+			const segments = segmentize(text, facets);
+
+			expect(segments.map((segment) => segment.text).join('')).toBe(text);
+			expect(segments.filter((segment) => segment.features).map((segment) => segment.text)).toEqual(expected);
+		}
+	});
 });
 
-it('does not emit a segment for zero-length facets', () => {
-	expect(
-		segmentize('hello', [
-			{
-				index: { byteEnd: 2, byteStart: 2 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: '' }],
-			},
-		]),
-	).toEqual([
-		{
-			text: 'he',
-			features: undefined,
-		},
-		{
-			text: 'llo',
-			features: undefined,
-		},
-	]);
-});
+// besides their runtime assertions, these are checked when compiling
+describe('feature types', () => {
+	type BlueskyFeature = AppBskyRichtextFacet.Main['features'][number];
 
-it('does not let overlapping facets steal characters past their end', () => {
-	expect(
-		segmentize('hello', [
-			{
-				index: { byteEnd: 4, byteStart: 0 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'a' }],
-			},
-			{
-				index: { byteEnd: 4, byteStart: 2 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'b' }],
-			},
-		]),
-	).toEqual([
-		{
-			text: 'hell',
-			features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'a' }],
-		},
-		{
-			text: 'o',
-			features: undefined,
-		},
-	]);
-});
+	it('infers Bluesky features', () => {
+		const feature: BlueskyFeature = { $type: 'app.bsky.richtext.facet#tag', tag: 'a' };
+		const facets: AppBskyRichtextFacet.Main[] = [facet(0, 5, feature)];
+		const segments = segmentize('hello', facets);
 
-it('does not overshoot the byte cursor on a lone high surrogate', () => {
-	// a lone high surrogate is encoded as U+FFFD (3 bytes), not a 4-byte pair;
-	// the facet covers the 'X' at byte offset 3
-	expect(
-		segmentize('\ud800X', [
-			{
-				index: { byteStart: 3, byteEnd: 4 },
-				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'x' }],
-			},
-		]),
-	).toEqual([
-		{
-			text: '\ud800',
-			features: undefined,
-		},
-		{
-			text: 'X',
-			features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'x' }],
-		},
-	]);
-});
+		expect(segments).toEqual([{ text: 'hello', features: [feature] }]);
+		expectTypeOf(segments).toEqualTypeOf<RichtextSegment<BlueskyFeature>[]>();
+		expectTypeOf<AppBskyRichtextFacet.Main>().toExtend<Facet<BlueskyFeature>>();
+	});
 
-type BlueskyFeature = AppBskyRichtextFacet.Main['features'][number];
+	it('falls back to unknown features', () => {
+		const segments = segmentize('hello', undefined);
 
-it('infers feature type from facets', () => {
-	const facets: AppBskyRichtextFacet.Main[] = [];
-	const result = segmentize('hello', facets);
-
-	expectTypeOf(result).toEqualTypeOf<RichtextSegment<BlueskyFeature>[]>();
-});
-
-it('works with custom feature types', () => {
-	interface CustomFeature {
-		$type: 'custom#feature';
-		value: number;
-	}
-
-	const facets: Facet<CustomFeature>[] = [
-		{ index: { byteStart: 0, byteEnd: 5 }, features: [{ $type: 'custom#feature', value: 42 }] },
-	];
-	const result = segmentize('hello', facets);
-
-	expectTypeOf(result).toEqualTypeOf<RichtextSegment<CustomFeature>[]>();
-});
-
-it('returns unknown feature type when facets is undefined', () => {
-	const result = segmentize('hello', undefined);
-
-	expectTypeOf(result).toEqualTypeOf<RichtextSegment[]>();
-});
-
-it('accepts bluesky facets as compatible with Facet interface', () => {
-	expectTypeOf<AppBskyRichtextFacet.Main>().toExtend<Facet<BlueskyFeature>>();
+		expect(segments).toEqual([{ text: 'hello', features: undefined }]);
+		expectTypeOf(segments).toEqualTypeOf<RichtextSegment[]>();
+	});
 });

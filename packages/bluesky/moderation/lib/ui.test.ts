@@ -2,6 +2,7 @@ import type { Did, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
 
+import { createLabelContext, labelDefinition } from './_test-util/context.ts';
 import * as m from './_test-util/mock.ts';
 import {
 	KeywordFilterFlags,
@@ -13,7 +14,6 @@ import {
 	getBadgeKey,
 	getCauseKey,
 	getCoverKey,
-	interpretLabelValueDefinition,
 	isHidden,
 	mergeCovers,
 	moderateExternalView,
@@ -55,58 +55,47 @@ const makeCustomNote = (overrides: Partial<CustomNoteCause> = {}): CustomNoteCau
 	...overrides,
 });
 
-const makeContext = (adultContentEnabled = true) => {
-	const adultContentDef = interpretLabelValueDefinition({
-		identifier: 'nsfw-text',
-		blurs: 'content',
-		severity: 'none',
-		adultOnly: true,
-		locales: [],
-	});
-	const alertInfoDef = interpretLabelValueDefinition({
-		identifier: 'high-alert',
-		blurs: 'none',
-		severity: 'alert',
-		defaultSetting: 'warn',
-		locales: [],
-	});
-	const informInfoDef = interpretLabelValueDefinition({
-		identifier: 'low-inform',
-		blurs: 'none',
-		severity: 'inform',
-		defaultSetting: 'warn',
-		locales: [],
-	});
-
-	return createModerationContext({
-		viewerDid: ALICE,
-		features: [
-			withLabels({
-				preferences: {
-					adultContentEnabled,
-					labelers: { [LABELER]: {} },
-				},
-				definitions: {
-					[LABELER]: {
-						'nsfw-text': adultContentDef,
-						'high-alert': alertInfoDef,
-						'low-inform': informInfoDef,
-					},
-				},
-			}),
-			withRelationships(),
+const makeContext = ({ adultContentEnabled = true }: { adultContentEnabled?: boolean } = {}) => {
+	return createLabelContext({
+		preferences: { adultContentEnabled },
+		definitions: [
+			labelDefinition('nsfw-text', { severity: 'none', adultOnly: true }),
+			labelDefinition('high-alert', { blurs: 'none', severity: 'alert' }),
+			labelDefinition('low-inform', { blurs: 'none', severity: 'inform' }),
 		],
 	});
 };
 
+const POST_URI: ResourceUri = `at://${BOB}/app.bsky.feed.post/fake`;
+
+const bob = m.profileView({ handle: 'bob.test' });
+const mutedBob = m.profileView({ handle: 'bob.test', viewer: m.actorViewerState({ muted: true }) });
+const blockedBob = m.profileView({
+	handle: 'bob.test',
+	viewer: m.actorViewerState({ blocking: `at://${ALICE}/app.bsky.graph.block/1` }),
+});
+
+const labeledPost = (author: ReturnType<typeof m.profileView>, ...labels: string[]) => {
+	return m.postView({
+		uri: POST_URI,
+		record: m.post({ text: 'hi' }),
+		author,
+		labels: labels.map((val) => m.label({ val, uri: POST_URI })),
+	});
+};
+
+const adultDisabledCover = (post: ReturnType<typeof labeledPost>) => {
+	return resolveContent(moderatePost(post, makeContext({ adultContentEnabled: false })), 'view').cover!;
+};
+
+const pornCover = (adultContentEnabled: boolean) => {
+	return resolveContent(moderatePost(labeledPost(bob, 'porn'), makeContext({ adultContentEnabled })), 'view')
+		.media!;
+};
+
 describe('resolveContent and resolveProfile', () => {
 	it('includes filters only in list mode and omits them in view mode', () => {
-		const ctx = makeContext(true);
-		const bob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ muted: true }),
-		});
-		const decision = moderatePost(m.postView({ record: m.post({ text: 'hi' }), author: bob }), ctx);
+		const decision = moderatePost(labeledPost(mutedBob), makeContext());
 
 		const cl = resolveContent(decision, 'list');
 		const cv = resolveContent(decision, 'view');
@@ -120,68 +109,18 @@ describe('resolveContent and resolveProfile', () => {
 	});
 
 	it('sorts filters, covers, media, text, alerts, and informs by ascending priority', () => {
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
+		const surface = {
+			filter: true,
+			cover: 'always',
+			media: true,
+			badge: { list: 'alert', view: 'inform' },
+		} as const;
+		const effects = { content: surface, profile: { ...surface, text: true } };
+
 		const decision: ModerationCause[] = [
-			makeCustomNote({
-				priority: ModerationPriority.Inform,
-				effects: {
-					content: {
-						filter: true,
-						cover: 'always',
-						media: true,
-						badge: { list: 'alert', view: 'inform' },
-					},
-					profile: {
-						filter: true,
-						cover: 'always',
-						media: true,
-						text: true,
-						badge: { list: 'alert', view: 'inform' },
-					},
-				},
-				note: 'low',
-			}),
-			makeCustomNote({
-				priority: ModerationPriority.Forced,
-				effects: {
-					content: {
-						filter: true,
-						cover: 'always',
-						media: true,
-						badge: { list: 'alert', view: 'inform' },
-					},
-					profile: {
-						filter: true,
-						cover: 'always',
-						media: true,
-						text: true,
-						badge: { list: 'alert', view: 'inform' },
-					},
-				},
-				noOverride: 'forced',
-				note: 'high',
-			}),
-			makeCustomNote({
-				priority: ModerationPriority.Blocking,
-				subject: postUri,
-				effects: {
-					content: {
-						filter: true,
-						cover: 'always',
-						media: true,
-						badge: { list: 'alert', view: 'inform' },
-					},
-					profile: {
-						filter: true,
-						cover: 'always',
-						media: true,
-						text: true,
-						badge: { list: 'alert', view: 'inform' },
-					},
-				},
-				noOverride: 'blocked',
-				note: 'mid',
-			}),
+			makeCustomNote({ priority: ModerationPriority.Inform, effects }),
+			makeCustomNote({ priority: ModerationPriority.Forced, effects, noOverride: 'forced' }),
+			makeCustomNote({ priority: ModerationPriority.Blocking, effects, noOverride: 'blocked' }),
 		];
 
 		const expectedOrder = [ModerationPriority.Forced, ModerationPriority.Blocking, ModerationPriority.Inform];
@@ -208,7 +147,7 @@ describe('resolveContent and resolveProfile', () => {
 	});
 
 	it('resolves list-only covers and divergent list vs view noOverride on profiles', () => {
-		const ctx = makeContext(true);
+		const ctx = makeContext();
 		const bob = m.profileView({
 			handle: 'bob.test',
 			labels: [m.label({ val: '!warn', uri: BOB })],
@@ -230,21 +169,15 @@ describe('resolveContent and resolveProfile', () => {
 	});
 
 	it('collects alerts and informs simultaneously on the same surface', () => {
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
-		const post = m.postView({
-			uri: postUri,
-			record: m.post({ text: 'hi' }),
-			author: m.profileView({ handle: 'bob.test' }),
-			labels: [m.label({ val: 'high-alert', uri: postUri }), m.label({ val: 'low-inform', uri: postUri })],
-		});
+		const post = labeledPost(bob, 'high-alert', 'low-inform');
 
-		const cv = resolveContent(moderatePost(post, makeContext(true)), 'view');
+		const cv = resolveContent(moderatePost(post, makeContext()), 'view');
 		expect(cv.alerts).toHaveLength(1);
 		expect(cv.informs).toHaveLength(1);
 	});
 
 	it('ignores causes that have no effects on the queried surface', () => {
-		const ctx = makeContext(true);
+		const ctx = makeContext();
 		const bob = m.profileView({
 			handle: 'bob.test',
 			labels: [m.label({ val: '!hide', uri: `at://${BOB}/app.bsky.actor.profile/self` })],
@@ -261,85 +194,33 @@ describe('resolveContent and resolveProfile', () => {
 });
 
 describe('shouldFilter and isHidden', () => {
-	it('checks filtering per surface without requiring non-downgraded causes', () => {
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
-		const ctx = createModerationContext({
-			viewerDid: ALICE,
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'hide' },
-						labelers: { [LABELER]: {} },
-					},
-				}),
-				withRelationships(),
-			],
-		});
+	it('checks filtering per surface', () => {
+		// adult content being disabled hides it on the post, but not on its author
+		const decision = moderatePost(labeledPost(bob, 'porn'), makeContext({ adultContentEnabled: false }));
 
-		// post-level porn hide filters content only, not profile
-		const postDecision = moderatePost(
-			m.postView({
-				uri: postUri,
-				record: m.post({ text: 'hi' }),
-				author: m.profileView({ handle: 'bob.test' }),
-				labels: [m.label({ val: 'porn', uri: postUri })],
-			}),
-			ctx,
-		);
-		expect(shouldFilter(postDecision, 'content')).toBe(true);
-		expect(shouldFilter(postDecision, 'profile')).toBe(false);
+		expect(shouldFilter(decision, 'content')).toBe(true);
+		expect(shouldFilter(decision, 'profile')).toBe(false);
 
-		// empty decision filters neither
 		expect(shouldFilter([], 'content')).toBe(false);
 		expect(shouldFilter([], 'profile')).toBe(false);
 	});
 
-	it('reports hidden when filtered in list mode or covered with noOverride, but not for media-only noOverride', () => {
-		const bob = m.profileView({ handle: 'bob.test' });
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
+	it.each<[label: string, reason: string, list: boolean, view: boolean]>([
+		['!warn', 'the cover can be revealed', false, false],
+		['!hide', 'the cover cannot be revealed', true, true],
+		['porn', 'it is filtered from lists, and only covers media in views', true, false],
+	])('resolves whether a post labeled %s is hidden, as %s', (label, _reason, list, view) => {
+		const decision = moderatePost(labeledPost(bob, label), makeContext({ adultContentEnabled: false }));
 
-		const warnPost = m.postView({
-			uri: postUri,
-			record: m.post({ text: 'hi' }),
-			author: bob,
-			labels: [m.label({ val: '!warn', uri: postUri })],
-		});
-		const hidePost = m.postView({
-			uri: postUri,
-			record: m.post({ text: 'hi' }),
-			author: bob,
-			labels: [m.label({ val: '!hide', uri: postUri })],
-		});
-		const pornPost = m.postView({
-			uri: postUri,
-			record: m.post({ text: 'hi' }),
-			author: bob,
-			labels: [m.label({ val: 'porn', uri: postUri })],
-		});
+		expect(isHidden(resolveContent(decision, 'list'))).toBe(list);
+		expect(isHidden(resolveContent(decision, 'view'))).toBe(view);
+	});
 
-		const adultEnabled = makeContext(true);
-		const adultDisabled = makeContext(false);
+	it('hides blocked profiles only from lists', () => {
+		const decision = moderateProfile(blockedBob, makeContext());
 
-		expect(isHidden(resolveContent(moderatePost(warnPost, adultEnabled), 'list'))).toBe(false);
-		expect(isHidden(resolveContent(moderatePost(warnPost, adultEnabled), 'view'))).toBe(false);
-
-		expect(isHidden(resolveContent(moderatePost(hidePost, adultEnabled), 'list'))).toBe(true);
-		expect(isHidden(resolveContent(moderatePost(hidePost, adultEnabled), 'view'))).toBe(true);
-
-		// porn when adult disabled: filtered in list, media-only noOverride in view (body cover is null)
-		const pornDecision = moderatePost(pornPost, adultDisabled);
-		expect(isHidden(resolveContent(pornDecision, 'list'))).toBe(true);
-		expect(isHidden(resolveContent(pornDecision, 'view'))).toBe(false);
-
-		// profile: blocking filters in list (and covers with noOverride), but view is not covered
-		const blockedBob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ blocking: `at://${ALICE}/app.bsky.graph.block/1` }),
-		});
-		const blockDecision = moderateProfile(blockedBob, adultEnabled);
-		expect(isHidden(resolveProfile(blockDecision, 'list'))).toBe(true);
-		expect(isHidden(resolveProfile(blockDecision, 'view'))).toBe(false);
+		expect(isHidden(resolveProfile(decision, 'list'))).toBe(true);
+		expect(isHidden(resolveProfile(decision, 'view'))).toBe(false);
 	});
 });
 
@@ -348,17 +229,7 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 		expect(mergeCovers()).toBeNull();
 		expect(mergeCovers(null, undefined, false)).toBeNull();
 
-		const bob = m.profileView({ handle: 'bob.test' });
-		const post = m.postView({
-			record: m.post({ text: 'hi' }),
-			author: bob,
-			labels: [
-				m.label({ val: 'porn', uri: `at://${BOB}/app.bsky.feed.post/fake` }),
-				m.label({ val: '!warn', uri: `at://${BOB}/app.bsky.feed.post/fake` }),
-			],
-		});
-
-		const view = resolveContent(moderatePost(post, makeContext(true)), 'view');
+		const view = resolveContent(moderatePost(labeledPost(bob, 'porn', '!warn'), makeContext()), 'view');
 		// pass lower-priority media cover before higher-priority body cover
 		const merged = mergeCovers(false, view.media, undefined, view.cover, null)!;
 
@@ -370,26 +241,15 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 	});
 
 	it('deduplicates equivalent built-in causes across separate moderate* calls', () => {
-		const bob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ blocking: `at://${ALICE}/app.bsky.graph.block/1` }),
-		});
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
-		const post = m.postView({
-			uri: postUri,
-			record: m.post({ text: 'hi' }),
-			author: bob,
-			labels: [m.label({ val: 'porn', uri: postUri })],
-		});
 		const external = m.externalEmbedView({
 			title: 'link',
-			associatedRefs: [m.strongRef({ uri: postUri })],
-			associatedProfiles: [bob],
-			labels: [m.label({ val: 'porn', uri: postUri })],
+			associatedRefs: [m.strongRef({ uri: POST_URI })],
+			associatedProfiles: [blockedBob],
+			labels: [m.label({ val: 'porn', uri: POST_URI })],
 		}).external;
 
-		const ctx = makeContext(true);
-		const postView = resolveContent(moderatePost(post, ctx), 'view');
+		const ctx = makeContext();
+		const postView = resolveContent(moderatePost(labeledPost(blockedBob, 'porn'), ctx), 'view');
 		const extView = resolveContent(moderateExternalView(external, ctx), 'view');
 
 		const merged = mergeCovers(postView.cover, postView.media, extView.cover, extView.media)!;
@@ -413,41 +273,9 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 	});
 
 	it('enforces forced > blocked > adult precedence on noOverride regardless of argument order', () => {
-		const bob = m.profileView({
-			handle: 'bob.test',
-			viewer: m.actorViewerState({ blocking: `at://${ALICE}/app.bsky.graph.block/1` }),
-		});
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
-		const ctx = makeContext(false);
-
-		const adultOnly = resolveContent(
-			moderatePost(
-				m.postView({
-					uri: postUri,
-					record: m.post({ text: 'hi' }),
-					author: m.profileView({ handle: 'bob.test' }),
-					labels: [m.label({ val: 'nsfw-text', uri: postUri })],
-				}),
-				ctx,
-			),
-			'view',
-		).cover!;
-		const blocked = resolveContent(
-			moderatePost(m.postView({ uri: postUri, record: m.post({ text: 'hi' }), author: bob }), ctx),
-			'view',
-		).cover!;
-		const forced = resolveContent(
-			moderatePost(
-				m.postView({
-					uri: postUri,
-					record: m.post({ text: 'hi' }),
-					author: m.profileView({ handle: 'bob.test' }),
-					labels: [m.label({ val: '!hide', uri: postUri })],
-				}),
-				ctx,
-			),
-			'view',
-		).cover!;
+		const adultOnly = adultDisabledCover(labeledPost(bob, 'nsfw-text'));
+		const blocked = adultDisabledCover(labeledPost(blockedBob));
+		const forced = adultDisabledCover(labeledPost(bob, '!hide'));
 
 		expect(adultOnly.noOverride).toBe('adult');
 		expect(blocked.noOverride).toBe('blocked');
@@ -463,22 +291,15 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 	});
 
 	it('produces deterministic cover keys that change when causes or noOverride change', () => {
-		const post = m.postView({
-			record: m.post({ text: 'hi' }),
-			author: m.profileView({ handle: 'bob.test' }),
-			labels: [m.label({ val: 'porn', uri: `at://${BOB}/app.bsky.feed.post/fake` })],
-		});
-
-		const off1 = resolveContent(moderatePost(post, makeContext(false)), 'view').media!;
-		const off2 = resolveContent(moderatePost(post, makeContext(false)), 'view').media!;
-		const on = resolveContent(moderatePost(post, makeContext(true)), 'view').media!;
+		const off1 = pornCover(false);
+		const off2 = pornCover(false);
+		const on = pornCover(true);
 
 		expect(getCoverKey(off1)).toBe(getCoverKey(off2));
 		expect(getCoverKey(off1)).not.toBe(getCoverKey(on));
 	});
 
 	it('produces distinct, stable per-cause keys across all built-in and custom cause types', () => {
-		const postUri = `at://${BOB}/app.bsky.feed.post/fake` as ResourceUri;
 		const listA = m.listViewBasic({ name: 'List A', uri: `at://${ALICE}/app.bsky.graph.list/a` });
 		const listB = m.listViewBasic({ name: 'List B', uri: `at://${ALICE}/app.bsky.graph.list/b` });
 
@@ -497,10 +318,10 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 			}),
 		});
 		const post = m.postView({
-			uri: postUri,
+			uri: POST_URI,
 			record: m.post({ text: 'spoilers ahead' }),
 			author: bob,
-			labels: [m.label({ val: '!warn', uri: postUri })],
+			labels: [m.label({ val: '!warn', uri: POST_URI })],
 		});
 
 		const ctx = createModerationContext({
@@ -509,7 +330,7 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 				withLabels({ preferences: { adultContentEnabled: true, labelers: { [LABELER]: {} } } }),
 				withRelationships(),
 				withTemporaryMutes([BOB]),
-				withHiddenPosts([postUri]),
+				withHiddenPosts([POST_URI]),
 				withKeywordFilters([
 					{
 						id: 'kw-1',
@@ -533,7 +354,7 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 		// keyword filter without id falls back to pattern source, distinct from a different pattern
 		const kwNoIdA: ModerationCause = {
 			type: 'muted-keyword',
-			subject: postUri,
+			subject: POST_URI,
 			priority: ModerationPriority.Mute,
 			source: {
 				pattern: createKeywordPattern({ value: 'alpha', whole: true }),
@@ -566,7 +387,7 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 		expect(getCauseKey(directBlock)).not.toBe(getCauseKey(listBlock));
 
 		// custom causes with and without subject
-		const customWithSubject = makeCustomNote({ subject: postUri });
+		const customWithSubject = makeCustomNote({ subject: POST_URI });
 		const customWithoutSubject = makeCustomNote({ subject: undefined });
 		expect(getCauseKey(customWithSubject)).not.toBe(getCauseKey(customWithoutSubject));
 	});
@@ -582,7 +403,7 @@ describe('mergeCovers, getCauseKey, getBadgeKey, and getCoverKey', () => {
 				m.label({ val: 'porn', uri: BOB, src: BOB }),
 			],
 		});
-		const decision = moderateProfile(bob, makeContext(true));
+		const decision = moderateProfile(bob, makeContext());
 		const labels = decision.filter((cause) => cause.type === 'label');
 		const [account, selfApplied, profile] = labels;
 

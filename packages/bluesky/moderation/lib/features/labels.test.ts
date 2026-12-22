@@ -1,14 +1,16 @@
 import type { ComAtprotoLabelDefs } from '@atcute/atproto';
 import type { AppBskyActorDefs, AppBskyLabelerDefs } from '@atcute/bluesky';
-import type { Did, ResourceUri } from '@atcute/lexicons';
+import type { Did, GenericUri, Handle, ResourceUri } from '@atcute/lexicons';
 
 import { describe, expect, it } from 'vitest';
 
+import { createLabelContext, labelDefinition } from '../_test-util/context.ts';
 import * as m from '../_test-util/mock.ts';
 import { type DecisionSummary, summarizeDecision } from '../_test-util/summarize.ts';
 import {
 	BUILTIN_LABELS,
 	LabelFlags,
+	type ModerationContext,
 	ModerationPriority,
 	createModerationContext,
 	getLabelStrings,
@@ -25,17 +27,31 @@ import {
 
 const LABELER: Did = m.FAKE_LABELER_DID;
 const OTHER_LABELER: Did = 'did:web:other-labeler.test';
-const SELF: Did = 'did:web:self.test';
 const BOB: Did = 'did:web:bob.test';
 const BOB_POST_URI: ResourceUri = `at://${BOB}/app.bsky.feed.post/fake`;
 
-const makeLabeledPost = (labels: ComAtprotoLabelDefs.Label[]) =>
-	m.postView({
+const postLabel = (val: string, overrides: Partial<ComAtprotoLabelDefs.Label> = {}) => {
+	return { ...m.label({ val, uri: BOB_POST_URI }), ...overrides };
+};
+
+const moderateLabeledPost = (ctx: ModerationContext, ...labels: (string | ComAtprotoLabelDefs.Label)[]) => {
+	const post = m.postView({
 		uri: BOB_POST_URI,
 		record: m.post({ text: 'hi' }),
 		author: m.profileView({ handle: 'bob.test' }),
-		labels,
+		labels: labels.map((label) => (typeof label === 'string' ? postLabel(label) : label)),
 	});
+
+	return moderatePost(post, ctx);
+};
+
+const moderateLabeledProfile = (
+	ctx: ModerationContext,
+	handle: Handle,
+	...labels: ComAtprotoLabelDefs.Label[]
+) => {
+	return moderateProfile(m.profileView({ handle, labels }), ctx);
+};
 
 // #region custom label matrix
 
@@ -140,116 +156,75 @@ const CUSTOM_MATRIX: CustomLabelRow[] = [
 	},
 ];
 
-const makeCustomContext = (
-	blurs: ComAtprotoLabelDefs.LabelValueDefinition['blurs'],
-	severity: ComAtprotoLabelDefs.LabelValueDefinition['severity'],
-	adultOnly = false,
-	adultContentEnabled = true,
-) => {
-	const def = interpretLabelValueDefinition({
-		identifier: 'custom',
-		blurs,
-		severity,
-		adultOnly,
-		defaultSetting: 'warn',
-		locales: [],
-	});
-
-	return createModerationContext({
-		viewerDid: SELF,
-		features: [
-			withLabels({
-				preferences: {
-					adultContentEnabled,
-					labelers: { [LABELER]: { custom: 'hide' } },
-				},
-				definitions: { [LABELER]: { custom: def } },
-			}),
-		],
-	});
-};
-
 describe('custom label matrix', () => {
-	const rows = CUSTOM_MATRIX.flatMap((row) => [
-		{ blurs: row.blurs, severity: row.severity, target: 'post' as const, expected: row.post },
-		{ blurs: row.blurs, severity: row.severity, target: 'profile' as const, expected: row.profile },
-		{ blurs: row.blurs, severity: row.severity, target: 'account' as const, expected: row.account },
-	]);
+	const hideCustom = { labelers: { [LABELER]: { custom: 'hide' as const } } };
 
-	it.each(rows)('blurs=$blurs severity=$severity target=$target', ({ blurs, severity, target, expected }) => {
-		const ctx = makeCustomContext(blurs, severity);
-		const decision =
-			target === 'post'
-				? moderatePost(makeLabeledPost([m.label({ val: 'custom', uri: BOB_POST_URI })]), ctx)
-				: moderateProfile(
-						m.profileView({
-							handle: 'bob.test',
-							labels: [
-								m.label({
-									val: 'custom',
-									uri: target === 'profile' ? `at://${BOB}/app.bsky.actor.profile/self` : BOB,
-								}),
-							],
-						}),
-						ctx,
-					);
+	it.each(CUSTOM_MATRIX)('blurs=$blurs severity=$severity', ({ blurs, severity, post, profile, account }) => {
+		const ctx = createLabelContext({
+			preferences: hideCustom,
+			definitions: [labelDefinition('custom', { blurs, severity })],
+		});
+		const profileUri = `at://${BOB}/app.bsky.actor.profile/self` as const;
 
-		expect(summarizeDecision(decision)).toEqual(expected);
+		expect(summarizeDecision(moderateLabeledPost(ctx, 'custom'))).toEqual(post);
+		expect(
+			summarizeDecision(moderateLabeledProfile(ctx, 'bob.test', m.label({ val: 'custom', uri: profileUri }))),
+		).toEqual(profile);
+		expect(
+			summarizeDecision(moderateLabeledProfile(ctx, 'bob.test', m.label({ val: 'custom', uri: BOB }))),
+		).toEqual(account);
 	});
 
-	it('covers content in both list and view for adultOnly blur=content labels', () => {
-		const ctxEnabled = makeCustomContext('content', 'alert', true, true);
-		const ctxDisabled = makeCustomContext('content', 'alert', true, false);
-		const post = makeLabeledPost([m.label({ val: 'custom', uri: BOB_POST_URI })]);
-
-		expect(summarizeDecision(moderatePost(post, ctxEnabled))).toEqual({
-			content: { filter: true, cover: 'always' },
-		});
-		expect(summarizeDecision(moderatePost(post, ctxDisabled))).toEqual({
-			content: { filter: true, cover: 'always:adult' },
-		});
-	});
-
-	it.each(rows)(
-		'quoted post downgrade: blurs=$blurs severity=$severity target=$target',
-		({ blurs, severity, target }) => {
-			const ctx = makeCustomContext(blurs, severity);
-			const quotedPostLabels =
-				target === 'post'
-					? [m.label({ val: 'custom', uri: 'at://did:web:carla.test/app.bsky.feed.post/fake' })]
-					: undefined;
-			const quotedAuthorLabels =
-				target === 'profile'
-					? [m.label({ val: 'custom', uri: 'at://did:web:carla.test/app.bsky.actor.profile/self' })]
-					: target === 'account'
-						? [m.label({ val: 'custom', uri: 'did:web:carla.test' })]
-						: undefined;
-
-			const post = m.postView({
-				record: m.post({ text: 'quoting' }),
-				author: m.profileView({ handle: 'bob.test' }),
-				embed: m.embedRecordView({
-					record: m.post({ text: 'quoted' }),
-					labels: quotedPostLabels,
-					author: m.profileView({ handle: 'carla.test', labels: quotedAuthorLabels }),
-				}),
+	it.each([
+		[true, 'always'],
+		[false, 'always:adult'],
+	] as const)(
+		'covers adult-only content in both list and view (adult content enabled: %s)',
+		(adultContentEnabled, cover) => {
+			const ctx = createLabelContext({
+				preferences: { ...hideCustom, adultContentEnabled },
+				definitions: [labelDefinition('custom', { adultOnly: true })],
 			});
 
-			const expected: DecisionSummary =
-				target === 'account'
-					? { content: { filter: true }, profile: { filter: true } }
-					: target === 'post'
-						? { content: { filter: true } }
-						: {};
-
-			expect(summarizeDecision(moderatePost(post, ctx))).toEqual(expected);
+			expect(summarizeDecision(moderateLabeledPost(ctx, 'custom'))).toEqual({
+				content: { filter: true, cover },
+			});
 		},
 	);
+
+	// only the filters of a quoted post apply to the post quoting it, whichever covers and badges it has
+	it.each<[target: string, uri: GenericUri, expected: DecisionSummary]>([
+		['post', 'at://did:web:carla.test/app.bsky.feed.post/fake', { content: { filter: true } }],
+		['profile', 'at://did:web:carla.test/app.bsky.actor.profile/self', {}],
+		['account', 'did:web:carla.test', { content: { filter: true }, profile: { filter: true } }],
+	])('downgrades a label on a quoted %s', (target, uri, expected) => {
+		const ctx = createLabelContext({
+			preferences: hideCustom,
+			definitions: [labelDefinition('custom')],
+		});
+		const labels = [m.label({ val: 'custom', uri })];
+
+		const post = m.postView({
+			record: m.post({ text: 'quoting' }),
+			author: m.profileView({ handle: 'bob.test' }),
+			embed: m.embedRecordView({
+				record: m.post({ text: 'quoted' }),
+				labels: target === 'post' ? labels : undefined,
+				author: m.profileView({ handle: 'carla.test', labels: target === 'post' ? undefined : labels }),
+			}),
+		});
+
+		expect(summarizeDecision(moderatePost(post, ctx))).toEqual(expected);
+	});
 });
 
 // #endregion
 
 // #region evaluation rules: sources, overrides, self-labels, priorities, exp/neg
+
+const day = (date: number) => `2026-01-0${date}T00:00:00.000Z`;
+const porn = (cts: string) => postLabel('porn', { cts });
+const notPorn = (cts: string) => postLabel('porn', { cts, neg: true });
 
 describe('withLabels evaluation rules', () => {
 	it('keeps adult built-in labels defaulting to warn with AdultOnly flag', () => {
@@ -261,173 +236,77 @@ describe('withLabels evaluation rules', () => {
 	});
 
 	it('applies built-in gore alias using graphic-media preferences', () => {
-		const ctx = createModerationContext({
-			viewerDid: 'did:web:alice.test',
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { 'graphic-media': 'hide' },
-						labelers: { [LABELER]: {} },
-					},
-				}),
-			],
+		const ctx = createLabelContext({
+			preferences: { global: { 'graphic-media': 'hide' } },
 		});
 
-		const decision = moderatePost(makeLabeledPost([m.label({ val: 'gore', uri: BOB_POST_URI })]), ctx);
+		const decision = moderateLabeledPost(ctx, 'gore');
 		expect(summarizeDecision(decision)).toEqual({
 			content: { filter: true, media: true },
 		});
 	});
 
 	it('prioritizes custom labeler definitions over built-ins, while protecting imperative !labels', () => {
-		const customPorn = interpretLabelValueDefinition({
-			identifier: 'porn',
-			blurs: 'none',
-			severity: 'inform',
-			defaultSetting: 'warn',
-			locales: [],
-		});
-		const fakeHide = interpretLabelValueDefinition({
-			identifier: '!hide',
-			blurs: 'none',
-			severity: 'inform',
-			defaultSetting: 'warn',
-			locales: [],
-		});
-
-		const ctx = createModerationContext({
-			viewerDid: SELF,
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'warn' },
-						labelers: { [LABELER]: {} },
-					},
-					definitions: { [LABELER]: { porn: customPorn, '!hide': fakeHide } },
-				}),
+		const ctx = createLabelContext({
+			preferences: { global: { porn: 'warn' } },
+			definitions: [
+				labelDefinition('porn', { blurs: 'none', severity: 'inform' }),
+				labelDefinition('!hide', { blurs: 'none', severity: 'inform' }),
 			],
 		});
 
 		// custom definition overrides built-in 'porn' for this labeler
-		const pornRes = moderatePost(makeLabeledPost([m.label({ val: 'porn', uri: BOB_POST_URI })]), ctx);
+		const pornRes = moderateLabeledPost(ctx, 'porn');
 		expect(summarizeDecision(pornRes)).toEqual({ content: { badge: 'inform' } });
 
 		// imperative '!hide' cannot be overridden by custom definitions
-		const hideRes = moderatePost(makeLabeledPost([m.label({ val: '!hide', uri: BOB_POST_URI })]), ctx);
+		const hideRes = moderateLabeledPost(ctx, '!hide');
 		expect(summarizeDecision(hideRes)).toEqual({ content: { filter: true, cover: 'always:forced' } });
 	});
 
 	it('respects custom label defaultSetting (hide, warn, ignore) and ignores invalid identifiers', () => {
-		const defs = {
-			'default-hide': interpretLabelValueDefinition({
-				identifier: 'default-hide',
-				blurs: 'content',
-				severity: 'inform',
-				defaultSetting: 'hide',
-				locales: [],
-			}),
-			'default-warn': interpretLabelValueDefinition({
-				identifier: 'default-warn',
-				blurs: 'content',
-				severity: 'inform',
-				defaultSetting: 'warn',
-				locales: [],
-			}),
-			'default-ignore': interpretLabelValueDefinition({
-				identifier: 'default-ignore',
-				blurs: 'content',
-				severity: 'inform',
-				defaultSetting: 'ignore',
-				locales: [],
-			}),
-			BadLabel: interpretLabelValueDefinition({
-				identifier: 'BadLabel',
-				blurs: 'content',
-				severity: 'alert',
-				defaultSetting: 'hide',
-				locales: [],
-			}),
-			'bad/label': interpretLabelValueDefinition({
-				identifier: 'bad/label',
-				blurs: 'content',
-				severity: 'alert',
-				defaultSetting: 'hide',
-				locales: [],
-			}),
-		};
-
-		const ctx = createModerationContext({
-			viewerDid: SELF,
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						labelers: { [LABELER]: { BadLabel: 'hide', 'bad/label': 'hide' } },
-					},
-					definitions: { [LABELER]: defs },
-				}),
+		const ctx = createLabelContext({
+			preferences: {
+				labelers: { [LABELER]: { BadLabel: 'hide', 'bad/label': 'hide' } },
+			},
+			definitions: [
+				labelDefinition('default-hide', { severity: 'inform', defaultSetting: 'hide' }),
+				labelDefinition('default-warn', { severity: 'inform' }),
+				labelDefinition('default-ignore', { severity: 'inform', defaultSetting: 'ignore' }),
+				labelDefinition('BadLabel', { defaultSetting: 'hide' }),
+				labelDefinition('bad/label', { defaultSetting: 'hide' }),
 			],
 		});
 
-		expect(
-			summarizeDecision(
-				moderatePost(makeLabeledPost([m.label({ val: 'default-hide', uri: BOB_POST_URI })]), ctx),
-			),
-		).toEqual({ content: { filter: true, cover: 'list', badge: { view: 'inform' } } });
+		expect(summarizeDecision(moderateLabeledPost(ctx, 'default-hide'))).toEqual({
+			content: { filter: true, cover: 'list', badge: { view: 'inform' } },
+		});
 
-		expect(
-			summarizeDecision(
-				moderatePost(makeLabeledPost([m.label({ val: 'default-warn', uri: BOB_POST_URI })]), ctx),
-			),
-		).toEqual({ content: { cover: 'list', badge: { view: 'inform' } } });
+		expect(summarizeDecision(moderateLabeledPost(ctx, 'default-warn'))).toEqual({
+			content: { cover: 'list', badge: { view: 'inform' } },
+		});
 
-		expect(
-			moderatePost(makeLabeledPost([m.label({ val: 'default-ignore', uri: BOB_POST_URI })]), ctx),
-		).toHaveLength(0);
+		expect(moderateLabeledPost(ctx, 'default-ignore')).toHaveLength(0);
 
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'BadLabel', uri: BOB_POST_URI }),
-					m.label({ val: 'bad/label', uri: BOB_POST_URI }),
-				]),
-				ctx,
-			),
-		).toHaveLength(0);
+		expect(moderateLabeledPost(ctx, 'BadLabel', 'bad/label')).toHaveLength(0);
 	});
 
 	it('distinguishes labeler-applied vs self-applied sources, ignoring unsubscribed labelers and NoSelf self-labels', () => {
-		const customDef = interpretLabelValueDefinition({
-			identifier: 'spoiler',
-			blurs: 'content',
-			severity: 'inform',
-			locales: [],
-		});
-
-		const ctx = createModerationContext({
-			viewerDid: SELF,
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'warn' },
-						// bob is also a subscribed labeler with a different per-labeler override
-						labelers: { [LABELER]: {}, [BOB]: { porn: 'hide' } },
-					},
-					definitions: { [BOB]: { spoiler: customDef } },
-				}),
-			],
+		const ctx = createLabelContext({
+			preferences: {
+				global: { porn: 'warn' },
+				// bob is also a subscribed labeler with a different per-labeler override
+				labelers: { [LABELER]: {}, [BOB]: { porn: 'hide' } },
+			},
+			definitions: [labelDefinition('spoiler', { severity: 'inform' })],
+			definedBy: BOB,
 		});
 
 		// labeler-applied
-		const labelerApplied = moderateProfile(
-			m.profileView({
-				handle: 'alice.test',
-				labels: [m.label({ val: 'porn', uri: 'did:web:alice.test', src: LABELER })],
-			}),
+		const labelerApplied = moderateLabeledProfile(
 			ctx,
+			'alice.test',
+			m.label({ val: 'porn', uri: 'did:web:alice.test', src: LABELER }),
 		)[0];
 		expect(labelerApplied).toMatchObject({
 			type: 'label',
@@ -436,12 +315,10 @@ describe('withLabels evaluation rules', () => {
 		});
 
 		// self-applied uses global pref ('warn'), not per-labeler override ('hide'), even when owner is subscribed
-		const selfApplied = moderateProfile(
-			m.profileView({
-				handle: 'bob.test',
-				labels: [m.label({ val: 'porn', uri: BOB, src: BOB })],
-			}),
+		const selfApplied = moderateLabeledProfile(
 			ctx,
+			'bob.test',
+			m.label({ val: 'porn', uri: BOB, src: BOB }),
 		)[0];
 		expect(selfApplied).toMatchObject({
 			type: 'label',
@@ -452,43 +329,31 @@ describe('withLabels evaluation rules', () => {
 
 		// unsubscribed labeler is ignored
 		expect(
-			moderateProfile(
-				m.profileView({
-					handle: 'alice.test',
-					labels: [m.label({ val: 'porn', uri: 'did:web:alice.test', src: OTHER_LABELER })],
-				}),
+			moderateLabeledProfile(
 				ctx,
+				'alice.test',
+				m.label({ val: 'porn', uri: 'did:web:alice.test', src: OTHER_LABELER }),
 			),
 		).toHaveLength(0);
 
 		// built-in NoSelf (!hide, !warn) and custom labels (which have NoSelf) cannot be self-applied
 		expect(
-			moderateProfile(
-				m.profileView({
-					handle: 'bob.test',
-					labels: [
-						m.label({ val: '!hide', uri: BOB, src: BOB }),
-						m.label({ val: '!warn', uri: BOB, src: BOB }),
-						m.label({ val: 'spoiler', uri: BOB, src: BOB }),
-					],
-				}),
+			moderateLabeledProfile(
 				ctx,
+				'bob.test',
+				m.label({ val: '!hide', uri: BOB, src: BOB }),
+				m.label({ val: '!warn', uri: BOB, src: BOB }),
+				m.label({ val: 'spoiler', uri: BOB, src: BOB }),
 			),
 		).toHaveLength(0);
 	});
 
 	it('recognizes self-applied labels on a quoted post when the outer post is authored by viewer', () => {
-		const ctx = createModerationContext({
-			viewerDid: SELF,
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'hide' },
-						labelers: {},
-					},
-				}),
-			],
+		const ctx = createLabelContext({
+			preferences: {
+				global: { porn: 'hide' },
+				labelers: {},
+			},
 		});
 
 		// bob self-labeled his post with porn; self quotes bob.
@@ -499,7 +364,7 @@ describe('withLabels evaluation rules', () => {
 			embed: m.embedRecordView({
 				record: m.post({ text: 'bobs post' }),
 				author: m.profileView({ handle: 'bob.test' }),
-				labels: [m.label({ val: 'porn', uri: BOB_POST_URI, src: BOB })],
+				labels: [postLabel('porn', { src: BOB })],
 			}),
 		});
 
@@ -509,47 +374,16 @@ describe('withLabels evaluation rules', () => {
 	});
 
 	it('assigns priorities across Forced, Hide, WarnHigh, WarnMedium, and Inform levels', () => {
-		const defs = {
-			'content-warn': interpretLabelValueDefinition({
-				identifier: 'content-warn',
-				blurs: 'content',
-				severity: 'alert',
-				defaultSetting: 'warn',
-				locales: [],
-			}),
-			'adult-content': interpretLabelValueDefinition({
-				identifier: 'adult-content',
-				blurs: 'content',
-				severity: 'none',
-				adultOnly: true,
-				defaultSetting: 'warn',
-				locales: [],
-			}),
-			'badge-only': interpretLabelValueDefinition({
-				identifier: 'badge-only',
-				blurs: 'none',
-				severity: 'inform',
-				defaultSetting: 'warn',
-				locales: [],
-			}),
-		};
-
-		const ctx = createModerationContext({
-			viewerDid: SELF,
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'hide', sexual: 'warn' },
-						labelers: { [LABELER]: {} },
-					},
-					definitions: { [LABELER]: defs },
-				}),
+		const ctx = createLabelContext({
+			preferences: { global: { porn: 'hide', sexual: 'warn' } },
+			definitions: [
+				labelDefinition('content-warn'),
+				labelDefinition('adult-content', { severity: 'none', adultOnly: true }),
+				labelDefinition('badge-only', { blurs: 'none', severity: 'inform' }),
 			],
 		});
 
-		const priorityOf = (val: string) =>
-			moderatePost(makeLabeledPost([m.label({ val, uri: BOB_POST_URI })]), ctx)[0]!.priority;
+		const priorityOf = (val: string) => moderateLabeledPost(ctx, val)[0]!.priority;
 
 		expect(priorityOf('!hide')).toBe(ModerationPriority.Forced);
 		expect(priorityOf('porn')).toBe(ModerationPriority.Hide);
@@ -561,137 +395,42 @@ describe('withLabels evaluation rules', () => {
 	});
 
 	it('honors label expiry (exp), ignoring invalid exp timestamps', () => {
-		const ctx = createModerationContext({
-			viewerDid: 'did:web:alice.test',
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'warn' },
-						labelers: { [LABELER]: {} },
-					},
-				}),
-			],
+		const ctx = createLabelContext({
+			preferences: { global: { porn: 'warn' } },
 		});
 
-		expect(
-			moderatePost(
-				makeLabeledPost([m.label({ val: 'porn', uri: BOB_POST_URI, exp: '2000-01-01T00:00:00.000Z' })]),
-				ctx,
-			),
-		).toHaveLength(0);
-
-		expect(
-			moderatePost(
-				makeLabeledPost([m.label({ val: 'porn', uri: BOB_POST_URI, exp: '2999-01-01T00:00:00.000Z' })]),
-				ctx,
-			),
-		).toHaveLength(1);
+		expect(moderateLabeledPost(ctx, postLabel('porn', { exp: '2000-01-01T00:00:00.000Z' }))).toHaveLength(0);
+		expect(moderateLabeledPost(ctx, postLabel('porn', { exp: '2999-01-01T00:00:00.000Z' }))).toHaveLength(1);
 
 		// unparseable exp is treated as non-expiring
-		expect(
-			moderatePost(makeLabeledPost([m.label({ val: 'porn', uri: BOB_POST_URI, exp: 'not-a-date' })]), ctx),
-		).toHaveLength(1);
+		expect(moderateLabeledPost(ctx, postLabel('porn', { exp: 'not-a-date' }))).toHaveLength(1);
 	});
 
-	it('honors label negation (neg) scoped by (src, uri, val) and timestamp ordering', () => {
-		const ctx = createModerationContext({
-			viewerDid: 'did:web:alice.test',
-			features: [
-				withLabels({
-					preferences: {
-						adultContentEnabled: true,
-						global: { porn: 'warn', sexual: 'warn' },
-						labelers: { [LABELER]: {}, [OTHER_LABELER]: {} },
-					},
-				}),
+	describe('negation', () => {
+		it.each<[name: string, applies: boolean, labels: ComAtprotoLabelDefs.Label[]]>([
+			['never applies on its own', false, [notPorn(day(1))]],
+			['cancels an earlier label', false, [porn(day(1)), notPorn(day(2))]],
+			['cancels a label of the same time that comes before it', false, [porn(day(1)), notPorn(day(1))]],
+			['goes by array order if a timestamp is invalid', false, [porn('invalid'), notPorn(day(1))]],
+			['does not cancel a newer label', true, [porn(day(3)), notPorn(day(1))]],
+			['can be followed by a new label', true, [porn(day(1)), notPorn(day(2)), porn(day(3))]],
+			[
+				'does not cancel labels of other labelers',
+				true,
+				[porn(day(1)), { ...notPorn(day(2)), src: OTHER_LABELER }],
 			],
+			[
+				'does not cancel labels of another value',
+				true,
+				[porn(day(1)), { ...notPorn(day(2)), val: 'sexual' }],
+			],
+		])('%s', (_name, applies, labels) => {
+			const ctx = createLabelContext({
+				preferences: { labelers: { [LABELER]: {}, [OTHER_LABELER]: {} } },
+			});
+
+			expect(moderateLabeledPost(ctx, ...labels)).toHaveLength(applies ? 1 : 0);
 		});
-
-		// standalone neg: true is never applied
-		expect(
-			moderatePost(makeLabeledPost([m.label({ val: 'porn', uri: BOB_POST_URI, neg: true })]), ctx),
-		).toHaveLength(0);
-
-		// later neg cancels earlier positive label
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-01T00:00:00.000Z' }),
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-02T00:00:00.000Z', neg: true }),
-				]),
-				ctx,
-			),
-		).toHaveLength(0);
-
-		// equal timestamp: later array entry wins (neg cancels positive)
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-01T00:00:00.000Z' }),
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-01T00:00:00.000Z', neg: true }),
-				]),
-				ctx,
-			),
-		).toHaveLength(0);
-
-		// older neg appearing later in the array does NOT cancel a newer positive label
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-03T00:00:00.000Z' }),
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-01T00:00:00.000Z', neg: true }),
-				]),
-				ctx,
-			),
-		).toHaveLength(1);
-
-		// later positive label after a negation re-applies
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-01T00:00:00.000Z' }),
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-02T00:00:00.000Z', neg: true }),
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-03T00:00:00.000Z' }),
-				]),
-				ctx,
-			),
-		).toHaveLength(1);
-
-		// negation from another labeler or for another val does not cancel
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'porn', uri: BOB_POST_URI, src: LABELER, cts: '2026-01-01T00:00:00.000Z' }),
-					m.label({
-						val: 'porn',
-						uri: BOB_POST_URI,
-						src: OTHER_LABELER,
-						cts: '2026-01-02T00:00:00.000Z',
-						neg: true,
-					}),
-					m.label({
-						val: 'sexual',
-						uri: BOB_POST_URI,
-						src: LABELER,
-						cts: '2026-01-02T00:00:00.000Z',
-						neg: true,
-					}),
-				]),
-				ctx,
-			),
-		).toHaveLength(1);
-
-		// unparseable cts falls back to array order
-		expect(
-			moderatePost(
-				makeLabeledPost([
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: 'invalid' }),
-					m.label({ val: 'porn', uri: BOB_POST_URI, cts: '2026-01-01T00:00:00.000Z', neg: true }),
-				]),
-				ctx,
-			),
-		).toHaveLength(0);
 	});
 
 	it('elevates !no-unauthenticated on profile records to account target inside withLabels only', () => {
@@ -850,25 +589,15 @@ describe('label preference interpretation and helpers', () => {
 	});
 
 	it('normalizes defaultSetting, unknown blurs, unknown severity, and adultOnly in interpretLabelValueDefinition', () => {
-		expect(
-			interpretLabelValueDefinition({
-				identifier: 'show-by-default',
-				blurs: 'content',
-				severity: 'inform',
-				defaultSetting: 'show',
-				locales: [],
-			}),
-		).toMatchObject({ defaultPref: 'ignore', blur: 'content', severity: 'inform', flags: LabelFlags.NoSelf });
+		expect(labelDefinition('show-by-default', { severity: 'inform', defaultSetting: 'show' })).toMatchObject({
+			defaultPref: 'ignore',
+			blur: 'content',
+			severity: 'inform',
+			flags: LabelFlags.NoSelf,
+		});
 
 		expect(
-			interpretLabelValueDefinition({
-				identifier: 'future-blur',
-				blurs: 'future-surface',
-				severity: 'alert',
-				defaultSetting: 'bogus',
-				adultOnly: true,
-				locales: [],
-			}),
+			labelDefinition('future-blur', { blurs: 'future-surface', defaultSetting: 'bogus', adultOnly: true }),
 		).toMatchObject({
 			defaultPref: 'warn',
 			blur: 'none',
@@ -876,29 +605,14 @@ describe('label preference interpretation and helpers', () => {
 			flags: LabelFlags.NoSelf | LabelFlags.AdultOnly,
 		});
 
-		expect(
-			interpretLabelValueDefinition({
-				identifier: 'future-severity',
-				blurs: 'media',
-				severity: 'future-severity',
-				locales: [],
-			}),
-		).toMatchObject({ blur: 'media', severity: 'none' });
+		expect(labelDefinition('future-severity', { blurs: 'media', severity: 'future-severity' })).toMatchObject(
+			{ blur: 'media', severity: 'none' },
+		);
 	});
 
 	it('looks up definitions with built-ins protected from custom overrides and prototype keys guarded', () => {
-		const customHide = interpretLabelValueDefinition({
-			identifier: '!hide',
-			blurs: 'none',
-			severity: 'none',
-			locales: [],
-		});
-		const customSpoiler = interpretLabelValueDefinition({
-			identifier: 'spoiler',
-			blurs: 'content',
-			severity: 'inform',
-			locales: [],
-		});
+		const customHide = labelDefinition('!hide', { blurs: 'none', severity: 'none' });
+		const customSpoiler = labelDefinition('spoiler', { severity: 'inform' });
 		const defs = { [LABELER]: { '!hide': customHide, spoiler: customSpoiler } };
 
 		expect(lookupLabelDefinition({ src: LABELER, val: '!hide' }, defs)).toBe(BUILTIN_LABELS['!hide']);
