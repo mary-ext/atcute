@@ -14,7 +14,9 @@ const _hitSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	commentCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	commentCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** Collection of the matched record. */
 	nsid: /*#__PURE__*/ v.nsidString(),
 	/** Relevance score of the hit, a floating-point number where higher ranks first. */
@@ -64,7 +66,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.search.query', {
 		 *
 		 * @minimum 0
 		 */
-		offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+		offset: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+		),
 		/**
 		 * Search query: free text plus key:value qualifiers. See the docs for more information.
 		 *
@@ -100,18 +104,20 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.search.query', {
 			 *
 			 * @minimum 0
 			 */
-			total: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			total: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 		}),
 	},
 });
 const _stateCountsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.search.query#stateCounts')),
 	/** @minimum 0 */
-	closed: /*#__PURE__*/ v.integer(),
+	closed: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	completed: /*#__PURE__*/ v.integer(),
+	completed: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	open: /*#__PURE__*/ v.integer(),
+	open: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 
 type hit$schematype = typeof _hitSchema;

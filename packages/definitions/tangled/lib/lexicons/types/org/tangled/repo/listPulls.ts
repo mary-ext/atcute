@@ -23,7 +23,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.repo.listPulls', {
 		 *
 		 * @minimum 0
 		 */
-		offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+		offset: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+		),
 		/**
 		 * Sort direction by createdAt.
 		 *
@@ -62,7 +64,7 @@ const _pullListItemSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	commentCount: /*#__PURE__*/ v.integer(),
+	commentCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** Latest derived state. */
 	state: /*#__PURE__*/ v.string<'closed' | 'completed' | 'open' | (string & {})>(),
 	/** TID-derived timestamp of the latest pull status record. */

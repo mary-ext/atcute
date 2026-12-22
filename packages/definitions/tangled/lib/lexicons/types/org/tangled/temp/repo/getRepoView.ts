@@ -7,25 +7,25 @@ import * as OrgTangledTempRepoGetRepoByName from './getRepoByName.ts';
 const _countsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.repo.getRepoView#counts')),
 	/** @minimum 0 */
-	forks: /*#__PURE__*/ v.integer(),
+	forks: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * Open issues.
 	 *
 	 * @minimum 0
 	 */
-	issues: /*#__PURE__*/ v.integer(),
+	issues: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * Open pull requests.
 	 *
 	 * @minimum 0
 	 */
-	pulls: /*#__PURE__*/ v.integer(),
+	pulls: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * Distinct actors who starred the repository.
 	 *
 	 * @minimum 0
 	 */
-	stars: /*#__PURE__*/ v.integer(),
+	stars: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.repo.getRepoView', {
 	params: /*#__PURE__*/ v.object({

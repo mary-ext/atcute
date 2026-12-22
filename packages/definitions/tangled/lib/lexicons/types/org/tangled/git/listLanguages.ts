@@ -13,7 +13,9 @@ const _languageSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	fileCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	fileCount: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** Language name */
 	name: /*#__PURE__*/ v.string(),
 	/**
@@ -28,7 +30,7 @@ const _languageSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	size: /*#__PURE__*/ v.integer(),
+	size: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.git.listLanguages', {
 	params: /*#__PURE__*/ v.object({
@@ -54,13 +56,17 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.git.listLanguages', {
 			 *
 			 * @minimum 0
 			 */
-			totalFiles: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			totalFiles: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 			/**
 			 * Total bytes across counted files
 			 *
 			 * @minimum 0
 			 */
-			totalSize: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+			totalSize: /*#__PURE__*/ v.optional(
+				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			),
 		}),
 	},
 });

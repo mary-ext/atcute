@@ -30,7 +30,9 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.feed.listComments', {
 		 *
 		 * @minimum 0
 		 */
-		offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+		offset: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+		),
 		/**
 		 * Sort direction by createdAt.
 		 *

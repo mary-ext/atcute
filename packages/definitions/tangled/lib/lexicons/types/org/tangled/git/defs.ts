@@ -4,9 +4,9 @@ import * as v from '@atcute/lexicons/validations';
 const _byteChangesSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#byteChanges')),
 	/** @minimum 0 */
-	lhs: /*#__PURE__*/ v.integer(),
+	lhs: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	rhs: /*#__PURE__*/ v.integer(),
+	rhs: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _commitSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#commit')),
@@ -28,9 +28,13 @@ const _diffHunkSchema = /*#__PURE__*/ v.object({
 		return /*#__PURE__*/ v.array(linePairSchema);
 	},
 	/** 0-based line numbers holding novel content on the left side */
-	novelLhs: /*#__PURE__*/ v.array(/*#__PURE__*/ v.integer()),
+	novelLhs: /*#__PURE__*/ v.array(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** 0-based line numbers holding novel content on the right side */
-	novelRhs: /*#__PURE__*/ v.array(/*#__PURE__*/ v.integer()),
+	novelRhs: /*#__PURE__*/ v.array(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 });
 const _diffSrcSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#diffSrc')),
@@ -42,16 +46,16 @@ const _diffSrcSchema = /*#__PURE__*/ v.object({
 	oid: /*#__PURE__*/ v.string(),
 	path: /*#__PURE__*/ v.string(),
 	/** @minimum 0 */
-	size: /*#__PURE__*/ v.integer(),
+	size: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _diffStatSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#diffStat')),
 	/** @minimum 0 */
-	deletions: /*#__PURE__*/ v.integer(),
+	deletions: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	filesChanged: /*#__PURE__*/ v.integer(),
+	filesChanged: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** @minimum 0 */
-	insertions: /*#__PURE__*/ v.integer(),
+	insertions: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 });
 const _fileDiffSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#fileDiff')),
@@ -73,9 +77,13 @@ const _fileDiffSchema = /*#__PURE__*/ v.object({
 const _linePairSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#linePair')),
 	/** @minimum 0 */
-	lhs: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	lhs: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 	/** @minimum 0 */
-	rhs: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	rhs: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 });
 const _signatureSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.git.defs#signature')),

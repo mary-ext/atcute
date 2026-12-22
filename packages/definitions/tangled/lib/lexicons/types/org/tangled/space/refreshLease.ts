@@ -12,7 +12,9 @@ const _leaseSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	leaseSeconds: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+	leaseSeconds: /*#__PURE__*/ v.optional(
+		/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+	),
 });
 const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.space.refreshLease', {
 	params: null,

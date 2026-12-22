@@ -12,7 +12,7 @@ const _commitSchema = /*#__PURE__*/ v.object({
 const _commitGroupSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('org.tangled.temp.git.getCommitStats#commitGroup')),
 	/** @minimum 0 */
-	commits: /*#__PURE__*/ v.integer(),
+	commits: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** Most recent of these commits. */
 	get recent() {
 		return /*#__PURE__*/ v.array(commitSchema);
@@ -59,7 +59,7 @@ const _monthSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	commits: /*#__PURE__*/ v.integer(),
+	commits: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * The month's commits grouped by the set of repos they were found in, busiest first.
 	 *

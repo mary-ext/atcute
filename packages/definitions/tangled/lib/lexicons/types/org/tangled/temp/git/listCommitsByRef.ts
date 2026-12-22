@@ -38,7 +38,10 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.temp.git.listCommitsByRef
 		 * @default 0
 		 * @minimum 0
 		 */
-		skip: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer(), 0),
+		skip: /*#__PURE__*/ v.optional(
+			/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
+			0,
+		),
 	}),
 	output: {
 		type: 'lex',

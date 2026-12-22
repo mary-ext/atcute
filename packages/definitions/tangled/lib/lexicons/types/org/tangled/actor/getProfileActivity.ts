@@ -11,7 +11,7 @@ const _activityMonthSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	commitRepoCount: /*#__PURE__*/ v.integer(),
+	commitRepoCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/**
 	 * The ten repos the actor committed to most this month, busiest first.
 	 *
@@ -23,7 +23,7 @@ const _activityMonthSchema = /*#__PURE__*/ v.object({
 		]);
 	},
 	/** @minimum 0 */
-	commits: /*#__PURE__*/ v.integer(),
+	commits: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	get issues() {
 		return /*#__PURE__*/ v.array(issueActivitySchema);
 	},
@@ -49,7 +49,7 @@ const _commitRepoActivitySchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.literal('org.tangled.actor.getProfileActivity#commitRepoActivity'),
 	),
 	/** @minimum 0 */
-	commits: /*#__PURE__*/ v.integer(),
+	commits: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** Most recent commits in this repo during the month. */
 	get recent() {
 		return /*#__PURE__*/ v.array(commitActivitySchema);
@@ -63,7 +63,7 @@ const _issueActivitySchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.literal('org.tangled.actor.getProfileActivity#issueActivity'),
 	),
 	/** @minimum 0 */
-	commentCount: /*#__PURE__*/ v.integer(),
+	commentCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	createdAt: /*#__PURE__*/ v.datetimeString(),
 	get repo() {
 		return repoRefSchema;
@@ -104,7 +104,7 @@ const _pullActivitySchema = /*#__PURE__*/ v.object({
 		/*#__PURE__*/ v.literal('org.tangled.actor.getProfileActivity#pullActivity'),
 	),
 	/** @minimum 0 */
-	commentCount: /*#__PURE__*/ v.integer(),
+	commentCount: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	createdAt: /*#__PURE__*/ v.datetimeString(),
 	get repo() {
 		return repoRefSchema;

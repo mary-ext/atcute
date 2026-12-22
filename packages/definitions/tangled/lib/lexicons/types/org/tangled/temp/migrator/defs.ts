@@ -8,7 +8,7 @@ const _jobSchema = /*#__PURE__*/ v.object({
 	 *
 	 * @minimum 0
 	 */
-	attempts: /*#__PURE__*/ v.integer(),
+	attempts: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 	/** Error message from the last failed attempt. */
 	error: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 	/** Unique job ID. */

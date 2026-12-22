@@ -15,13 +15,15 @@ const _mainSchema = /*#__PURE__*/ v.query('org.tangled.label.countDefinitions', 
 			 *
 			 * @minimum 0
 			 */
-			count: /*#__PURE__*/ v.integer(),
+			count: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 			/**
 			 * Number of distinct authors among the matching records.
 			 *
 			 * @minimum 0
 			 */
-			distinctAuthors: /*#__PURE__*/ v.integer(),
+			distinctAuthors: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
+				/*#__PURE__*/ v.integerRange(0),
+			]),
 		}),
 	},
 });
