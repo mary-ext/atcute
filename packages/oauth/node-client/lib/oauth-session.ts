@@ -3,7 +3,7 @@ import type { Did } from '@atcute/lexicons';
 import { type DpopPrivateJwk, createDpopFetch } from '@atcute/oauth-crypto';
 import type { AtprotoAuthorizationServerMetadata, AtprotoOAuthScope } from '@atcute/oauth-types';
 
-import { TokenInvalidError, TokenRevokedError } from './errors.ts';
+import { TokenInvalidError, TokenRevokedError, isSessionInvalidError } from './errors.ts';
 import type { OAuthServerAgent } from './oauth-server-agent.ts';
 import type { SessionGetter } from './session-getter.ts';
 import type { StoredSession } from './types/sessions.ts';
@@ -168,9 +168,15 @@ export class OAuthSession implements FetchHandlerObject {
 	 *
 	 * automatically refreshes tokens if needed and retries on auth failure.
 	 *
+	 * if the PDS rejects a token that hasn't expired and the session can no longer be refreshed, the PDS's 401
+	 * response is returned instead of throwing.
+	 *
 	 * @param pathname path relative to the PDS URL
 	 * @param init fetch init options
 	 * @returns fetch response
+	 * @throws {TokenRefreshError} if the token has expired and the session was deleted, revoked, or cannot be
+	 *   refreshed
+	 * @throws if the request is aborted, or a refresh fails for a reason that doesn't invalidate the session
 	 */
 	async handle(pathname: string, init?: RequestInit): Promise<Response> {
 		const signal = init?.signal ?? undefined;
@@ -205,9 +211,15 @@ export class OAuthSession implements FetchHandlerObject {
 				staleAccessToken: tokenSet.access_token,
 				signal,
 			}));
-		} catch {
-			// refresh failed, return original response
-			return initialResponse;
+		} catch (err) {
+			if (isSessionInvalidError(err)) {
+				return initialResponse;
+			}
+
+			// the session may still be good, returning the 401 would make it look revoked.
+			// cancelling rejects if the body has already errored, e.g. from an abort
+			initialResponse.body?.cancel().catch(() => {});
+			throw err;
 		}
 
 		// can't retry if body was a stream (already consumed)

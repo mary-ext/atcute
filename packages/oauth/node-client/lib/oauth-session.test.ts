@@ -138,6 +138,14 @@ describe('when the PDS rejects the token', () => {
 		expect(sessions.get(TEST_DID)?.tokenSet.access_token).toBe('access-2');
 	});
 
+	it('throws, keeping the session, when the refresh fails for a reason that does not invalidate it', async () => {
+		const { server, sessions, session } = await createRejectedSession();
+		server.onToken = () => Response.json({ error: 'server_error' }, { status: 500 });
+
+		await expect(session.handle('/xrpc/com.example.test')).rejects.toThrow('server_error');
+		expect(sessions.get(TEST_DID)?.tokenSet.access_token).toBe('access-1');
+	});
+
 	it('hands back the rejection when the session was revoked', async () => {
 		const { server, sessions, session } = await createRejectedSession();
 		server.onToken = () => Response.json({ error: 'invalid_client' }, { status: 400 });
