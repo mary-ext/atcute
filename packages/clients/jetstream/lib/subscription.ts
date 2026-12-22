@@ -36,8 +36,8 @@ export interface JetstreamSubscriptionOptions {
 	onConnectionClose?: (event: CloseEvent) => void;
 	onConnectionError?: (event: ErrorEvent) => void;
 	/**
-	 * called when an event fails schema validation. the error is a valibot `ValiError` carrying the validation
-	 * issues. without a handler, invalid events are silently dropped.
+	 * called when a message can't be parsed or fails schema validation. for the latter, the error is a valibot
+	 * `ValiError` carrying the validation issues. without a handler, invalid messages are silently dropped.
 	 */
 	onError?: (err: unknown) => void;
 
@@ -158,6 +158,11 @@ export class JetstreamSubscription {
 
 				event = result.output;
 			} else {
+				if (typeof raw !== 'object' || raw === null) {
+					onError?.(new TypeError(`expected jetstream message to be an object`));
+					return;
+				}
+
 				// oxlint-disable-next-line typescript/no-unsafe-type-assertion
 				event = raw as JetstreamEvent;
 			}

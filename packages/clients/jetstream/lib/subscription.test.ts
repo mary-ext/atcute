@@ -79,6 +79,25 @@ describe('messages', () => {
 
 		await events.return?.();
 	});
+
+	it('delivers any object as is when validation is off', async () => {
+		await using server = await startServer();
+
+		const onError = vi.fn();
+		const events = new JetstreamSubscription({ url: server.url, validateEvents: false, onError })[
+			Symbol.asyncIterator
+		]();
+
+		const connection = await server.accept();
+		send(connection, null);
+		send(connection, 1);
+		send(connection, { kind: 'future', time_us: 5 });
+
+		await expect(events.next()).resolves.toEqual({ done: false, value: { kind: 'future', time_us: 5 } });
+		expect(onError.mock.calls).toEqual([[expect.any(TypeError)], [expect.any(TypeError)]]);
+
+		await events.return?.();
+	});
 });
 
 describe('cursor', () => {
