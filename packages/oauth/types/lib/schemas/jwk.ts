@@ -1,13 +1,7 @@
 import * as v from 'valibot';
 
+import { type KeyUsage, PRIVATE_KEY_USAGE, PUBLIC_KEY_USAGE, keyUsageSchema } from './key-usage.ts';
 import { isLastOccurrence } from './utils.ts';
-
-// key usage constants
-const PUBLIC_KEY_USAGE = ['verify', 'encrypt', 'wrapKey'] as const;
-const PRIVATE_KEY_USAGE = ['sign', 'decrypt', 'unwrapKey', 'deriveKey', 'deriveBits'] as const;
-const KEY_USAGE = [...PRIVATE_KEY_USAGE, ...PUBLIC_KEY_USAGE] as const;
-
-type InternalKeyUsage = (typeof KEY_USAGE)[number];
 
 const isPublicKeyUsage = (usage: unknown): usage is (typeof PUBLIC_KEY_USAGE)[number] => {
 	return (PUBLIC_KEY_USAGE as readonly unknown[]).includes(usage);
@@ -17,12 +11,8 @@ const isPrivateKeyUsage = (usage: unknown): usage is (typeof PRIVATE_KEY_USAGE)[
 	return (PRIVATE_KEY_USAGE as readonly unknown[]).includes(usage);
 };
 
-const isSigKeyUsage = (v: InternalKeyUsage): boolean => v === 'verify';
-const isEncKeyUsage = (v: InternalKeyUsage): boolean => v === 'encrypt' || v === 'wrapKey';
-
-export const keyUsageSchema = v.picklist(KEY_USAGE);
-
-export const publicKeyUsageSchema = v.picklist(PUBLIC_KEY_USAGE);
+const isSigKeyUsage = (v: KeyUsage): boolean => v === 'verify';
+const isEncKeyUsage = (v: KeyUsage): boolean => v === 'encrypt' || v === 'wrapKey';
 
 const jwkBaseEntries = {
 	kty: v.string(),
@@ -168,6 +158,5 @@ export const jwkPubSchema = v.pipe(
 	),
 );
 
-export type KeyUsage = v.InferOutput<typeof keyUsageSchema>;
 export type Jwk = v.InferOutput<typeof jwkSchema>;
 export type JwkPub = v.InferOutput<typeof jwkPubSchema>;

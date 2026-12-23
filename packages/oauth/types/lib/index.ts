@@ -22,16 +22,9 @@ export {
 	DEFAULT_ATPROTO_OAUTH_SCOPE,
 	type AtprotoOAuthScope,
 } from './schemas/atproto-oauth-scope.ts';
-export {
-	jwkPubSchema,
-	jwkSchema,
-	keyUsageSchema,
-	publicKeyUsageSchema,
-	type Jwk,
-	type JwkPub,
-	type KeyUsage,
-} from './schemas/jwk.ts';
+export { jwkPubSchema, jwkSchema, type Jwk, type JwkPub } from './schemas/jwk.ts';
 export { jwksPubSchema, jwksSchema, type Jwks, type JwksPub } from './schemas/jwks.ts';
+export { keyUsageSchema, publicKeyUsageSchema, type KeyUsage } from './schemas/key-usage.ts';
 export { oauthClientIdDiscoverableSchema } from './schemas/oauth-client-id-discoverable.ts';
 export { oauthClientIdSchema, type OAuthClientId } from './schemas/oauth-client-id.ts';
 export { oauthClientMetadataSchema, type OAuthClientMetadata } from './schemas/oauth-client-metadata.ts';
