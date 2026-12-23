@@ -38,8 +38,7 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@valibot/to-json-schema": "^1.8.1",
-		"tschema": "^3.2.0"
+		"@valibot/to-json-schema": "^1.8.1"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

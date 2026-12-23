@@ -121,7 +121,7 @@ it('tokenizes negations', () => {
 	expect(tokenize(`"foo -bar"`)).toEqual([{ type: 'quoted', value: '"foo -bar"' }]);
 });
 
-it('should match fieldsfunc implementation', () => {
+it('should match fieldsfunc implementation', async () => {
 	// oxlint-disable-next-line unicorn/consistent-function-scoping -- test helper
 	const fieldsfunc = (str: string, fn: (rune: number) => boolean): string[] => {
 		const slices: string[] = [];
@@ -181,7 +181,7 @@ it('should match fieldsfunc implementation', () => {
 		});
 	};
 
-	fc.assert(
+	await fc.assert(
 		fc.property(fc.string({ unit: fc.constantFrom('"', '-', 'a', ' ') }), (str) => {
 			expect(tokenize(str)).toEqual(fieldsfunc_tokenize(str));
 		}),

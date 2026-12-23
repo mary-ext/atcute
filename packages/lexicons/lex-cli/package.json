@@ -46,7 +46,7 @@
 	"devDependencies": {
 		"@types/node": "^26.6.12",
 		"prettier": "^3.10.3",
-		"tschema": "^3.2.0"
+		"tschema": "^4.0.1"
 	},
 	"peerDependencies": {
 		"prettier": "^3.8.4"
