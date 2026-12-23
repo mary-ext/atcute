@@ -3,6 +3,9 @@ export * from './types.ts';
 
 export * from './client.ts';
 export * from './constants.ts';
-export * from './data.ts';
+export * from './document.ts';
 export * from './errors.ts';
-export * from './utils.ts';
+export * from './operations.ts';
+export * from './update-identity.ts';
+export * from './validate.ts';
+export * from './verify.ts';

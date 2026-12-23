@@ -23,10 +23,10 @@ export const INVALID_LOGS = Object.keys(files).flatMap(
  * @param name file name without its extension
  * @returns fresh copy of the audit log
  */
-export const getAuditLog = (name: string): t.IndexedEntryLog => {
+export const getAuditLog = (name: string): t.AuditEntry[] => {
 	const raw =
 		files[`../../fixtures/audit-log/valid/${name}.json`] ??
 		files[`../../fixtures/audit-log/invalid/${name}.json`];
 
-	return v.parse(defs.indexedEntryLog, structuredClone(raw));
+	return v.parse(defs.auditLog, structuredClone(raw));
 };

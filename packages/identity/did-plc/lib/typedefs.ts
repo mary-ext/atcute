@@ -1,26 +1,32 @@
 import * as CID from '@atcute/cid';
-import { parseDidKey } from '@atcute/crypto';
 import { isKeyDid, isPlcDid } from '@atcute/identity';
 
 import * as v from 'valibot';
 
+import { getSigningKeyType } from './keys.ts';
 import type * as t from './types.ts';
 
-// #region Strings
+// `v.record` accepts arrays, and drops keys like `constructor` which changes the hash of an operation
+const mapOf = <T>(schema: v.GenericSchema<unknown, T>, message: string) => {
+	return v.custom<Record<string, T>>((input) => {
+		return (
+			typeof input === 'object' &&
+			input !== null &&
+			!Array.isArray(input) &&
+			Object.values(input).every((value) => v.is(schema, value))
+		);
+	}, message);
+};
+
+// #region strings
 export const didPlcString = v.custom<t.DidPlcString>(isPlcDid, `must be a did:plc`);
 
+/** did:key of any key type */
 export const permissiveDidKeyString = v.custom<t.DidKeyString>(isKeyDid, `must be a did:key`);
 
+/** did:key of a type that can sign operations */
 export const didKeyString = v.custom<t.DidKeyString>((input) => {
-	if (!isKeyDid(input)) {
-		return false;
-	}
-	try {
-		parseDidKey(input);
-		return true;
-	} catch {
-		return false;
-	}
+	return isKeyDid(input) && getSigningKeyType(input) !== undefined;
 }, `invalid did:key`);
 
 const cidString = v.pipe(
@@ -33,6 +39,11 @@ const cidString = v.pipe(
 			return false;
 		}
 	}, `invalid cid`),
+);
+
+const timestampString = v.pipe(
+	v.string(),
+	v.check((input) => !Number.isNaN(Date.parse(input)), `invalid timestamp`),
 );
 // #endregion
 
@@ -61,13 +72,17 @@ export const service: v.GenericSchema<unknown, t.Service> = v.looseObject({
 	endpoint: v.string(),
 });
 
+const operationDataEntries = {
+	rotationKeys: v.array(didKeyString),
+	verificationMethods: mapOf(permissiveDidKeyString, `must be a map of did:key`),
+	alsoKnownAs: v.array(v.string()),
+	services: mapOf(service, `must be a map of services`),
+};
+
 const unsignedOperationEntries = {
 	type: v.literal('plc_operation'),
 	prev: v.nullable(v.string()),
-	rotationKeys: v.array(didKeyString),
-	verificationMethods: v.record(v.string(), permissiveDidKeyString),
-	alsoKnownAs: v.array(v.string()),
-	services: v.record(v.string(), service),
+	...operationDataEntries,
 };
 
 export const unsignedOperation: v.GenericSchema<unknown, t.UnsignedOperation> =
@@ -94,7 +109,7 @@ export const tombstone: v.GenericSchema<unknown, t.Tombstone> = v.looseObject({
 });
 // #endregion
 
-// #region Entry
+// #region any operation
 export const compatibleOperation: v.GenericSchema<unknown, t.CompatibleOperation> = v.union([
 	operation,
 	legacyCreateOperation,
@@ -107,45 +122,40 @@ export const operationOrTombstone: v.GenericSchema<unknown, t.OperationOrTombsto
 	operation,
 	tombstone,
 ]);
-
-export const operationLog: v.GenericSchema<unknown, t.OperationLog> = v.tupleWithRest(
-	[compatibleOperation],
-	operationOrTombstone,
-);
 // #endregion
 
-// #region Indexed entry
-const indexedEntryEntries = {
+// #region directory responses
+export const documentData: v.GenericSchema<unknown, t.DocumentData> = v.looseObject({
+	did: didPlcString,
+	...operationDataEntries,
+});
+
+const entryEntries = {
 	did: didPlcString,
 	operation: compatibleOperationOrTombstone,
 	cid: cidString,
-	nullified: v.boolean(),
-	createdAt: v.pipe(
-		v.string(),
-		v.check((input) => !Number.isNaN(new Date(input).getTime()), `invalid timestamp`),
-	),
+	createdAt: timestampString,
 };
 
-export const indexedEntry: v.GenericSchema<unknown, t.IndexedEntry> = v.looseObject(indexedEntryEntries);
-
-export const indexedEntryLog: v.GenericSchema<unknown, t.IndexedEntryLog> = v.tupleWithRest(
-	[v.looseObject({ ...indexedEntryEntries, operation: compatibleOperation })],
-	v.looseObject({ ...indexedEntryEntries, operation: operationOrTombstone }),
-);
-// #endregion
-
-// #region Client response schemas
-export const plcState: v.GenericSchema<unknown, t.PlcState> = v.looseObject({
-	did: didPlcString,
-	rotationKeys: v.array(didKeyString),
-	verificationMethods: v.record(v.string(), permissiveDidKeyString),
-	alsoKnownAs: v.array(v.string()),
-	services: v.record(v.string(), service),
+export const auditEntry: v.GenericSchema<unknown, t.AuditEntry> = v.looseObject({
+	...entryEntries,
+	nullified: v.boolean(),
 });
 
 export const sequencedEntry: v.GenericSchema<unknown, t.SequencedEntry> = v.looseObject({
-	...indexedEntryEntries,
+	...entryEntries,
 	type: v.literal('sequenced_op'),
-	seq: v.number(),
+	seq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+});
+
+export const operationLog: v.GenericSchema<unknown, t.CompatibleOperationOrTombstone[]> = v.pipe(
+	v.array(compatibleOperationOrTombstone),
+	v.minLength(1),
+);
+
+export const auditLog: v.GenericSchema<unknown, t.AuditEntry[]> = v.pipe(v.array(auditEntry), v.minLength(1));
+
+export const health: v.GenericSchema<unknown, t.PlcHealth> = v.looseObject({
+	version: v.string(),
 });
 // #endregion
