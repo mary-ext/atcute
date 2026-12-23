@@ -6,7 +6,7 @@ import * as OrgTangledGitDefs from './defs.ts';
 
 const _mainSchema = /*#__PURE__*/ v.query('org.tangled.git.listCommits', {
 	params: /*#__PURE__*/ v.object({
-		/** Commit Object ID of the last commit in the previous page */
+		/** Cursor returned exactly from previous page */
 		cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
 		/**
 		 * Maximum number of commits to return in this page

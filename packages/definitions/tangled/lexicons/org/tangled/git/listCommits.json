@@ -68,7 +68,7 @@
 					},
 					"cursor": {
 						"type": "string",
-						"description": "Commit Object ID of the last commit in the previous page"
+						"description": "Cursor returned exactly from previous page"
 					}
 				}
 			},
