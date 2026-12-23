@@ -1,5 +1,19 @@
 # @atcute/password-session
 
+## 2.1.1
+
+### Patch Changes
+
+- 66355d8: stop `PasswordSession#handle()` from sending the access token to other origins when given
+  an absolute or protocol-relative URL
+
+  such requests now go out without credentials.
+
+- Updated dependencies [ad2a340]
+- Updated dependencies [fbbe229]
+  - @atcute/identity@3.0.2
+  - @atcute/lexicons@3.0.2
+
 ## 2.1.0
 
 ### Minor Changes

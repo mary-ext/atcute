@@ -1,5 +1,14 @@
 # @atcute/lexicon-resolver-node
 
+## 2.0.1
+
+### Patch Changes
+
+- f4d809b: throw `AuthorityNotFoundError` instead of `FailedAuthorityResolutionError` when the
+  domain exists but has no TXT records
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 2.0.0
 
 ### Major Changes

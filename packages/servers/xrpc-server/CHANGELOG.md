@@ -1,5 +1,23 @@
 # @atcute/xrpc-server
 
+## 3.1.1
+
+### Patch Changes
+
+- ed8c324: don't call `onSocketError` for errors thrown after a subscriber has disconnected
+- Updated dependencies [e5794cb]
+- Updated dependencies [438ffd1]
+- Updated dependencies [90fc75b]
+- Updated dependencies [ad2a340]
+- Updated dependencies [fbbe229]
+- Updated dependencies [69aff08]
+  - @atcute/cbor@2.3.9
+  - @atcute/crypto@3.1.1
+  - @atcute/identity-resolver@3.0.2
+  - @atcute/identity@3.0.2
+  - @atcute/lexicons@3.0.2
+  - @atcute/multibase@1.2.6
+
 ## 3.1.0
 
 ### Minor Changes

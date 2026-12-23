@@ -1,5 +1,16 @@
 # @atcute/bluemoji
 
+## 5.0.1
+
+### Patch Changes
+
+- c0a066d: enforce the minimum of integers that can't be negative, like item counts
+- 6127aa4: fix `@atcute/bluemoji/types/*` imports failing to resolve
+- Updated dependencies [989b1db]
+- Updated dependencies [fbbe229]
+  - @atcute/bluesky@5.0.4
+  - @atcute/lexicons@3.0.2
+
 ## 5.0.0
 
 ### Major Changes

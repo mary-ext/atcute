@@ -1,5 +1,14 @@
 # @atcute/tangled
 
+## 4.0.4
+
+### Patch Changes
+
+- 82b28e0: enforce the minimum of integers that can't be negative, like counts and offsets
+- 18079d8: pull latest Tangled lexicons
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 4.0.3
 
 ### Patch Changes

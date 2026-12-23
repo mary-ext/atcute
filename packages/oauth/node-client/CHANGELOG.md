@@ -1,5 +1,26 @@
 # @atcute/oauth-node-client
 
+## 3.2.1
+
+### Patch Changes
+
+- ae6227a: throw from `OAuthSession#handle()` when refreshing a rejected token fails temporarily or
+  is aborted, instead of returning the 401 as if the session was revoked
+
+  the 401 is still returned when the session is deleted, revoked, or cannot be refreshed.
+
+- Updated dependencies [90fc75b]
+- Updated dependencies [ad2a340]
+- Updated dependencies [fbbe229]
+- Updated dependencies [dcb7bf3]
+- Updated dependencies [80f6ca6]
+- Updated dependencies [9bb8e93]
+  - @atcute/identity-resolver@3.0.2
+  - @atcute/identity@3.0.2
+  - @atcute/lexicons@3.0.2
+  - @atcute/oauth-types@1.2.1
+  - @atcute/util-fetch@2.2.0
+
 ## 3.2.0
 
 ### Minor Changes

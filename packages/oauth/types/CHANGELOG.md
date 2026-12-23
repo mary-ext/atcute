@@ -1,5 +1,20 @@
 # @atcute/oauth-types
 
+## 1.2.1
+
+### Patch Changes
+
+- dcb7bf3: let bundlers drop the JWK schemas when only the key usage schemas are imported
+- 80f6ca6: keep `+` and `%` encoded in the scopes built by `scope.*`
+
+  servers decoded them into something else, so scopes like `image/svg+xml` in `scope.blob()`, or a
+  `did:web` with a port in `scope.rpc()`, were rejected or referred to another service.
+
+- Updated dependencies [ad2a340]
+- Updated dependencies [fbbe229]
+  - @atcute/identity@3.0.2
+  - @atcute/lexicons@3.0.2
+
 ## 1.2.0
 
 ### Minor Changes

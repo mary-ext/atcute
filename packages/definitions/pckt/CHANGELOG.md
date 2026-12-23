@@ -1,5 +1,13 @@
 # @atcute/pckt
 
+## 2.0.1
+
+### Patch Changes
+
+- 5040a40: enforce the minimum of integers that can't be negative, like facet indices
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 2.0.0
 
 ### Major Changes

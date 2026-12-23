@@ -1,5 +1,12 @@
 # @atcute/lexicons
 
+## 3.0.2
+
+### Patch Changes
+
+- fbbe229: describe integer ranges correctly in validation errors when the minimum is 0 or below, or
+  when there's no minimum
+
 ## 3.0.1
 
 ### Patch Changes

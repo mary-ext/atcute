@@ -1,5 +1,14 @@
 # @atcute/identity-resolver-node
 
+## 3.0.1
+
+### Patch Changes
+
+- 9dbcf0b: throw `DidNotFoundError` instead of `FailedHandleResolutionError` when the domain exists
+  but has no TXT records
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 3.0.0
 
 ### Major Changes

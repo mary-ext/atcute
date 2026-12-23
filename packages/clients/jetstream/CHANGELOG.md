@@ -1,5 +1,18 @@
 # @atcute/jetstream
 
+## 3.0.1
+
+### Patch Changes
+
+- f67624f: enforce the minimum of integers that can't be negative in the `getBlock`,
+  `getImportStatus` and `planSnapshot` schemas
+- ae3a0c3: report `null` and other non-object messages to `onError` when `validateEvents` is off,
+  instead of throwing an uncaught exception
+- 44e9a42: stop `subscribeEvents()` from delivering the event being handled again after a reconnect
+- f829e92: fix `subscribeEvents()` not delivering any events when started from a v1 timestamp cursor
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 3.0.0
 
 ### Major Changes

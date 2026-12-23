@@ -1,5 +1,19 @@
 # @atcute/lexicon-doc
 
+## 4.0.3
+
+### Patch Changes
+
+- c5edbbf: stop treating integers without a `minimum` as having a minimum of 0, which rejected
+  negative values and lexicons defining them, and enforce a `minimum` of 0 or below when there's no
+  `maximum`
+- 59d17c4: report refinement issues under the right path for `knownValues`, subscription messages
+  and definitions, and check the items of nested arrays
+- Updated dependencies [ad2a340]
+- Updated dependencies [fbbe229]
+  - @atcute/identity@3.0.2
+  - @atcute/lexicons@3.0.2
+
 ## 4.0.2
 
 ### Patch Changes

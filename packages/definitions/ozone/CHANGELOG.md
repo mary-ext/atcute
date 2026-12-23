@@ -1,5 +1,17 @@
 # @atcute/ozone
 
+## 5.0.2
+
+### Patch Changes
+
+- 0c0a6d5: enforce the minimum of integers that can't be negative, like counts, and of `queueId`,
+  which can't be below -1
+- af81d7b: fix `@atcute/ozone/types/*` imports failing to resolve
+- Updated dependencies [989b1db]
+- Updated dependencies [fbbe229]
+  - @atcute/bluesky@5.0.4
+  - @atcute/lexicons@3.0.2
+
 ## 5.0.1
 
 ### Patch Changes

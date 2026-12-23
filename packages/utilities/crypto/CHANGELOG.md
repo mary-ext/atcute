@@ -1,5 +1,15 @@
 # @atcute/crypto
 
+## 3.1.1
+
+### Patch Changes
+
+- 438ffd1: reject P-256 private keys that are out of range or of the wrong length, and public keys
+  that are hybrid or of the wrong length, in all WebCrypto runtimes instead of leaving it up to the
+  runtime
+- Updated dependencies [69aff08]
+  - @atcute/multibase@1.2.6
+
 ## 3.1.0
 
 ### Minor Changes

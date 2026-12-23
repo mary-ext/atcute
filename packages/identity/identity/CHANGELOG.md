@@ -1,5 +1,13 @@
 # @atcute/identity
 
+## 3.0.2
+
+### Patch Changes
+
+- ad2a340: accept DID documents whose `@context` is a string instead of a list
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 3.0.1
 
 ### Patch Changes

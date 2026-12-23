@@ -1,5 +1,11 @@
 # @atcute/util-fetch
 
+## 2.2.0
+
+### Minor Changes
+
+- 9bb8e93: add `parseResponseAsJsonLines()` for responses with a JSON value on each line
+
 ## 2.1.1
 
 ### Patch Changes

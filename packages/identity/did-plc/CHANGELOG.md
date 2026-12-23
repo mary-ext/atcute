@@ -1,5 +1,166 @@
 # @atcute/did-plc
 
+## 3.0.0
+
+### Major Changes
+
+- 1c69dba: replace `validateIncomingOp()` with `assertValidOperation()`, matching what plc.directory
+  accepts
+
+  legacy `create` operations and unknown fields are now rejected, and rotation keys are limited to 5
+  as per the spec. pass the operation being followed to still allow updating identities that already
+  have more, as long as their rotation keys are left alone.
+
+  ```ts
+  // before
+  validateIncomingOp(operation);
+
+  // after
+  assertValidOperation(operation, lastOperation);
+  ```
+
+  it throws an `OperationConstraintError` with a `code`, and unsigned operations can be checked too.
+
+- 1c69dba: replace `PlcClient#ping()` with `health()`, which returns the directory's version and
+  throws if it's unhealthy or unreachable
+
+  ```ts
+  // before
+  const ok = await client.ping();
+
+  // after
+  const { version } = await client.health();
+  ```
+
+- 1c69dba: drop `isAuthorizedForDispute()`, `wrapAtprotoPrefix()`, `wrapHttpPrefix()` and the
+  `OperationLog` type
+
+  use `getDisputeCandidates()` to find what a key can dispute.
+
+- 1c69dba: put the operation itself in the `operation` property of errors, instead of its log entry
+
+  `InvalidHashError` now has the listed CID in `cid` and the computed one in `actual`, and
+  `PlcClientError.fromResponse()` is gone.
+
+- 1c69dba: send `If-Match` in `PlcClient#submitOperation()`, so that an operation is refused if the
+  identity has changed since
+
+  this throws the new `PlcConflictError`. disputes don't follow the latest operation, so they have
+  to say which one they're replacing:
+
+  ```ts
+  await client.submitOperation(did, dispute, { ifMatch: head.cid });
+  ```
+
+- 1c69dba: throw `InvalidResponseError` from `PlcClient` on malformed responses, instead of errors
+  from valibot and `@atcute/util-fetch`
+
+  the original error is still available as its `cause`.
+
+- 1c69dba: rename exports to say what they're for, and use plain arrays for logs instead of tuples
+
+  | v2                         | v3                           |
+  | -------------------------- | ---------------------------- |
+  | `IndexedEntry`             | `AuditEntry`                 |
+  | `IndexedEntryWithSigner`   | `VerifiedAuditEntry`         |
+  | `IndexedEntryLog`          | `AuditEntry[]`               |
+  | `PlcState`                 | `DocumentData`               |
+  | `defs.indexedEntry`        | `defs.auditEntry`            |
+  | `defs.indexedEntryLog`     | `defs.auditLog`              |
+  | `defs.plcState`            | `defs.documentData`          |
+  | `deriveDidFromGenesisOp()` | `deriveDid()`, now sync      |
+  | `isSignedOperationValid()` | `verifyOperationSignature()` |
+  | `normalizeOp()`            | `normalizeOperation()`       |
+  | `signTombstone()`          | `signOperation()`            |
+  | `client.getState()`        | `client.getDocumentData()`   |
+
+- 1c69dba: replace `processIndexedEntryLog()` and `processIndexedEntry()` with `verifyAuditLog()`
+  and `verifyNextEntry()`
+
+  ```ts
+  // before
+  const { canonical } = await processIndexedEntryLog(did, logs);
+
+  const head = canonical.at(-1);
+  if (head && head.operation.type !== 'plc_tombstone') {
+  	const { rotationKeys } = normalizeOp(head.operation);
+  }
+
+  // after
+  const { canonical, head, data } = await verifyAuditLog(did, logs);
+
+  if (data !== null) {
+  	const { rotationKeys } = data;
+  }
+  ```
+
+  `verifyNextEntry()` computes the CID by itself, and returns `canonical` in place of `ops`. both
+  now reject entries that aren't in order of time or belong to another DID, and `verifyAuditLog()`
+  rejects empty logs and wrong `nullified` flags.
+
+### Minor Changes
+
+- 1c69dba: add `buildGenesisOperation()`, `buildUpdateOperation()` and `buildTombstoneOperation()`
+  for creating operations, and `verifyOperation()` for checking one against the operation it follows
+
+  ```ts
+  const unsigned = buildUpdateOperation(lastOperation, () => ({ rotationKeys }));
+  const operation = await signOperation(unsigned, rotationKey);
+
+  await verifyOperation(lastOperation, operation);
+  ```
+
+  operations can also be signed by anything with a `sign()` method now, like a hardware key.
+
+- 1c69dba: add `PlcClient#export()` for listing operations across all identities
+- 1c69dba: add a `headers` option to `PlcClient` and its methods, and response `headers` to
+  `PlcClientError`
+- 76a646e: add `diffOperationData()` for listing what changed between two operations
+
+  ```ts
+  const changes = diffOperationData(extractOperationData(prev), extractOperationData(next));
+  // -> [{ field: 'alsoKnownAs', type: 'updated', prev: 'at://alice.test', next: 'at://bob.test' }]
+  ```
+
+- 1c69dba: add `expiresAt` to the candidates returned by `getDisputeCandidates()`
+- 1c69dba: add `getOperationCid()`, `extractOperationData()`, `toDocumentData()` and
+  `formatDidDocument()` for reading operations
+- 1c69dba: add `updateIdentity()` for changing an existing identity
+
+  it verifies the current state, then signs and submits an operation with your changes. fields that
+  aren't returned are left as they are.
+
+  ```ts
+  import { replaceHandle, updateIdentity } from '@atcute/did-plc';
+
+  await updateIdentity(client, did, rotationKey, (state) => ({
+  	alsoKnownAs: replaceHandle(state.alsoKnownAs, 'alice.example.com'),
+  }));
+  ```
+
+### Patch Changes
+
+- 1c69dba: allow logs of up to 8 MiB in `PlcClient#getAuditLog()` and `PlcClient#getOperationLog()`,
+  instead of failing past 64 KiB
+- 1c69dba: throw `InvalidSignatureError` on malformed signatures instead of `SyntaxError`
+- 1c69dba: fix schemas dropping map keys like `constructor`, which made valid operations fail
+  verification, and accepting arrays as maps
+- 1c69dba: fix `signOperation()` returning an invalid signature when given an operation that's
+  already signed
+- 1c69dba: fix `defs.sequencedEntry` rejecting every entry by expecting a `nullified` field
+- Updated dependencies [e5794cb]
+- Updated dependencies [438ffd1]
+- Updated dependencies [ad2a340]
+- Updated dependencies [fbbe229]
+- Updated dependencies [69aff08]
+- Updated dependencies [9bb8e93]
+  - @atcute/cbor@2.3.9
+  - @atcute/crypto@3.1.1
+  - @atcute/identity@3.0.2
+  - @atcute/lexicons@3.0.2
+  - @atcute/multibase@1.2.6
+  - @atcute/util-fetch@2.2.0
+
 ## 2.0.1
 
 ### Patch Changes

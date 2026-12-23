@@ -1,5 +1,13 @@
 # @atcute/leaflet
 
+## 3.0.3
+
+### Patch Changes
+
+- 7401484: enforce the minimum of facet indices, which can't be negative
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 3.0.2
 
 ### Patch Changes

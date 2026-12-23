@@ -1,5 +1,13 @@
 # @atcute/lexicon-community
 
+## 3.0.1
+
+### Patch Changes
+
+- b8b7567: fix `@atcute/lexicon-community/types/*` imports failing to resolve
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 3.0.0
 
 ### Major Changes

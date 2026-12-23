@@ -1,5 +1,18 @@
 # @atcute/repo
 
+## 3.0.2
+
+### Patch Changes
+
+- 97faf8a: drop the internal `encodeKey()` export from `@atcute/repo/mst`, which was missing from
+  its type declarations
+- Updated dependencies [be4cb94]
+- Updated dependencies [e5794cb]
+- Updated dependencies [438ffd1]
+  - @atcute/car@6.2.2
+  - @atcute/cbor@2.3.9
+  - @atcute/crypto@3.1.1
+
 ## 3.0.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @atcute/util-text-native
 
+## 1.0.7
+
+### Patch Changes
+
+- 5a632db: speed up counting text with frequent combining marks, like decomposed kana, and range
+  checks on emoji-heavy strings
+
 ## 1.0.6
 
 ### Patch Changes

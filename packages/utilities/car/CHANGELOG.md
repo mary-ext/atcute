@@ -1,5 +1,13 @@
 # @atcute/car
 
+## 6.2.2
+
+### Patch Changes
+
+- be4cb94: reject non-minimal and oversized varints in `fromStream()`, matching `fromUint8Array()`
+- Updated dependencies [e5794cb]
+  - @atcute/cbor@2.3.9
+
 ## 6.2.1
 
 ### Patch Changes

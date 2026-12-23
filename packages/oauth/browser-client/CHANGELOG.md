@@ -1,5 +1,21 @@
 # @atcute/oauth-browser-client
 
+## 7.0.2
+
+### Patch Changes
+
+- 1cb0f1a: stop `OAuthUserAgent#handle()` from sending the access token and a DPoP proof to other
+  origins when given an absolute or protocol-relative URL
+
+  such requests now go out without credentials.
+
+- Updated dependencies [90fc75b]
+- Updated dependencies [fbbe229]
+- Updated dependencies [69aff08]
+  - @atcute/identity-resolver@3.0.2
+  - @atcute/lexicons@3.0.2
+  - @atcute/multibase@1.2.6
+
 ## 7.0.1
 
 ### Patch Changes

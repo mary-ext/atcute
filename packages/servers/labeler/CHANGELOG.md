@@ -1,5 +1,18 @@
 # @atcute/labeler
 
+## 2.0.1
+
+### Patch Changes
+
+- 0e5cd4a: fix a memory leak when a subscriber leaves, or the label store fails, right as
+  `subscribeLabels()` switches from backfill to live events
+- Updated dependencies [e5794cb]
+- Updated dependencies [438ffd1]
+- Updated dependencies [fbbe229]
+  - @atcute/cbor@2.3.9
+  - @atcute/crypto@3.1.1
+  - @atcute/lexicons@3.0.2
+
 ## 2.0.0
 
 ### Major Changes

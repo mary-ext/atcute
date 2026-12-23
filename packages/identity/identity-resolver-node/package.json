@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/identity-resolver-node",
-	"version": "3.0.0",
+	"version": "3.0.1",
 	"description": "additional atproto identity resolvers for Node.js",
 	"keywords": [
 		"atproto",

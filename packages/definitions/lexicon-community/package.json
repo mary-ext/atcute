@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/lexicon-community",
-	"version": "3.0.0",
+	"version": "3.0.1",
 	"description": "Lexicon Community (community.lexicon.*) schema definitions",
 	"license": "0BSD",
 	"repository": {

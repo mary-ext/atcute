@@ -1,5 +1,11 @@
 # @atcute/bluesky-richtext-segmenter
 
+## 3.0.3
+
+### Patch Changes
+
+- 507b69a: skip facets that overlap an earlier one, instead of applying them to the text left over
+
 ## 3.0.2
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @atcute/identity-resolver
 
+## 3.0.2
+
+### Patch Changes
+
+- 90fc75b: ignore case when checking a handle against the one in the DID document in
+  `LocalActorResolver`, instead of returning `handle.invalid`
+- Updated dependencies [fbbe229]
+- Updated dependencies [9bb8e93]
+  - @atcute/lexicons@3.0.2
+  - @atcute/util-fetch@2.2.0
+
 ## 3.0.1
 
 ### Patch Changes

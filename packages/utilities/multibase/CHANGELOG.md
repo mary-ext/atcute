@@ -1,5 +1,12 @@
 # @atcute/multibase
 
+## 1.2.6
+
+### Patch Changes
+
+- 69aff08: reject non-ASCII characters in `fromBase16()` on Node.js, some of which were read as
+  valid digits
+
 ## 1.2.5
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @atcute/tid
 
+## 1.1.5
+
+### Patch Changes
+
+- 1e322ff: throw on clock IDs that aren't integers in `create()`, instead of returning a malformed
+  TID
+
 ## 1.1.4
 
 ### Patch Changes

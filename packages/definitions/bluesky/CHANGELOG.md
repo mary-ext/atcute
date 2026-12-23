@@ -1,5 +1,13 @@
 # @atcute/bluesky
 
+## 5.0.4
+
+### Patch Changes
+
+- 989b1db: enforce the minimum of integers that can't be negative, like counts and facet indices
+- Updated dependencies [fbbe229]
+  - @atcute/lexicons@3.0.2
+
 ## 5.0.3
 
 ### Patch Changes

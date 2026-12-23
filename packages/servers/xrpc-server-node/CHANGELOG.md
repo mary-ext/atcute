@@ -1,5 +1,12 @@
 # @atcute/xrpc-server-node
 
+## 3.1.1
+
+### Patch Changes
+
+- 363aaf3: send the response body when an upgrade request is rejected, so that clients can read the
+  error
+
 ## 3.1.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/bluesky",
-	"version": "5.0.3",
+	"version": "5.0.4",
 	"description": "Bluesky (app.bsky.* and chat.bsky.*) schema definitions",
 	"keywords": [
 		"atcute",

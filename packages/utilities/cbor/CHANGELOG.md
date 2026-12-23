@@ -1,5 +1,13 @@
 # @atcute/cbor
 
+## 2.3.9
+
+### Patch Changes
+
+- e5794cb: fix `encode()` throwing on objects with a `constructor` key
+- Updated dependencies [69aff08]
+  - @atcute/multibase@1.2.6
+
 ## 2.3.8
 
 ### Patch Changes

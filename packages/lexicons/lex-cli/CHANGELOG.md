@@ -1,5 +1,25 @@
 # @atcute/lex-cli
 
+## 4.0.1
+
+### Patch Changes
+
+- cecc5eb: stop generating a minimum of 0 for integers that only have a `maximum`, and generate a
+  `minimum` of 0 or below when there's no `maximum`
+- a7e92af: generate schemas that fill in the default of a nullable field, instead of rejecting
+  objects that leave the field out
+- Updated dependencies [e5794cb]
+- Updated dependencies [90fc75b]
+- Updated dependencies [ad2a340]
+- Updated dependencies [c5edbbf]
+- Updated dependencies [59d17c4]
+- Updated dependencies [fbbe229]
+  - @atcute/cbor@2.3.9
+  - @atcute/identity-resolver@3.0.2
+  - @atcute/identity@3.0.2
+  - @atcute/lexicon-doc@4.0.3
+  - @atcute/lexicons@3.0.2
+
 ## 4.0.0
 
 ### Major Changes

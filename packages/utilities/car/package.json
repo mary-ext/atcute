@@ -1,6 +1,6 @@
 {
 	"name": "@atcute/car",
-	"version": "6.2.1",
+	"version": "6.2.2",
 	"description": "lightweight DASL CAR (content-addressable archives) codec for AT Protocol.",
 	"keywords": [
 		"atproto",
