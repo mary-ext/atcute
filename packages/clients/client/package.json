@@ -20,7 +20,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "tsrs",
+		"build": "tsrs && node ../../../scripts/strip-comments.ts",
 		"postbuild": "node ./scripts/ensure-files.js",
 		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"

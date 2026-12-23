@@ -22,7 +22,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "tsrs",
+		"build": "tsrs && node ../../../scripts/strip-comments.ts",
 		"generate": "lex-cli generate",
 		"pull": "lex-cli pull --update",
 		"test": "vitest --root ../../..",

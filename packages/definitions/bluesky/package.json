@@ -28,7 +28,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "tsrs",
+		"build": "tsrs && node ../../../scripts/strip-comments.ts",
 		"pull": "lex-cli pull --update",
 		"test": "vitest --root ../../..",
 		"generate": "pnpm run generate:lexicons; pnpm run generate:limits",

@@ -15,6 +15,7 @@
 		"@vitest/browser-playwright": "^5.1.2",
 		"@vitest/coverage-v8": "^5.1.2",
 		"mitata": "^1.0.34",
+		"oxc-parser": "^0.164.0",
 		"oxfmt": "^0.84.0",
 		"oxlint": "^1.99.0",
 		"playwright": "^1.66.1",

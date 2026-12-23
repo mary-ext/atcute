@@ -28,7 +28,7 @@
 	},
 	"scripts": {
 		"build:native": "node build.native.js",
-		"build": "tsrs",
+		"build": "tsrs && node ../../../scripts/strip-comments.ts",
 		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build:native; pnpm run build"
 	},

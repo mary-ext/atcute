@@ -23,7 +23,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "pnpm run generate:schema && tsrs",
+		"build": "pnpm run generate:schema && tsrs && node ../../../scripts/strip-comments.ts",
 		"generate:schema": "node scripts/generate-schema.js",
 		"test": "vitest --root ../../..",
 		"prepublish": "rm -rf dist; pnpm run build"

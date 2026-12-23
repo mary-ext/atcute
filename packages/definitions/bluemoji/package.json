@@ -21,7 +21,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "tsrs",
+		"build": "tsrs && node ../../../scripts/strip-comments.ts",
 		"generate": "lex-cli generate",
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
