@@ -38,7 +38,7 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11"
+		"@types/node": "^26.6.12"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

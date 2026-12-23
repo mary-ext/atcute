@@ -33,6 +33,6 @@
 		"unicode-segmenter": "^0.17.3"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11"
+		"@types/node": "^26.6.12"
 	}
 }

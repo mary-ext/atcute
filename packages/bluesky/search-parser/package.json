@@ -25,6 +25,6 @@
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"devDependencies": {
-		"fast-check": "^4.11.0"
+		"fast-check": "^4.11.1"
 	}
 }

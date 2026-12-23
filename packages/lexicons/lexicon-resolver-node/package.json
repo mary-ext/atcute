@@ -35,7 +35,7 @@
 	"devDependencies": {
 		"@atcute/identity": "workspace:^",
 		"@atcute/lexicon-resolver": "workspace:^",
-		"@types/node": "^26.6.11"
+		"@types/node": "^26.6.12"
 	},
 	"peerDependencies": {
 		"@atcute/identity": "^3.0.0",

@@ -45,7 +45,7 @@
 	},
 	"devDependencies": {
 		"@ipld/dag-cbor": "^11.0.0",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"cbor-x": "^1.6.9"
 	},
 	"peerDependencies": {

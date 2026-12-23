@@ -53,7 +53,7 @@
 		"@noble/secp256k1": "^3.3.0"
 	},
 	"devDependencies": {
-		"@noble/curves": "^2.5.0",
-		"@types/node": "^26.6.11"
+		"@noble/curves": "^2.5.2",
+		"@types/node": "^26.6.12"
 	}
 }

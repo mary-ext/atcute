@@ -44,8 +44,8 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11",
-		"prettier": "^3.10.2",
+		"@types/node": "^26.6.12",
+		"prettier": "^3.10.3",
 		"tschema": "^3.2.0"
 	},
 	"peerDependencies": {

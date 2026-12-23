@@ -27,7 +27,7 @@
 		"@atcute/atproto": "workspace:^",
 		"@atcute/cbor": "workspace:^",
 		"@atcute/xrpc-server": "workspace:^",
-		"@types/bun": "^1.4.5"
+		"@types/bun": "^1.5.0"
 	},
 	"peerDependencies": {
 		"@atcute/xrpc-server": "workspace:^"

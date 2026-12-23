@@ -37,7 +37,7 @@
 	},
 	"devDependencies": {
 		"@types/ws": "^8.18.2",
-		"ws": "^8.23.1"
+		"ws": "^8.23.4"
 	},
 	"peerDependencies": {
 		"@atcute/identity": "^3.0.0",

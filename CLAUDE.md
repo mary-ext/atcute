@@ -25,8 +25,12 @@ the packages are organized into categories under `packages/`:
 #### root-level tasks
 
 - format via `pnpm run fmt` (oxfmt)
-- lint via `pnpm run lint` (oxlint)
+- lint and type-check via `pnpm run lint` (oxlint)
 - test every package via `pnpm run test` (vitest)
+- test only what an edit affects via `pnpm exec vitest run --since-last-run`. it follows imports, so
+  changes to fixtures read from disk need the full run
+
+format, lint, and test every package before finishing a change.
 
 #### package-level tasks
 
