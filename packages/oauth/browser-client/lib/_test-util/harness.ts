@@ -61,8 +61,10 @@ export class MemoryStorage implements Storage {
 	}
 }
 
-export class MockLockManager {
-	#queues = new Map<string, Promise<void>>();
+const realLocks = navigator.locks;
+
+/** the runtime's own lock manager, keeping track of the requests made to it */
+export class TrackedLockManager {
 	#waiters: { count: number; resolve: () => void }[] = [];
 	requestCount = 0;
 	lastLockName: string | undefined;
@@ -76,11 +78,16 @@ export class MockLockManager {
 		}
 	}
 
-	async request<T>(
+	request<T>(
 		name: string,
 		optionsOrCb: LockOptions | ((lock: Lock | null) => Promise<T> | T),
 		maybeCb?: (lock: Lock | null) => Promise<T> | T,
 	): Promise<T> {
+		const options: LockOptions = typeof optionsOrCb === 'function' ? {} : optionsOrCb;
+		const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb!;
+
+		const result = realLocks.request(name, options, cb) as Promise<T>;
+
 		this.requestCount++;
 		this.lastLockName = name;
 		for (const { count, resolve } of this.#waiters) {
@@ -89,37 +96,7 @@ export class MockLockManager {
 			}
 		}
 
-		const options: LockOptions = typeof optionsOrCb === 'function' ? {} : optionsOrCb;
-		const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb!;
-
-		options.signal?.throwIfAborted();
-
-		const prev = this.#queues.get(name) ?? Promise.resolve();
-		const next = Promise.withResolvers<void>();
-		const tail = prev.then(() => next.promise);
-		this.#queues.set(name, tail);
-
-		try {
-			if (options.signal) {
-				await new Promise<void>((resolve, reject) => {
-					const onAbort = () => reject(options.signal!.reason);
-					options.signal!.addEventListener('abort', onAbort, { once: true });
-					void prev.then(() => {
-						options.signal!.removeEventListener('abort', onAbort);
-						resolve();
-					});
-				});
-			} else {
-				await prev;
-			}
-
-			return await cb({ name, mode: options.mode ?? 'exclusive' });
-		} finally {
-			next.resolve();
-			if (this.#queues.get(name) === tail) {
-				this.#queues.delete(name);
-			}
-		}
+		return result;
 	}
 }
 
@@ -254,7 +231,7 @@ export const postChannelMessage = (channel: BroadcastChannel, message: unknown):
 export interface TestEnv {
 	localStore: MemoryStorage;
 	sessionStore: MemoryStorage;
-	lockManager: MockLockManager;
+	lockManager: TrackedLockManager;
 	storagePrefix: string;
 	mockFetch: ReturnType<typeof vi.fn<typeof fetch>>;
 	resolveIdentity: ReturnType<typeof vi.fn<ActorResolver['resolve']>>;
@@ -271,7 +248,7 @@ export const useTestEnv = (): TestEnv => {
 	const env: TestEnv = {
 		localStore: new MemoryStorage(),
 		sessionStore: new MemoryStorage(),
-		lockManager: new MockLockManager(),
+		lockManager: new TrackedLockManager(),
 		storagePrefix: '',
 		mockFetch: vi.fn<typeof fetch>(),
 		resolveIdentity: initIdentity,
@@ -281,7 +258,7 @@ export const useTestEnv = (): TestEnv => {
 	beforeEach(() => {
 		env.localStore = new MemoryStorage();
 		env.sessionStore = new MemoryStorage();
-		env.lockManager = new MockLockManager();
+		env.lockManager = new TrackedLockManager();
 		env.storagePrefix = `atcute-test-${Math.random().toString(36).slice(2)}`;
 		env.mockFetch = vi.fn<typeof fetch>();
 

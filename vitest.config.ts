@@ -70,6 +70,23 @@ const workspaceSource = (): Plugin => {
 	};
 };
 
+/**
+ * serves what browser tests can't stub, as `fetch` has to go out for browsers to treat its response
+ * differently.
+ *
+ * @returns vite plugin
+ */
+const testEndpoints = (): Plugin => {
+	return {
+		name: 'atcute:test-endpoints',
+		configureServer(server) {
+			server.middlewares.use('/__test/redirect', (_req, res) => {
+				res.writeHead(307, { location: '/' }).end();
+			});
+		},
+	};
+};
+
 // package scripts run this config from their own directory, which narrows the run down to that package
 const cwd = process.cwd();
 const dir = cwd === import.meta.dirname ? path.join(cwd, 'packages') : cwd;
@@ -94,6 +111,7 @@ export default defineConfig({
 			},
 			{
 				extends: true,
+				plugins: [testEndpoints()],
 				test: {
 					name: 'browser',
 					include: ['**/*.browser.test.ts'],
