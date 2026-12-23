@@ -37,6 +37,9 @@ const inputs = [
 	// Indic conjuncts (GB9c) and Prepend (GB9b)
 	{ label: 'devanagari conjunct', text: '\u0915\u094D\u0937', expected: 1 },
 	{ label: 'prepend + ascii', text: '\u0600a', expected: 1 },
+	// kana with combining dakuten, on its own and cutting a vectorized run short
+	{ label: 'decomposed kana', text: '\u304B\u3099'.repeat(10), expected: 10 },
+	{ label: 'kana run + dakuten', text: '\u3042'.repeat(12) + '\u304B\u3099\u3042', expected: 14 },
 	{ label: 'stack boundary -1', text: '\u3042'.repeat(STACK_BUF_MAX - 1), expected: STACK_BUF_MAX - 1 },
 	{ label: 'stack boundary', text: '\u3042'.repeat(STACK_BUF_MAX), expected: STACK_BUF_MAX },
 	{ label: 'stack boundary +1', text: '\u3042'.repeat(STACK_BUF_MAX + 1), expected: STACK_BUF_MAX + 1 },
@@ -61,14 +64,16 @@ describe.skipIf(!hasNative)('native', () => {
 		expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 0, 1)).toBe(true);
 		expect(isGraphemeLengthInRange('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', 1, 1)).toBe(true);
 
-		// adaptive prefix copy boundary: string exceeds initial prefix cap (max + max/2 + 32)
-		// while still being within range (single giant cluster or exact grapheme count)
-		const midCluster = 'a' + '\u0301'.repeat(200);
-		expect(isGraphemeLengthInRange(midCluster, 1, 50)).toBe(true);
-		expect(isGraphemeLengthInRange(midCluster, 2, 50)).toBe(false);
-		const adaptiveSplit = 'a'.repeat(104) + '\u{1F44B}\u{1F3FB}';
-		expect(isGraphemeLengthInRange(adaptiveSplit, 105, 105)).toBe(true);
-		expect(isGraphemeLengthInRange(adaptiveSplit, 0, 50)).toBe(false);
+		// only a prefix of 4 * max + 63 units is counted at first, and it can't settle a string that's still in
+		// range by the end of it
+		const longCluster = 'a' + '\u0301'.repeat(400);
+		expect(isGraphemeLengthInRange(longCluster, 1, 50)).toBe(true);
+		expect(isGraphemeLengthInRange(longCluster, 2, 50)).toBe(false);
+		expect(isGraphemeLengthInRange(longCluster + 'b'.repeat(50), 0, 50)).toBe(false);
+		// 68 units, then a skin-tone modifier pair straddling the end of the 71-unit prefix
+		const prefixSplit = 'a' + '\u0301'.repeat(67) + '\u{1F44B}\u{1F3FB}';
+		expect(isGraphemeLengthInRange(prefixSplit, 2, 2)).toBe(true);
+		expect(isGraphemeLengthInRange(prefixSplit, 0, 1)).toBe(false);
 
 		// long strings exercise the native heap path past the 4096-unit stack buffer; non-ASCII and a
 		// non-trivial min/max keep the JS wrapper from short-circuiting before the native call

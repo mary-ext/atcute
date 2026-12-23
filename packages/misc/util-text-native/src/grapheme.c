@@ -249,63 +249,61 @@ static int grapheme_count_impl(const char16_t *str, int len, int max_len) {
 				continue;
 			}
 
-#if defined(__SSE2__) || defined(__aarch64__)
-			// fast path 2: vectorized CJK / Hiragana / Katakana / Hangul (+ mixed Latin) run without
-			// table lookups.
-			if (cu >= 0x3000u && cu <= 0xD7A3u) {
-				int rem = len - i;
-				if (max_len >= 0 && max_len - count < rem) {
-					rem = max_len - count + 1;
-				}
-				if (rem >= 8) {
-					int run = scan_cjk_hangul_latin(str + i, rem);
-					if (run > 0) {
-						count += run;
-						i += run;
-						if (i == len || (max_len >= 0 && count > max_len)) {
-							return count;
-						}
-						state = grapheme_dfa[bmp_prop(str[i - 1])] & 0xFEu;
-						continue;
+			// fast path 2: runs of simple properties (OTHER, HANGUL_LV, HANGUL_LVT, CONTROL). hinted as
+			// unlikely to lay it out away from the DFA step, which is entered far more often than a run is
+			// started; otherwise emoji-heavy text is ~50% slower on arm64.
+			prop = bmp_prop(cu);
+			if (unlikely(prop <= 3u)) {
+				// marks often follow every letter or two in Indic, Thai, or decomposed text, so only set up a
+				// scan when the next unit is simple too. PROP_SURROGATE (> 3) also fails this check.
+				if (i + 1 < len && bmp_prop(str[i + 1]) <= 3u) {
+					int rem = len - i;
+					if (max_len >= 0 && max_len - count < rem) {
+						rem = max_len - count + 1;
 					}
-				}
-			}
+
+#if defined(__SSE2__) || defined(__aarch64__)
+					// vectorized CJK / Hiragana / Katakana / Hangul (+ mixed Latin) run without table lookups
+					if (cu >= 0x3000u && cu <= 0xD7A3u && rem >= 8) {
+						int run = scan_cjk_hangul_latin(str + i, rem);
+						if (run > 0) {
+							count += run;
+							i += run;
+							if (i == len || (max_len >= 0 && count > max_len)) {
+								return count;
+							}
+							state = grapheme_dfa[bmp_prop(str[i - 1])] & 0xFEu;
+							continue;
+						}
+					}
 #endif
 
-			// fast path 3: 4-wide parallel BMP run for simple properties (OTHER, HANGUL_LV, HANGUL_LVT,
-			// CONTROL). breaks the L1 load-to-use serial dependency chain on `state` across Cyrillic,
-			// Greek, CJK tails, etc. PROP_SURROGATE (> 3) automatically exits the loop on surrogates.
-			prop = bmp_prop(cu);
-			if (prop <= 3u) {
-				count++;
-				i++;
-				if (i == len || (max_len >= 0 && count > max_len)) {
-					return count;
-				}
-
-				uint32_t last_prop = prop;
-				int limit = len;
-				if (max_len >= 0 && max_len - count < limit - i) {
-					limit = i + (max_len - count) + 1;
-				}
-
-				while (i + 4 <= limit) {
-					uint32_t p0 = bmp_prop(str[i]);
-					uint32_t p1 = bmp_prop(str[i + 1]);
-					uint32_t p2 = bmp_prop(str[i + 2]);
-					uint32_t p3 = bmp_prop(str[i + 3]);
-					if (unlikely((p0 | p1 | p2 | p3) > 3u)) {
-						break;
+					// 4-wide parallel table lookups. breaks the L1 load-to-use serial dependency chain on
+					// `state` across Cyrillic, Greek, CJK tails, etc.
+					int limit = i + rem;
+					count++;
+					i++;
+					while (i + 4 <= limit) {
+						uint32_t p0 = bmp_prop(str[i]);
+						uint32_t p1 = bmp_prop(str[i + 1]);
+						uint32_t p2 = bmp_prop(str[i + 2]);
+						uint32_t p3 = bmp_prop(str[i + 3]);
+						if (unlikely((p0 | p1 | p2 | p3) > 3u)) {
+							break;
+						}
+						prop = p3;
+						count += 4;
+						i += 4;
 					}
-					last_prop = p3;
-					count += 4;
-					i += 4;
+				} else {
+					count++;
+					i++;
 				}
 
 				if (i == len || (max_len >= 0 && count > max_len)) {
 					return count;
 				}
-				state = grapheme_dfa[last_prop] & 0xFEu;
+				state = grapheme_dfa[prop] & 0xFEu;
 				continue;
 			}
 		} else {
@@ -409,13 +407,11 @@ static napi_value napi_is_grapheme_length_in_range(napi_env env, napi_callback_i
 	);
 
 	// size the initial copy to a bounded prefix proportional to max_len so overflowing strings can be
-	// rejected without copying the tail across NAPI. in-range strings still complete in one call.
+	// rejected without copying the tail across NAPI. a prefix that doesn't settle the result has to be
+	// copied and counted again, so leave room for emoji sequences at several units per grapheme.
 	size_t first_cap = STACK_BUF_MAX;
 	if (max_len >= 0 && max_len < STACK_BUF_MAX) {
-		size_t est = (size_t)max_len + ((size_t)max_len >> 1) + 32;
-		if (est < 64) {
-			est = 64;
-		}
+		size_t est = (size_t)max_len * 4 + 64;
 		if (est < first_cap) {
 			first_cap = est;
 		}
