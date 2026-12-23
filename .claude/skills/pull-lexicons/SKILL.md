@@ -1,9 +1,8 @@
 ---
 name: pull-lexicons
 description:
-  Use when asked to pull, sync, update, or refresh the latest AT Protocol lexicons for the
-  definitions packages — runs pull + generate, classifies each package's diff, and commits per
-  package.
+  Use when asked to pull, sync, update, or refresh the latest AT Protocol lexicons — runs pull +
+  generate, classifies each package's diff, and commits per package.
 ---
 
 # Pulling Lexicons
@@ -20,11 +19,9 @@ pnpm run -r pull
 pnpm run -r generate
 ```
 
-`-r` fans out across the workspace; only the `packages/definitions/*` packages define these scripts,
-so those are the only ones that change.
+`-r` fans out across the workspace, running only in packages that define these scripts.
 
-Then `git status` and handle **each changed definitions package independently** — classify its diff,
-then act:
+Then `git status` and handle **each changed package independently** — classify its diff, then act:
 
 1. Lockfile only — only `lex.lock.json` changed (e.g., an upstream git commit touched unrelated
    files without changing any lexicon JSON) → discard it (`git restore`). Rev churn alone carries no
