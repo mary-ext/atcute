@@ -19,7 +19,7 @@
 		"oxlint": "^1.97.0",
 		"playwright": "^1.65.2",
 		"resolve.exports": "^2.0.4",
-		"tsrs": "7.1.0-rc.2",
+		"tsrs": "^7.1.0",
 		"vitest": "^5.1.2",
 		"zig-build": "^0.3.0"
 	}
