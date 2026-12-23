@@ -107,6 +107,25 @@ be converted.
 
 to deactivate an identity, use `buildTombstoneOperation()` in place of `buildUpdateOperation()`.
 
+### listing changes
+
+find out what an operation changes, like when asking someone to confirm it:
+
+```ts
+import { diffOperationData, extractOperationData } from '@atcute/did-plc';
+
+const changes = diffOperationData(extractOperationData(base), unsigned);
+// -> [{ field: 'alsoKnownAs', type: 'updated', prev: 'at://alice.test', next: 'at://bob.test' }]
+
+const isHandleOnly = changes.every((change) => change.field === 'alsoKnownAs');
+```
+
+changes are either `added`, `removed`, `updated` or `reordered`, and the ones for verification
+methods and services have the `id` of what changed.
+
+to show the history of an identity, compare each operation with the one its `prev` refers to. that's
+not always the one listed before it, as operations can be undone by a dispute.
+
 ### verifying an identity
 
 > [!IMPORTANT]  
