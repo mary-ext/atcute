@@ -5,7 +5,6 @@ export {
 	MAX_NODE_ENTRIES,
 	assertMstKey,
 	decodeMstKey,
-	encodeKey,
 	getKeyHeight,
 	isMstKey,
 	parseMstKey,
