@@ -21,7 +21,7 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./dist/index.js",
-		"./types/": "./dist/lexicons/types/tools/ozone/*.js"
+		"./types/*": "./dist/lexicons/types/tools/ozone/*.js"
 	},
 	"publishConfig": {
 		"access": "public"
