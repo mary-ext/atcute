@@ -9,9 +9,8 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.bench.js",
-		"!dist/**/*.test.js",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
 	],
 	"type": "module",
 	"sideEffects": false,

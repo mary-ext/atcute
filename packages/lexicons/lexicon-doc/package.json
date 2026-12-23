@@ -10,7 +10,9 @@
 	"files": [
 		"dist/",
 		"schema/",
-		"!dist/**/*.{test,bench}.*"
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/",
+		"!dist/typedefs.json-schema.*"
 	],
 	"type": "module",
 	"sideEffects": false,

@@ -10,7 +10,8 @@
 	"files": [
 		"dist/",
 		"!dist/**/*.{test,bench}.*",
-		"!dist/_test-util/"
+		"!dist/_test-util/",
+		"!dist/dev-index.*"
 	],
 	"type": "module",
 	"sideEffects": false,
