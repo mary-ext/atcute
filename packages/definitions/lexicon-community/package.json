@@ -15,7 +15,7 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./dist/index.js",
-		"./types/": "./dist/lexicons/types/community/lexicon/*.js"
+		"./types/*": "./dist/lexicons/types/community/lexicon/*.js"
 	},
 	"publishConfig": {
 		"access": "public"
