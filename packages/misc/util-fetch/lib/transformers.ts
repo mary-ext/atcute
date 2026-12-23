@@ -53,13 +53,28 @@ export const parseResponseAsJson =
 		await assertContentType(response, typeRegex);
 
 		const text = await readResponse(response, maxSize);
+		return { response, json: parseJson(text) };
+	};
 
-		try {
-			const json = JSON.parse(text);
-			return { response, json };
-		} catch (error) {
-			throw new err.ImproperResponseError(`unexpected json data`, { cause: error });
-		}
+/**
+ * create a size-limited parser for responses with a JSON value on each line.
+ *
+ * @param typeRegex pattern for accepted media types
+ * @param maxSize maximum body size in bytes
+ * @returns a parser yielding the original response and an array of its values, skipping empty lines
+ * @throws {err.ImproperContentTypeError} if the media type isn't accepted
+ * @throws {err.ImproperContentLengthError} if content-length is invalid or the body exceeds `maxSize`
+ * @throws {err.ImproperResponseError} if a line is malformed
+ */
+export const parseResponseAsJsonLines =
+	(typeRegex: RegExp, maxSize: number) =>
+	async (response: Response): Promise<ParsedJsonResponse<unknown[]>> => {
+		await assertContentType(response, typeRegex);
+
+		const text = await readResponse(response, maxSize);
+		const lines = text.split(/\r?\n/).filter((line) => line !== '');
+
+		return { response, json: lines.map(parseJson) };
 	};
 
 export const validateJsonWith =
@@ -68,6 +83,14 @@ export const validateJsonWith =
 		const json = v.parse(schema, parsed.json);
 		return { response: parsed.response, json };
 	};
+
+const parseJson = (text: string): unknown => {
+	try {
+		return JSON.parse(text);
+	} catch (cause) {
+		throw new err.ImproperResponseError(`unexpected json data`, { cause });
+	}
+};
 
 const assertContentType = async (response: Response, typeRegex: RegExp): Promise<void> => {
 	// media types are case-insensitive (RFC 9110 §8.3.1)

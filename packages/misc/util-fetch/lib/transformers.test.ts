@@ -6,6 +6,7 @@ import { pipe } from './pipeline.ts';
 import {
 	isResponseOk,
 	parseResponseAsJson,
+	parseResponseAsJsonLines,
 	readResponseAsBytes,
 	readResponseAsText,
 	validateJsonWith,
@@ -154,6 +155,45 @@ describe('parseResponseAsJson', () => {
 			name: 'ImproperResponseError',
 			cause: expect.any(SyntaxError),
 		});
+	});
+});
+
+describe('parseResponseAsJsonLines', () => {
+	const parse = parseResponseAsJsonLines(/^application\/jsonlines$/, 20);
+	const headers = { 'content-type': 'application/jsonlines' };
+
+	it.each([
+		['no lines', '', []],
+		['a single line', '{"a":1}', [{ a: 1 }]],
+		['trailing and empty lines', '1\n\n2\n', [1, 2]],
+		['windows line endings', '1\r\n\r\n2\r\n', [1, 2]],
+	])('parses %s', async (_name, body, json) => {
+		const response = createResponse([body], headers);
+
+		expect(await parse(response)).toEqual({ response, json });
+	});
+
+	it('parses lines split across chunks', async () => {
+		const response = createResponse(['{"a"', ':1}\n{', '"b":2}'], headers);
+
+		expect((await parse(response)).json).toEqual([{ a: 1 }, { b: 2 }]);
+	});
+
+	it('rejects malformed lines', async () => {
+		await expect(parse(createResponse(['1\n{'], headers))).rejects.toMatchObject({
+			name: 'ImproperResponseError',
+			cause: expect.any(SyntaxError),
+		});
+	});
+
+	it('rejects other media types and oversized bodies', async () => {
+		const html = createEndlessResponse({ 'content-type': 'text/html' });
+		const oversized = createEndlessResponse(headers);
+
+		await expect(parse(html.response)).rejects.toThrow(ImproperContentTypeError);
+		expect(html.cancel).toHaveBeenCalledOnce();
+
+		await expect(parse(oversized.response)).rejects.toThrow(ImproperContentLengthError);
 	});
 });
 
