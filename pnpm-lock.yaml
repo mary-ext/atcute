@@ -303,6 +303,31 @@ importers:
         specifier: ^8.23.4
         version: 8.23.4
 
+  packages/clients/xrpc-subscription:
+    dependencies:
+      '@atcute/cbor':
+        specifier: workspace:^
+        version: link:../../utilities/cbor
+      '@atcute/lexicons':
+        specifier: workspace:^
+        version: link:../../lexicons/lexicons
+      '@atcute/util-ws':
+        specifier: workspace:^
+        version: link:../../misc/util-ws
+    devDependencies:
+      '@atcute/atproto':
+        specifier: workspace:^
+        version: link:../../definitions/atproto
+      '@atcute/uint8array':
+        specifier: workspace:^
+        version: link:../../misc/uint8array
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+
   packages/definitions/atproto:
     dependencies:
       '@atcute/lexicons':

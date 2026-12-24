@@ -1,0 +1,42 @@
+{
+	"name": "@atcute/xrpc-subscription",
+	"version": "0.0.0",
+	"description": "lightweight and cute XRPC subscription client for AT Protocol",
+	"license": "0BSD",
+	"repository": {
+		"url": "https://tangled.org/did:plc:pljn5qch4tgadongtc7i6qij",
+		"directory": "packages/clients/xrpc-subscription"
+	},
+	"files": [
+		"dist/",
+		"!dist/**/*.{test,bench}.*",
+		"!dist/_test-util/"
+	],
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./dist/index.js"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsrs && node ../../../scripts/strip-comments.ts",
+		"test": "vitest --root ../../..",
+		"prepublish": "rm -rf dist; pnpm run build"
+	},
+	"dependencies": {
+		"@atcute/cbor": "workspace:^",
+		"@atcute/lexicons": "workspace:^",
+		"@atcute/util-ws": "workspace:^"
+	},
+	"devDependencies": {
+		"@atcute/atproto": "workspace:^",
+		"@atcute/uint8array": "workspace:^",
+		"@types/ws": "^8.18.2",
+		"ws": "^8.23.4"
+	},
+	"peerDependencies": {
+		"@atcute/lexicons": "^3.0.0"
+	}
+}
