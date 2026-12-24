@@ -337,6 +337,22 @@ it('does not hold up an abort while deciding whether to reconnect', async () => 
 	await expect(first).rejects.toBe(reason);
 });
 
+it('handles the replaced error everywhere', async () => {
+	const replacement = new Error(`rejected`);
+	const shouldReconnect = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+	const onInterrupt = vi.fn();
+	const frames = websocket('ws://127.0.0.1:1', {
+		backoff: FAST_BACKOFF,
+		mapError: async () => replacement,
+		onInterrupt,
+		shouldReconnect,
+	});
+
+	await expect(frames.next()).rejects.toBe(replacement);
+	expect(shouldReconnect.mock.calls.map(([error]) => error)).toEqual([replacement, replacement]);
+	expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(replacement, expect.anything());
+});
+
 describe('url', () => {
 	it('is retried after a function throws', async () => {
 		await using server = await startServer();

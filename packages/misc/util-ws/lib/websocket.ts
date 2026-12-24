@@ -72,6 +72,12 @@ export interface WebSocketOptions {
 	 */
 	backoff?: Backoff;
 	/**
+	 * replaces an error before it's handled, like for finding out why a connection was rejected
+	 *
+	 * by default, errors are left as they are
+	 */
+	mapError?: (error: unknown, info: ReconnectInfo) => Awaitable<unknown>;
+	/**
 	 * decides whether to reconnect after a connection error, or one passed to `throw()`. if not, iteration ends
 	 * on a normal close (code 1000), and throws the error otherwise.
 	 *
@@ -113,6 +119,7 @@ export const websocket = async function* (
 		connectTimeout = 10_000,
 		headers,
 		idleTimeout = 300_000,
+		mapError,
 		maxBufferedBytes = 8 * 1_024 * 1_024,
 		onInterrupt,
 		onOpen,
@@ -165,6 +172,10 @@ export const websocket = async function* (
 		}
 
 		const info: ReconnectInfo = { attempt, connected: openedAt !== undefined, received };
+		if (mapError !== undefined) {
+			failure = await abortable(mapError(failure, info), signal);
+		}
+
 		const willReconnect = await abortable(shouldReconnect(failure, info), signal);
 
 		if (!willReconnect) {
