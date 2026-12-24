@@ -727,6 +727,15 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0
 
+  packages/misc/util-ws:
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+
   packages/oauth/browser-client:
     dependencies:
       '@atcute/client':
