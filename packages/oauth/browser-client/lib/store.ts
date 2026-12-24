@@ -48,6 +48,7 @@ let sessionPrefix = 'atcute-oauth:sessions:';
 let statePrefix = 'atcute-oauth:states:';
 let noncePrefix = 'atcute-oauth:nonce:';
 let channel: BroadcastChannel | undefined;
+let storage: Storage | undefined;
 
 /** highest revision this document has issued */
 let lastRevision = 0;
@@ -60,10 +61,16 @@ const isExpired = (expiresAt: number | null | undefined, now: number): boolean =
 	return expiresAt != null && now > expiresAt;
 };
 
+/**
+ * Firefox keeps running scripts for a while as it quits, where the `localStorage` getter throws but a held
+ * reference still works. going through the getter then would make stored sessions look deleted.
+ */
+const getStorage = (): Storage => (storage ??= localStorage);
+
 // oxlint-disable-next-line typescript/no-explicit-any
 const readStorageObject = (key: string): Record<string, any> | undefined => {
 	try {
-		const raw = localStorage.getItem(key);
+		const raw = getStorage().getItem(key);
 		if (raw === null) {
 			return;
 		}
@@ -79,7 +86,7 @@ const readStorageObject = (key: string): Record<string, any> | undefined => {
 
 const removeStorageItem = (key: string): void => {
 	try {
-		localStorage.removeItem(key);
+		getStorage().removeItem(key);
 	} catch {
 		// ignore write errors
 	}
@@ -134,6 +141,13 @@ export const initStore = (name: string): void => {
 	lastRevision = 0;
 	observedSessions.clear();
 	nonceCache.clear();
+
+	storage = undefined;
+	try {
+		getStorage();
+	} catch {
+		// storage is denied or missing, callers run into the same error on use
+	}
 
 	if (typeof BroadcastChannel !== 'undefined') {
 		const next = new BroadcastChannel(`${name}:sync`);
@@ -205,7 +219,7 @@ export const writeSessionRecord = (sub: Did, session: Session): void => {
 	};
 
 	try {
-		localStorage.setItem(sessionPrefix + sub, JSON.stringify(envelope));
+		getStorage().setItem(sessionPrefix + sub, JSON.stringify(envelope));
 	} catch (err) {
 		// keep in memory for this document, but don't broadcast an unpersisted copy
 		observedSessions.set(sub, { envelope, unpersisted: true });
@@ -237,8 +251,8 @@ export const listSessionKeys = (): Did[] => {
 	}
 
 	try {
-		for (let idx = 0, len = localStorage.length; idx < len; idx++) {
-			const key = localStorage.key(idx);
+		for (let idx = 0, len = getStorage().length; idx < len; idx++) {
+			const key = getStorage().key(idx);
 			if (key === null || !key.startsWith(sessionPrefix)) {
 				continue;
 			}
@@ -298,8 +312,8 @@ export const writeState = (sid: string, state: StoredState): void => {
 	// opportunistically sweep expired pending login states
 	try {
 		const expired: string[] = [];
-		for (let idx = 0, len = localStorage.length; idx < len; idx++) {
-			const key = localStorage.key(idx);
+		for (let idx = 0, len = getStorage().length; idx < len; idx++) {
+			const key = getStorage().key(idx);
 			if (key === null || !key.startsWith(statePrefix)) {
 				continue;
 			}
@@ -317,7 +331,7 @@ export const writeState = (sid: string, state: StoredState): void => {
 		// ignore cleanup errors
 	}
 
-	localStorage.setItem(
+	getStorage().setItem(
 		statePrefix + sid,
 		JSON.stringify({
 			value: state,

@@ -152,6 +152,24 @@ describe('store: sessions', () => {
 		expect(listSessionKeys()).toEqual([]);
 		expect(readSessionRecord(TEST_DID)).toBeUndefined();
 	});
+
+	it('still reads stored sessions once the localStorage getter throws', async () => {
+		// write directly to storage so there is no in-memory copy to fall back on
+		env.localStore.setItem(
+			`${env.storagePrefix}:sessions:${TEST_DID}`,
+			JSON.stringify({ value: await makeSession(), expiresAt: null, revision: 1 }),
+		);
+
+		Object.defineProperty(globalThis, 'localStorage', {
+			configurable: true,
+			get() {
+				throw new DOMException('', 'NS_ERROR_FAILURE');
+			},
+		});
+
+		expect(readSessionRecord(TEST_DID)?.value.token.access).toBe('access-1');
+		expect(listSessionKeys()).toEqual([TEST_DID]);
+	});
 });
 
 describe('store: BroadcastChannel sync', () => {
