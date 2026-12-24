@@ -163,9 +163,7 @@ export const websocket = async function* (
 		}
 
 		const info: ReconnectInfo = { attempt, received };
-		const willReconnect = await shouldReconnect(failure, info);
-
-		signal?.throwIfAborted();
+		const willReconnect = await abortable(shouldReconnect(failure, info), signal);
 
 		if (!willReconnect) {
 			if (failure instanceof ConnectionError && failure.code === 1000) {
@@ -213,9 +211,9 @@ const evaluate = async <T extends object | string | undefined>(
 	}
 };
 
-const abortable = async <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+const abortable = async <T>(value: Awaitable<T>, signal: AbortSignal | undefined): Promise<T> => {
 	if (signal === undefined) {
-		return promise;
+		return value;
 	}
 
 	const aborted = Promise.withResolvers<never>();
@@ -228,7 +226,8 @@ const abortable = async <T>(promise: Promise<T>, signal: AbortSignal | undefined
 	signal.addEventListener('abort', abort);
 
 	try {
-		return await Promise.race([promise, aborted.promise]);
+		// the abort goes first, it might come from within `value`
+		return await Promise.race([aborted.promise, value]);
 	} finally {
 		signal.removeEventListener('abort', abort);
 	}

@@ -321,6 +321,18 @@ describe('throw()', () => {
 	});
 });
 
+it('does not hold up an abort while deciding whether to reconnect', async () => {
+	const controller = new AbortController();
+	const reason = new Error(`stop`);
+	const shouldReconnect = vi.fn(() => new Promise<never>(() => {}));
+
+	const first = websocket('ws://127.0.0.1:1', { shouldReconnect, signal: controller.signal }).next();
+	await vi.waitUntil(() => shouldReconnect.mock.calls.length > 0);
+	controller.abort(reason);
+
+	await expect(first).rejects.toBe(reason);
+});
+
 describe('url', () => {
 	it('is retried after a function throws', async () => {
 		await using server = await startServer();
