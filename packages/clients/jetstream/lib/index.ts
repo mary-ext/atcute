@@ -1,4 +1,4 @@
-export { FirehoseError } from '@atcute/firehose';
+export { ConnectionError, ProtocolError, SubscriptionError } from '@atcute/xrpc-subscription';
 
 export * from './cursor.ts';
 export * from './lexicons/index.ts';

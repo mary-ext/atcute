@@ -81,8 +81,8 @@ without advancing the cursor.
 
 ### validating records
 
-event envelopes are validated by default, but commit `record` values remain unvalidated JSON. narrow
-them with `is()` from `@atcute/lexicons`:
+event envelopes are validated, but commit `record` values remain unvalidated JSON. narrow them with
+`is()` from `@atcute/lexicons`:
 
 ```ts
 import { AppBskyFeedPost } from '@atcute/bluesky';
@@ -98,8 +98,6 @@ for await (const message of events) {
 	}
 }
 ```
-
-set `validateEvents: false` to skip envelope validation. records must still be validated separately.
 
 ### resuming from a cursor
 
@@ -122,21 +120,14 @@ const events = subscribeEvents({
 });
 ```
 
-`load` decides where the subscription starts, and it is consulted again on every reconnection rather
-than only on the first connection, so a store written elsewhere takes effect on the next connection
-attempt. returning `undefined` starts from the live tip. a sequence number is treated as a store
-that only lasts for the subscription.
+`load` is called once when iteration starts, returning `undefined` starts from the live tip.
 
-the stored cursor advances when the consumer asks for the next event. writes are limited by
-`cursorSaveInterval`, which defaults to 5 seconds; a pending write is flushed before reconnecting
-and when iteration ends. set the interval to `0` to save every event.
+the cursor advances when the consumer asks for the next event. writes are limited by
+`cursorSaveInterval`, which defaults to 5 seconds, and flushed when iteration ends. set the interval
+to `0` to save every event.
 
-a store failure while connecting is reported to `onConnectionError` and the connection attempt is
-retried. a `save` failure during iteration is thrown, except for the final flush, which goes to
-`onError` so it does not mask why iteration ended.
-
-delivery is at least once. reconnect duplicates are removed while the same iterator is running, but
-a new iterator may replay its saved cursor event. event handlers should therefore be idempotent.
+delivery is at least once. events aren't repeated by the same iterator, but a new one may replay
+unsaved events. event handlers should therefore be idempotent.
 
 ### cancelling the subscription
 
@@ -152,41 +143,46 @@ const events = subscribeEvents({
 
 ### handling errors
 
-`onError` receives malformed frames, validation failures, and server error frames. server errors use
-`FirehoseError`:
+disconnects and `ConsumerTooSlow` are retried. other server errors throw a `SubscriptionError`, and
+malformed frames or sequence resets throw a `ProtocolError`. use `recover` to override this:
 
 ```ts
-import { FirehoseError, subscribeEvents } from '@atcute/jetstream';
+import { ProtocolError, subscribeEvents } from '@atcute/jetstream';
 
 const events = subscribeEvents({
 	service: 'wss://jetstream.us-east.bsky.network',
-	onError: (err) => {
-		if (err instanceof FirehoseError) {
-			console.error('jetstream sent', err.error);
-		} else {
-			console.error('jetstream error:', err);
+	recover(err, { attempt }) {
+		if (err instanceof ProtocolError && err.reason === 'sequence_reset') {
+			// start from the live tip
+			return { cursor: undefined };
+		}
+
+		if (attempt >= 10) {
+			// give up
+			return false;
 		}
 	},
 });
 ```
 
 errors returned before the WebSocket upgrade, including `CursorTooOld` and `InvalidRequest`, are not
-visible to WebSocket clients and look like connection failures. they are retried by default; use
-`ws.maxRetries` to set a limit. reaching the limit stops reconnection but leaves the iterator open.
+visible to WebSocket clients and look like connection failures. limit `attempt` to avoid retrying
+them forever.
+
+events that fail validation are skipped and passed to `onInvalidMessage`.
 
 ### connection options
 
-`onConnectionOpen`, `onConnectionClose`, and `onConnectionError` report the socket lifecycle, and
-`ws` passes options to the underlying
-[partysocket](https://github.com/partykit/partykit/tree/main/packages/partysocket) WebSocket:
+`onOpen` and `onInterrupt` report the connection lifecycle:
 
 ```ts
 const events = subscribeEvents({
 	service: 'wss://jetstream.us-east.bsky.network',
-	onConnectionClose: (event) => console.log('disconnected', event.code, event.reason),
-	ws: {
-		minReconnectionDelay: 1_000,
-		maxReconnectionDelay: 30_000,
-	},
+	backoff: { min: 1_000, max: 30_000 },
+	idleTimeout: 30_000,
+	onOpen: () => console.log('connected'),
+	onInterrupt: (err, { delay }) => console.log(`reconnecting in ${delay}ms`, err),
 });
 ```
+
+see [`@atcute/xrpc-subscription`](../xrpc-subscription) for other options.

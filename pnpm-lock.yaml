@@ -175,12 +175,12 @@ importers:
       '@atcute/atproto':
         specifier: workspace:^
         version: link:../../definitions/atproto
-      '@atcute/firehose':
-        specifier: workspace:^
-        version: link:../firehose
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
+      '@atcute/xrpc-subscription':
+        specifier: workspace:^
+        version: link:../xrpc-subscription
       '@mary-ext/event-iterator':
         specifier: ^1.1.1
         version: 1.1.1
