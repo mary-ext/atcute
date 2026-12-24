@@ -21,7 +21,7 @@ const _queueStatsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.queue.defs#queueStats')),
 	/** Number of closures whose last report action is not label, tag, or takedown. */
 	acknowledgedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
-	/** Percentage of closures actioned (actionedCount / closedCount * 100), rounded to nearest integer. */
+	/** Percentage of closures actioned (actionedCount / closedCount \* 100), rounded to nearest integer. */
 	actionRate: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/** Number of closures whose last report action is label, tag, or takedown. */
 	actionedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),

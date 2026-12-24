@@ -21,8 +21,8 @@ const _mainSchema = /*#__PURE__*/ v.procedure('org.tangled.temp.server.seedRepo'
 			},
 			/**
 			 * Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow,
-			 * and will give the record (authority) back to the principal knot once that given knot that _actually_
-			 * owns the repo DID upgrades!
+			 * and will give the record (authority) back to the principal knot once that given knot that
+			 * \*actually\* owns the repo DID upgrades!
 			 */
 			repoDid: /*#__PURE__*/ v.didString(),
 		}),

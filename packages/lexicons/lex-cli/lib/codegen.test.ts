@@ -359,8 +359,24 @@ describe('generateLexiconApi()', () => {
 
 		const code = files.get('types/com/example/record.ts');
 		expect(code).toContain(
-			['/**', ' * Deprecated: a *\\/ b', ' * @deprecated', ' * @minimum 0', ' * @default 1', '*/'].join('\n'),
+			['/**', ' * Deprecated: a \\*\\/ b', ' * @deprecated', ' * @minimum 0', ' * @default 1', '*/'].join(
+				'\n',
+			),
 		);
 		expect(code).toContain(' * @accept image/*\n * @maxSize 5\n');
+	});
+
+	it('keeps asterisks in descriptions from being read as emphasis', () => {
+		const files = generate([
+			createRecordDoc({
+				properties: {
+					pattern: { type: 'string', description: "ends with '*'; matches up to '*', like `at://*`" },
+				},
+			}),
+		]);
+
+		expect(files.get('types/com/example/record.ts')).toContain(
+			" * ends with '\\*'; matches up to '\\*', like `at://*`\n",
+		);
 	});
 });

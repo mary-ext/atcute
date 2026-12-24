@@ -652,6 +652,8 @@ const generateJsdocField = (spec: LexUserType | LexRefVariant | LexUnknown) => {
 	if ('description' in spec && spec.description) {
 		const desc = spec.description
 			.replace(/\*\//g, '*\\/')
+			// formatters parse JSDoc as Markdown and can rewrite `*` as `_`. escapes are literal in code spans
+			.replace(/`[^`]*`|\*/g, (match) => (match === '*' ? '\\*' : match))
 			.replace(/@/g, '\\@')
 			.replace(/\r?\n/g, ' ')
 			.replace(/\s+/g, ' ')

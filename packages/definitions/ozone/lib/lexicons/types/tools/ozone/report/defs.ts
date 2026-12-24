@@ -55,7 +55,7 @@ const _historicalStatsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.report.defs#historicalStats')),
 	/** Number of closures whose last report action is not label, tag, or takedown during this day. */
 	acknowledgedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
-	/** Percentage of closures actioned (actionedCount / closedCount * 100), rounded to nearest integer. */
+	/** Percentage of closures actioned (actionedCount / closedCount \* 100), rounded to nearest integer. */
 	actionRate: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/** Number of closures whose last report action is label, tag, or takedown during this day. */
 	actionedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
@@ -130,7 +130,7 @@ const _liveStatsSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('tools.ozone.report.defs#liveStats')),
 	/** Number of closures whose last report action is not label, tag, or takedown. */
 	acknowledgedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
-	/** Percentage of closures actioned (actionedCount / closedCount * 100), rounded to nearest integer. */
+	/** Percentage of closures actioned (actionedCount / closedCount \* 100), rounded to nearest integer. */
 	actionRate: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 	/** Number of closures whose last report action is label, tag, or takedown. */
 	actionedCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),

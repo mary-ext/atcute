@@ -19,8 +19,8 @@ const _mainSchema = /*#__PURE__*/ v.query('com.atproto.label.queryLabels', {
 		/** Optional list of label sources (DIDs) to filter on. */
 		sources: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(/*#__PURE__*/ v.didString())),
 		/**
-		 * List of AT URI patterns to match (boolean 'OR'). Each may be a prefix (ending with '_'; will match
-		 * inclusive of the string leading to '_'), or a full URI.
+		 * List of AT URI patterns to match (boolean 'OR'). Each may be a prefix (ending with '\*'; will match
+		 * inclusive of the string leading to '\*'), or a full URI.
 		 *
 		 * @minLength 1
 		 */
