@@ -17,4 +17,5 @@ export type {
 	ParamsOf,
 	RecoveryInfo,
 	SubscribeOptions,
+	Subscription,
 } from './types.ts';

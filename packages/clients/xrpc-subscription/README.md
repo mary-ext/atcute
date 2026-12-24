@@ -125,6 +125,22 @@ const messages = subscribe(schema, {
 
 browsers don't support `headers`.
 
+### changing parameters
+
+call `reconnect()` after changing what those functions return:
+
+```ts
+let wantedKinds = ['commit'];
+
+const messages = subscribe(schema, {
+	service,
+	params: () => ({ cursor, kinds: wantedKinds }),
+});
+
+wantedKinds = ['commit', 'identity'];
+messages.reconnect();
+```
+
 ### slow consumers
 
 up to `maxBufferedBytes` is buffered before the socket is paused. runtimes that can't pause, like
@@ -148,9 +164,15 @@ const messages = subscribe(ComAtprotoSyncSubscribeRepos, {
 });
 ```
 
-### cancelling the subscription
+### stopping the subscription
 
-break out of the loop, or pass an `AbortSignal` to reject iteration with its reason:
+break out of the loop, or call `close()` to end it from elsewhere:
+
+```ts
+process.once('SIGTERM', () => messages.close());
+```
+
+or pass an `AbortSignal` to reject iteration with its reason:
 
 ```ts
 const messages = subscribe(schema, { service, signal: AbortSignal.timeout(10_000) });

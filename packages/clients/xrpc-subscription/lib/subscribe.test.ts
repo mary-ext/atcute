@@ -50,6 +50,9 @@ const event = (seq: unknown) => frame({ seq, value: 'x' }, '#event');
 const unknown = frame({ seq: 99 }, '#future');
 const error = (name: string) => concat([encode({ op: -1 }), encode({ error: name, message: 'go away' })]);
 
+/** never settles */
+const pending = () => new Promise<never>(() => {});
+
 type Script = (Uint8Array | string)[][];
 
 interface RunOptions extends Partial<SubscribeOptions<typeof events>> {
@@ -160,8 +163,8 @@ describe('request', () => {
 		await messages.return();
 	});
 
-	it('throws on an invalid url', async () => {
-		await expect(subscribe(events, { service: 'nope' }).next()).rejects.toThrow(TypeError);
+	it('throws on an invalid url', () => {
+		expect(() => subscribe(events, { service: 'nope' })).toThrow(TypeError);
 	});
 
 	it.each([
@@ -456,6 +459,134 @@ describe('interruptions', () => {
 
 			await messages.return();
 		});
+	});
+});
+
+describe('reconnect()', () => {
+	it('evaluates functions again during a pending read', async () => {
+		await using server = await startServer();
+		const onInterrupt = vi.fn();
+		let kinds = ['a'];
+		await using messages = subscribe(events, {
+			service: server.url,
+			params: () => ({ kinds }),
+			onInterrupt,
+		});
+
+		const first = messages.next();
+		const before = await server.accept();
+		kinds = ['b'];
+		messages.reconnect();
+		await before.closed;
+
+		const after = await server.accept();
+		expect(after.url.search).toBe('?kinds=b');
+		after.socket.send(event(1));
+		await expect(first).resolves.toMatchObject({ value: { seq: 1 } });
+		expect(onInterrupt).not.toHaveBeenCalled();
+	});
+
+	it('waits for the message being handled, but drops what was buffered', async () => {
+		await using server = await startServer();
+		let cursor = 0;
+		await using messages = subscribe(events, { service: server.url, params: () => ({ cursor }) });
+
+		const first = messages.next();
+		const before = await server.accept();
+		before.socket.send(event(1));
+		before.socket.send(event(2));
+		await first;
+		messages.reconnect();
+		cursor = 1;
+
+		const second = messages.next();
+		const after = await server.accept();
+		expect(after.url.searchParams.get('cursor')).toBe('1');
+		after.socket.send(event(3));
+		await expect(second).resolves.toMatchObject({ value: { seq: 3 } });
+	});
+
+	it('does not wait for a decision on recovering', async () => {
+		await using server = await startServer();
+		const recover = vi.fn(pending);
+		await using messages = subscribe(events, { service: server.url, recover });
+
+		const first = messages.next();
+		(await server.accept()).socket.terminate();
+		await vi.waitUntil(() => recover.mock.calls.length > 0);
+		messages.reconnect();
+
+		(await server.accept()).socket.send(event(1));
+		await expect(first).resolves.toMatchObject({ value: { seq: 1 } });
+	});
+
+	it('does nothing before iteration starts', async () => {
+		await using server = await startServer();
+		await using messages = subscribe(events, { service: server.url });
+		messages.reconnect();
+
+		const first = messages.next();
+		(await server.accept()).socket.send(event(1));
+		await expect(first).resolves.toMatchObject({ value: { seq: 1 } });
+	});
+});
+
+describe('close()', () => {
+	it.each(['close', 'return'] as const)('finishes a pending read, using %s()', async (method) => {
+		await using server = await startServer();
+		const messages = subscribe(events, { service: server.url, signal: new AbortController().signal });
+
+		const first = messages.next();
+		const { closed } = await server.accept();
+		await messages[method]();
+
+		await expect(first).resolves.toEqual({ done: true, value: undefined });
+		await expect(messages.next()).resolves.toEqual({ done: true, value: undefined });
+		await closed;
+	});
+
+	it('finishes the loop it was called from', async () => {
+		await using server = await startServer();
+		const messages = subscribe(events, { service: server.url });
+
+		const loop = async () => {
+			const seqs: number[] = [];
+			for await (const message of messages) {
+				if ('seq' in message) {
+					seqs.push(message.seq);
+				}
+				await messages.close();
+			}
+			return seqs;
+		};
+
+		const [seqs] = await Promise.all([loop(), play(server, [[event(1), event(2)]])]);
+		expect(seqs).toEqual([1]);
+	});
+
+	it('does not connect when closed beforehand', async () => {
+		const WebSocket = vi.fn();
+		const messages = subscribe(events, { service: 'ws://test', WebSocket });
+		await messages.close();
+
+		await expect(messages.next()).resolves.toEqual({ done: true, value: undefined });
+		expect(WebSocket).not.toHaveBeenCalled();
+	});
+
+	it('does not wait for params or a recovery', async () => {
+		for (const options of [
+			{ service: 'ws://127.0.0.1:1', params: pending },
+			{ service: 'ws://127.0.0.1:1', recover: vi.fn(pending) },
+		]) {
+			const messages = subscribe(events, options);
+			const first = messages.next();
+			if (options.recover !== undefined) {
+				await vi.waitUntil(() => options.recover.mock.calls.length > 0);
+			}
+
+			await messages.close();
+			await expect(first).resolves.toEqual({ done: true, value: undefined });
+		}
 	});
 });
 

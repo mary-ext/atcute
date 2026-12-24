@@ -3,27 +3,34 @@ import { ConnectionError, type Frame, websocket } from '@atcute/util-ws';
 
 import { ProtocolError, SubscriptionError } from './errors.ts';
 import { type DecodedFrame, createFrameDecoder } from './frame-decoder.ts';
-import type { InterruptionError, MessageOf, Namespaced, SubscribeOptions } from './types.ts';
+import type { InterruptionError, MessageOf, Namespaced, SubscribeOptions, Subscription } from './types.ts';
+
+/** aborts the current connection to open another one */
+const RECONNECT = Symbol('reconnect');
+/** aborts the current connection to finish iteration */
+const CLOSE = Symbol('close');
 
 /**
  * subscribes to an XRPC subscription
  *
  * messages are considered processed once the next one is requested. reconnections wait until all received
  * ones are, so `params` can return the latest cursor. iteration ends on a normal close if the lexicon has no
- * cursor.
+ * cursor, and throws:
+ *
+ * - `ConnectionError` if the connection is lost and can't be resumed
+ * - `SubscriptionError` if the server sends an error frame
+ * - `ProtocolError` if a frame is malformed
+ * - the abort reason
  *
  * @param schema subscription schema, or a namespace containing `mainSchema`
  * @param options subscription options
  * @returns validated messages
- * @throws {ConnectionError} if the connection is lost and can't be resumed
- * @throws {SubscriptionError} if the server sends an error frame
- * @throws {ProtocolError} if a frame is malformed
- * @throws the abort reason
+ * @throws {TypeError} if the service URL is invalid
  */
-export const subscribe = async function* <TSchema extends XRPCSubscriptionMetadata>(
+export const subscribe = <TSchema extends XRPCSubscriptionMetadata>(
 	schema: TSchema | Namespaced<TSchema>,
 	options: SubscribeOptions<TSchema>,
-): AsyncGenerator<MessageOf<TSchema>, void, void> {
+): Subscription<MessageOf<TSchema>> => {
 	const metadata: XRPCSubscriptionMetadata = 'mainSchema' in schema ? schema.mainSchema : schema;
 
 	const {
@@ -51,7 +58,10 @@ export const subscribe = async function* <TSchema extends XRPCSubscriptionMetada
 		buildUrl(service, metadata, {});
 	}
 
-	signal?.throwIfAborted();
+	/** current connection, along with its retries */
+	let connection: AbortController | undefined;
+
+	let closed = false;
 
 	/** @returns the message, `undefined` if it should be skipped */
 	const receive = (data: Frame): Record<string, unknown> | undefined => {
@@ -92,59 +102,115 @@ export const subscribe = async function* <TSchema extends XRPCSubscriptionMetada
 		}
 	};
 
-	const frames = websocket(
-		async () => {
-			const [currentService, currentParams] = await Promise.all([
-				typeof service === 'function' ? service() : service,
-				typeof params === 'function' ? params() : params,
-			]);
+	const connect = (connectionSignal: AbortSignal) => {
+		return websocket(
+			async () => {
+				const [currentService, currentParams] = await Promise.all([
+					typeof service === 'function' ? service() : service,
+					typeof params === 'function' ? params() : params,
+				]);
 
-			return buildUrl(currentService, metadata, currentParams);
-		},
-		{
-			...socketOptions,
-			protocols: subprotocol !== undefined ? [subprotocol] : undefined,
-			signal,
-			shouldReconnect: async (error, { attempt, received }) => {
-				if (!isInterruption(error)) {
-					return false;
-				}
-
-				const decision = await recover?.(error, { attempt });
-				return decision ?? canResume(error, { hasCursor, received });
+				return buildUrl(currentService, metadata, currentParams);
 			},
-			onOpen: () => onOpen?.(),
-			onInterrupt: (error, { attempt, delay }) => {
-				if (isInterruption(error)) {
-					onInterrupt?.(error, { attempt, delay });
-				}
+			{
+				...socketOptions,
+				protocols: subprotocol !== undefined ? [subprotocol] : undefined,
+				signal: connectionSignal,
+				shouldReconnect: async (error, { attempt, received }) => {
+					if (!isInterruption(error)) {
+						return false;
+					}
+
+					const decision = await recover?.(error, { attempt });
+					return decision ?? canResume(error, { hasCursor, received });
+				},
+				onOpen: () => onOpen?.(),
+				onInterrupt: (error, { attempt, delay }) => {
+					if (isInterruption(error)) {
+						onInterrupt?.(error, { attempt, delay });
+					}
+				},
 			},
-		},
-	);
+		);
+	};
 
-	try {
-		let result = await frames.next();
+	const iterate = async function* (): AsyncGenerator<unknown, void, void> {
+		const forwardAbort = () => connection?.abort(signal!.reason);
+		signal?.addEventListener('abort', forwardAbort);
 
-		while (!result.done) {
-			let message: Record<string, unknown> | undefined;
-			try {
-				message = receive(result.value);
-			} catch (err) {
-				// let `shouldReconnect` decide
-				result = await frames.throw(err);
-				continue;
+		try {
+			// repeats for every `reconnect()`
+			// oxlint-disable-next-line no-unmodified-loop-condition -- modified by `close()`
+			while (!closed) {
+				signal?.throwIfAborted();
+
+				connection = new AbortController();
+				const frames = connect(connection.signal);
+
+				try {
+					let result = await frames.next();
+
+					while (!result.done) {
+						let message: Record<string, unknown> | undefined;
+						try {
+							message = receive(result.value);
+						} catch (err) {
+							// let `shouldReconnect` decide
+							result = await frames.throw(err);
+							continue;
+						}
+
+						if (message !== undefined) {
+							yield message;
+						}
+
+						result = await frames.next();
+					}
+
+					return;
+				} catch (err) {
+					if (err !== RECONNECT && err !== CLOSE) {
+						throw err;
+					}
+				} finally {
+					await frames.return();
+				}
 			}
-
-			if (message !== undefined) {
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated against the schema
-				yield message as MessageOf<TSchema>;
-			}
-
-			result = await frames.next();
+		} finally {
+			signal?.removeEventListener('abort', forwardAbort);
+			connection = undefined;
 		}
-	} finally {
-		await frames.return();
-	}
+	};
+
+	const messages = iterate();
+
+	const subscription: Subscription<unknown> = {
+		next() {
+			return messages.next();
+		},
+		async return() {
+			await subscription.close();
+			return { done: true, value: undefined };
+		},
+		reconnect() {
+			connection?.abort(RECONNECT);
+		},
+		async close() {
+			closed = true;
+			// a pending read would hold up `return()`
+			connection?.abort(CLOSE);
+			await messages.return();
+		},
+		async [Symbol.asyncDispose]() {
+			await subscription.close();
+		},
+		[Symbol.asyncIterator]() {
+			return subscription;
+		},
+	};
+
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- messages are validated against the schema
+	return subscription as Subscription<MessageOf<TSchema>>;
 };
 
 const isInterruption = (error: unknown): error is InterruptionError => {

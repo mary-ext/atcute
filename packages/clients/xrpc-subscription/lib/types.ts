@@ -46,6 +46,24 @@ export interface Interruption extends RecoveryInfo {
 	delay: number;
 }
 
+/** XRPC subscription, can only be iterated on once */
+export interface Subscription<TMessage> extends AsyncIterableIterator<TMessage, void, void> {
+	/** replaces the connection once the current message is processed, call this after changing `params` */
+	reconnect(): void;
+
+	/**
+	 * ends the subscription, along with any pending read
+	 *
+	 * @returns promise that resolves once disconnected
+	 */
+	close(): Promise<void>;
+
+	/** same as {@link Subscription.close} */
+	return(): Promise<IteratorReturnResult<void>>;
+	[Symbol.asyncDispose](): Promise<void>;
+	[Symbol.asyncIterator](): Subscription<TMessage>;
+}
+
 type ParamsOption<T> =
 	{} extends ParamsOf<T>
 		? {
