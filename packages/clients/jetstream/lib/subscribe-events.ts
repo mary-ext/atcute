@@ -65,7 +65,7 @@ const TIMESTAMP_CURSOR_MIN = 1e15;
  *
  * @param options subscription options
  * @returns events in sequence order
- * @throws the abort reason or a cursor store error
+ * @throws the abort reason, a cursor store error, or an error if the server's sequence was reset
  */
 export const subscribeEvents = async function* (
 	options: SubscribeEventsOptions,
@@ -85,6 +85,8 @@ export const subscribeEvents = async function* (
 	const store = typeof cursor === 'object' ? cursor : memoryCursorStore(cursor);
 
 	let lastSeq: number | undefined;
+	/** sequence that the current connection was asked to resume from, until its first event arrives */
+	let expectedSeq: number | undefined;
 	/** what the store held when we last touched it */
 	let storedCursor: number | undefined;
 	let unsavedSeq: number | undefined;
@@ -126,6 +128,8 @@ export const subscribeEvents = async function* (
 				storedCursor = resumeFrom;
 			}
 
+			expectedSeq = resumeFrom !== undefined && resumeFrom < TIMESTAMP_CURSOR_MIN ? resumeFrom : undefined;
+
 			return {
 				collections,
 				cursor: resumeFrom,
@@ -158,6 +162,14 @@ export const subscribeEvents = async function* (
 			}
 
 			const seq = frame.seq;
+
+			// replay starts at the cursor, so starting below it means that the sequence was reset. treating those as
+			// duplicates would drop every event from here on
+			if (expectedSeq !== undefined && seq < expectedSeq) {
+				throw new Error(`jetstream sequence was reset; expected=${expectedSeq}; actual=${seq}`);
+			}
+			expectedSeq = undefined;
+
 			if (lastSeq !== undefined && seq <= lastSeq) {
 				continue;
 			}

@@ -116,6 +116,12 @@ describe('delivery', () => {
 		expect(seqs).toEqual([1, 2, 3]);
 	});
 
+	it('rejects when the sequence starts over, instead of dropping every event', async () => {
+		await expect(run([[commitFrame(1_000)], [commitFrame(1), commitFrame(2)]], 3)).rejects.toThrow(
+			'sequence was reset',
+		);
+	});
+
 	it('routes info advisories to onInfo', async () => {
 		const onInfo = vi.fn();
 		const { seqs } = await run([[infoFrame, commitFrame(4)]], 1, { onInfo });
