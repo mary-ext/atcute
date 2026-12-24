@@ -52,11 +52,12 @@ export interface WebSocketOptions {
 	 */
 	connectTimeout?: number;
 	/**
-	 * maximum time to wait for a frame in milliseconds, before the connection is considered dead
+	 * maximum time to wait for a frame in milliseconds, before the connection is considered dead. functions are
+	 * called on every wait
 	 *
 	 * @default 300_000
 	 */
-	idleTimeout?: number;
+	idleTimeout?: number | (() => number);
 	/**
 	 * maximum bytes to buffer for slow consumers. pauses the socket if supported, otherwise disconnects and
 	 * yields what's buffered before reconnecting

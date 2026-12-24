@@ -8,7 +8,7 @@ export interface ConnectionOptions {
 	protocols: string[];
 	headers: Record<string, string> | undefined;
 	connectTimeout: number;
-	idleTimeout: number;
+	idleTimeout: number | (() => number);
 	maxBufferedBytes: number;
 	signal: AbortSignal | undefined;
 	onOpen: (socket: WebSocketLike) => void;
@@ -151,15 +151,17 @@ export const connect = async function* (
 
 			// only runs while waiting for frames, so slow consumers don't trigger it
 			const isConnecting = socket.readyState === CONNECTING;
+			const idleLimit = typeof idleTimeout === 'function' ? idleTimeout() : idleTimeout;
+
 			const timer = setTimeout(
 				() => {
 					end(
 						isConnecting
 							? new ConnectionError('timeout', `connection timed out; timeout=${connectTimeout}`)
-							: new ConnectionError('idle', `connection went idle; timeout=${idleTimeout}`),
+							: new ConnectionError('idle', `connection went idle; timeout=${idleLimit}`),
 					);
 				},
-				isConnecting ? connectTimeout : idleTimeout,
+				isConnecting ? connectTimeout : idleLimit,
 			);
 
 			await new Promise<void>((resolve) => (wake = resolve));

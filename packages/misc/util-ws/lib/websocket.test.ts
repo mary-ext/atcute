@@ -534,6 +534,23 @@ describe('timing', () => {
 		expect(onInterrupt.mock.calls[0]![0]).toMatchObject({ reason: 'timeout' });
 	});
 
+	it('evaluates the idle timeout on every wait', async () => {
+		let idleTimeout = 100;
+		const { delays, first, frames } = startFake({ idleTimeout: () => idleTimeout });
+		const socket = await firstSocket(FakeSocket);
+		socket.open();
+		socket.receive('one');
+		await first;
+
+		idleTimeout = 500;
+		void frames.next();
+		await vi.advanceTimersByTimeAsync(499);
+		expect(delays).toEqual([]);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(delays).toEqual([0]);
+	});
+
 	it('does not count time spent by the consumer as idle', async () => {
 		const onInterrupt = vi.fn();
 		const { first, frames } = startFake({ idleTimeout: 100, onInterrupt });
