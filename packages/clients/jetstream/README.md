@@ -6,178 +6,186 @@ lightweight Jetstream subscriber for AT Protocol.
 npm install @atcute/jetstream
 ```
 
-[Jetstream](https://docs.bsky.app/blog/jetstream) is a streaming service that delivers a filtered
-firehose of AT Protocol events as JSON over WebSocket. this package provides a client to subscribe
-to those events.
+this package handles filtering, validation, and resuming for
+[Jetstream v2](https://bsky.network/docs/jetstream/).
+
+for the relay firehose and other subscriptions, see `@atcute/xrpc-subscription`.
 
 ## usage
 
 ### subscribing to events
 
 ```ts
+import { AppBskyFeedPost } from '@atcute/bluesky';
 import { subscribeEvents } from '@atcute/jetstream';
 
 const events = subscribeEvents({
-	service: 'wss://jetstream.us-east.bsky.network',
+	service: 'https://jetstream.us-east.bsky.network',
+	collections: [AppBskyFeedPost],
+	kinds: ['commit'],
 });
 
-for await (const message of events) {
-	console.log(message.$type, message.seq, message.did);
+for await (const event of events) {
+	if (event.operation === 'create') {
+		console.log(event.uri, event.record.text);
+	}
 }
 ```
 
-the connection opens when iteration starts, reconnects automatically, and closes when iteration
-ends. `service` accepts one host because v2 sequence cursors are specific to a Jetstream instance.
+the connection opens when iteration starts and closes when it ends.
 
 ### filtering
 
-filters are combined and match everything when omitted or empty:
-
 ```ts
-const postEvents = subscribeEvents({
-	service: 'wss://jetstream.us-east.bsky.network',
-	collections: ['app.bsky.feed.post', 'app.bsky.graph.*'],
+const events = subscribeEvents({
+	service: 'https://jetstream.us-east.bsky.network',
+	collections: [AppBskyFeedPost, 'app.bsky.feed.like', 'app.bsky.graph.*'],
 	dids: ['did:plc:z72i7hdynmk6r22z27h6tvur'],
-	kinds: ['commit'],
+	kinds: ['commit', 'account'],
 });
 ```
 
-`collections` only filters commit events. combine it with `kinds: ['commit']` to exclude identity,
-account, and sync events.
+records are validated for collections given as a schema. invalid ones are skipped, use
+`onInvalidRecord` to handle them.
 
-### handling event types
+`collections` only applies to commits, use `kinds` to leave out other events.
 
-use `$type` to narrow an event before accessing its fields:
+`dids` can be changed while subscribed. an empty array pauses the subscription until the next
+update:
 
 ```ts
-for await (const message of events) {
-	switch (message.$type) {
-		case 'network.bsky.jetstream.subscribeEvents#commit': {
-			console.log(message.operation, message.collection, message.rkey, message.record);
+events.update({ dids: [...dids, 'did:plc:ewvi7nxzyoun6zhxrhs64oiz'] });
+```
+
+> [!NOTE]  
+> Bluesky's servers currently reject requests with more than around 150 DIDs.
+
+### handling events
+
+```ts
+for await (const event of events) {
+	switch (event.kind) {
+		case 'commit': {
+			if (event.operation === 'delete') {
+				await deleteRecord(event.uri);
+			} else {
+				await putRecord(event.uri, event.cid, event.record);
+			}
 			break;
 		}
-
-		case 'network.bsky.jetstream.subscribeEvents#identity': {
-			console.log(message.identity.handle);
+		case 'identity': {
+			await refreshIdentity(event.did);
 			break;
 		}
-
-		case 'network.bsky.jetstream.subscribeEvents#account': {
-			console.log(message.account.active, message.account.status);
+		case 'account': {
+			await updateAccount(event.did, event.account);
 			break;
 		}
-
-		case 'network.bsky.jetstream.subscribeEvents#sync': {
-			console.log(message.sync.rev);
+		case 'sync': {
+			await deleteAllRecords(event.did);
 			break;
 		}
 	}
 }
 ```
 
-commit fields are placed directly on the message. identity, account, and sync messages wrap the
-corresponding upstream relay event. event types unknown to this version of the package are skipped
-without advancing the cursor.
-
-### validating records
-
-event envelopes are validated, but commit `record` values remain unvalidated JSON. narrow them with
-`is()` from `@atcute/lexicons`:
-
-```ts
-import { AppBskyFeedPost } from '@atcute/bluesky';
-import { is } from '@atcute/lexicons';
-
-for await (const message of events) {
-	if (message.$type !== 'network.bsky.jetstream.subscribeEvents#commit') {
-		continue;
-	}
-
-	if (is(AppBskyFeedPost.mainSchema, message.record)) {
-		console.log(`@${message.did}: ${message.record.text}`);
-	}
-}
-```
+`sync` means that a repository went out of sync. all of its records are sent again afterwards, with
+`resync` as the operation since they aren't new. the ones that aren't sent no longer exist.
 
 ### resuming from a cursor
 
-pass a sequence number to start from, or a `CursorStore` to load and save the position:
+save the cursor of each event, and pass it back after a restart:
 
 ```ts
-import { readFile, writeFile } from 'node:fs/promises';
-
 const events = subscribeEvents({
-	service: 'wss://jetstream.us-east.bsky.network',
-	cursor: {
-		async load() {
-			const saved = await readFile('cursor', 'utf8').catch(() => undefined);
-			return saved !== undefined ? Number(saved) : undefined;
-		},
-		async save(seq) {
-			await writeFile('cursor', String(seq));
-		},
+	service: 'https://jetstream.us-east.bsky.network',
+	cursor: await loadCursor(),
+});
+
+for await (const event of events) {
+	await db.transaction(async (tx) => {
+		await processEvent(tx, event);
+		await saveCursor(tx, event.cursor);
+	});
+}
+```
+
+some events are redelivered, so process them idempotently.
+
+to save less often, use the cursor of the subscription. it also moves while there are no events,
+which keeps it from expiring on rarely used collections:
+
+```ts
+setInterval(() => saveCursor(events.cursor), 5_000);
+```
+
+this considers an event processed once the next one is requested. if you process them concurrently,
+keep track of the cursor yourself.
+
+servers only go back so far, 36 hours in the case of Bluesky's. anything older is skipped, use
+`onInfo` to find out:
+
+```ts
+const events = subscribeEvents({
+	service: 'https://jetstream.us-east.bsky.network',
+	cursor: await loadCursor(),
+	onInfo(info) {
+		if (info.name === 'OutdatedCursor') {
+			scheduleBackfill();
+		}
 	},
 });
 ```
 
-`load` is called once when iteration starts, returning `undefined` starts from the live tip.
+### using multiple servers
 
-the cursor advances when the consumer asks for the next event. writes are limited by
-`cursorSaveInterval`, which defaults to 5 seconds, and flushed when iteration ends. set the interval
-to `0` to save every event.
-
-delivery is at least once. events aren't repeated by the same iterator, but a new one may replay
-unsaved events. event handlers should therefore be idempotent.
-
-### cancelling the subscription
-
-an `AbortSignal` stops the stream. iteration rejects with `signal.reason` after flushing any pending
-cursor:
+pass an array to switch to another server when one is unreachable:
 
 ```ts
 const events = subscribeEvents({
-	service: 'wss://jetstream.us-east.bsky.network',
-	signal: AbortSignal.timeout(10_000),
+	service: ['https://jetstream.us-east.bsky.network', 'https://jetstream.us-west.bsky.network'],
 });
 ```
 
+cursors work on any server, but switching redelivers the last 10 seconds.
+
 ### handling errors
 
-disconnects and `ConsumerTooSlow` are retried. other server errors throw a `SubscriptionError`, and
-malformed frames throw a `ProtocolError`. use `recover` to override this:
+subscriptions reconnect after a disconnect or a temporary server error. other errors are thrown:
+
+- `SubscriptionError`: the server rejected the request
+- `ProtocolError`: the server sent a malformed frame
+
+use `recover` to override this:
 
 ```ts
-import { subscribeEvents } from '@atcute/jetstream';
-
 const events = subscribeEvents({
-	service: 'wss://jetstream.us-east.bsky.network',
+	service: 'https://jetstream.us-east.bsky.network',
 	recover(err, { attempt }) {
 		if (attempt >= 10) {
 			// give up
 			return false;
 		}
 	},
+	onInterrupt(err, { delay }) {
+		console.warn(`reconnecting in ${delay}ms`, err);
+	},
 });
 ```
 
-errors returned before the WebSocket upgrade, including `CursorTooOld` and `InvalidRequest`, are not
-visible to WebSocket clients and look like connection failures. limit `attempt` to avoid retrying
-them forever.
+see [`@atcute/xrpc-subscription`](../xrpc-subscription) for more on slow consumers and dead
+connections.
 
-events that fail validation are skipped and passed to `onInvalidMessage`.
+### stopping the subscription
 
-### connection options
-
-`onOpen` and `onInterrupt` report the connection lifecycle:
+break out of the loop, or call `close()` to end it from elsewhere:
 
 ```ts
-const events = subscribeEvents({
-	service: 'wss://jetstream.us-east.bsky.network',
-	backoff: { min: 1_000, max: 30_000 },
-	idleTimeout: 30_000,
-	onOpen: () => console.log('connected'),
-	onInterrupt: (err, { delay }) => console.log(`reconnecting in ${delay}ms`, err),
-});
+process.once('SIGTERM', () => events.close());
 ```
 
-see [`@atcute/xrpc-subscription`](../xrpc-subscription) for other options.
+or pass an `AbortSignal` to reject iteration with its reason:
+
+```ts
+const events = subscribeEvents({ service, signal: AbortSignal.timeout(10_000) });
+```
