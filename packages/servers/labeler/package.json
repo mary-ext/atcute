@@ -1,7 +1,7 @@
 {
 	"name": "@atcute/labeler",
 	"version": "2.0.1",
-	"description": "label signing and subscription engine for AT Protocol",
+	"description": "label signing and serving for AT Protocol labelers",
 	"license": "0BSD",
 	"repository": {
 		"url": "https://tangled.org/did:plc:pljn5qch4tgadongtc7i6qij",
@@ -29,13 +29,15 @@
 		"@atcute/cbor": "workspace:^",
 		"@atcute/crypto": "workspace:^",
 		"@atcute/lexicons": "workspace:^",
-		"@mary-ext/ds-queue": "^0.1.0",
 		"@mary-ext/simple-event-emitter": "^1.1.0"
 	},
 	"devDependencies": {
+		"@atcute/xrpc-server": "workspace:^",
+		"@atcute/xrpc-server-node": "workspace:^",
 		"@types/node": "^26.6.12"
 	},
 	"peerDependencies": {
-		"@atcute/lexicons": "^3.0.0"
+		"@atcute/lexicons": "^3.0.0",
+		"@atcute/xrpc-server": "workspace:^"
 	}
 }

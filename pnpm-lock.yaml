@@ -919,13 +919,16 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
-      '@mary-ext/ds-queue':
-        specifier: ^0.1.0
-        version: 0.1.0
       '@mary-ext/simple-event-emitter':
         specifier: ^1.1.0
         version: 1.1.0
     devDependencies:
+      '@atcute/xrpc-server':
+        specifier: workspace:^
+        version: link:../xrpc-server
+      '@atcute/xrpc-server-node':
+        specifier: workspace:^
+        version: link:../xrpc-server-node
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12

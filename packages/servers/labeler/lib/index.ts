@@ -1,13 +1,3 @@
-export { ConsumerTooSlowError, FutureCursorError, LabelerError } from './errors.ts';
-export { Labeler } from './labeler.ts';
-export { MemoryLabelStore } from './memory-label-store.ts';
-
-export type {
-	ApplyLabelsOptions,
-	LabelEvent,
-	LabelOp,
-	LabelStore,
-	LabelSubscriptionOptions,
-	LabelerOptions,
-	SignedLabel,
-} from './types.ts';
+export { type LabelSigner, type LabelVerifier, type SignedLabel, signLabel, verifyLabel } from './label.ts';
+export { type LabelMessage, Labeler, type LabelerOptions, type SubscribeOptions } from './labeler.ts';
+export type { LabelFields, LabelRow, LabelSource, ListLabelsOptions, UriPatterns } from './source.ts';
