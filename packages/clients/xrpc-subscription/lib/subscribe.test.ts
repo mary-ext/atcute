@@ -338,6 +338,8 @@ describe('interruptions', () => {
 			expect.objectContaining({ name: 'SubscriptionError', error: 'ConsumerTooSlow', message: 'go away' }),
 			{
 				attempt: 0,
+				url: expect.stringContaining('/xrpc/com.example.subscribeEvents'),
+				connected: true,
 				delay: expect.any(Number),
 			},
 		);
@@ -364,6 +366,31 @@ describe('interruptions', () => {
 		expect(cursors).toEqual(['999', '0']);
 	});
 
+	it('handles the replaced error everywhere', async () => {
+		const replacement = new SubscriptionError('ConsumerTooSlow');
+		const mapError = vi.fn(async () => replacement);
+		const onInterrupt = vi.fn();
+		const recover = vi.fn((_err: unknown, { attempt }: { attempt: number }) => {
+			return attempt >= 1 ? false : undefined;
+		});
+
+		const messages = subscribe(events, {
+			service: 'ws://127.0.0.1:1',
+			backoff: FAST_BACKOFF,
+			mapError,
+			onInterrupt,
+			recover,
+		});
+
+		await expect(messages.next()).rejects.toBe(replacement);
+		expect(mapError).toHaveBeenCalledWith(
+			expect.objectContaining({ name: 'ConnectionError' }),
+			expect.objectContaining({ connected: false, url: expect.any(String) }),
+		);
+		expect(recover.mock.calls.map(([err]) => err)).toEqual([replacement, replacement]);
+		expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(replacement, expect.anything());
+	});
+
 	it('can give up', async () => {
 		const recover = vi.fn((_err: unknown, { attempt }: { attempt: number }) => {
 			return attempt >= 2 ? false : undefined;
@@ -375,6 +402,9 @@ describe('interruptions', () => {
 		expect(recover).toHaveBeenCalledTimes(3);
 		expect(recover.mock.calls[0]![1]).toEqual({
 			attempt: 0,
+			url: 'ws://127.0.0.1:1/xrpc/com.example.subscribeEvents',
+			connected: false,
+			signal: expect.any(AbortSignal),
 		});
 	});
 

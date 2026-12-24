@@ -34,14 +34,20 @@ export type MessageOf<T> =
 /** error that interrupts a subscription */
 export type InterruptionError = ConnectionError | ProtocolError | SubscriptionError;
 
-/** context for recovering from an interruption */
+/** context for handling an interruption */
 export interface RecoveryInfo {
 	/** number of consecutive failed connections before this one */
 	attempt: number;
+	/** connection URL, `undefined` if it couldn't be prepared */
+	url: string | undefined;
+	/** whether the connection was established */
+	connected: boolean;
+	/** aborted when the connection is replaced or closed while still handling the interruption */
+	signal: AbortSignal;
 }
 
 /** upcoming reconnection */
-export interface Interruption extends RecoveryInfo {
+export interface Interruption extends Omit<RecoveryInfo, 'signal'> {
 	/** delay before reconnecting in milliseconds */
 	delay: number;
 }
@@ -85,6 +91,12 @@ interface BaseOptions extends Pick<
 
 	/** subprotocol to request, defaults to the one declared in the lexicon */
 	subprotocol?: XRPCSubprotocol;
+
+	/**
+	 * replaces an error before it's handled, like for finding out why a connection was rejected. return the
+	 * same error to leave it as is.
+	 */
+	mapError?: (error: InterruptionError, info: RecoveryInfo) => Awaitable<InterruptionError>;
 
 	/**
 	 * decides whether to reconnect after an interruption, return `undefined` for the default behavior.

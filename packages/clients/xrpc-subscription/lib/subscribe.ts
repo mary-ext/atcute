@@ -1,9 +1,16 @@
 import { ValidationError, type XRPCSubscriptionMetadata, parse } from '@atcute/lexicons/validations';
-import { ConnectionError, type Frame, websocket } from '@atcute/util-ws';
+import { ConnectionError, type Frame, type ReconnectInfo, websocket } from '@atcute/util-ws';
 
 import { ProtocolError, SubscriptionError } from './errors.ts';
 import { type DecodedFrame, createFrameDecoder } from './frame-decoder.ts';
-import type { InterruptionError, MessageOf, Namespaced, SubscribeOptions, Subscription } from './types.ts';
+import type {
+	InterruptionError,
+	MessageOf,
+	Namespaced,
+	RecoveryInfo,
+	SubscribeOptions,
+	Subscription,
+} from './types.ts';
 
 /** aborts the current connection to open another one */
 const RECONNECT = Symbol('reconnect');
@@ -34,6 +41,7 @@ export const subscribe = <TSchema extends XRPCSubscriptionMetadata>(
 	const metadata: XRPCSubscriptionMetadata = 'mainSchema' in schema ? schema.mainSchema : schema;
 
 	const {
+		mapError,
 		onInterrupt,
 		onInvalidMessage,
 		onOpen,
@@ -60,6 +68,7 @@ export const subscribe = <TSchema extends XRPCSubscriptionMetadata>(
 
 	/** current connection, along with its retries */
 	let connection: AbortController | undefined;
+	let connectionUrl: string | undefined;
 
 	let closed = false;
 
@@ -103,31 +112,46 @@ export const subscribe = <TSchema extends XRPCSubscriptionMetadata>(
 	};
 
 	const connect = (connectionSignal: AbortSignal) => {
+		const getInfo = ({ attempt, connected }: ReconnectInfo): RecoveryInfo => {
+			return { attempt, url: connectionUrl, connected, signal: connectionSignal };
+		};
+
 		return websocket(
 			async () => {
+				connectionUrl = undefined;
+
 				const [currentService, currentParams] = await Promise.all([
 					typeof service === 'function' ? service() : service,
 					typeof params === 'function' ? params() : params,
 				]);
 
-				return buildUrl(currentService, metadata, currentParams);
+				const url = buildUrl(currentService, metadata, currentParams);
+
+				// might've been replaced in the meantime
+				connectionSignal.throwIfAborted();
+				connectionUrl = url;
+
+				return url;
 			},
 			{
 				...socketOptions,
 				protocols: subprotocol !== undefined ? [subprotocol] : undefined,
 				signal: connectionSignal,
-				shouldReconnect: async (error, { attempt, received }) => {
+				mapError: (error, info) => {
+					return mapError !== undefined && isInterruption(error) ? mapError(error, getInfo(info)) : error;
+				},
+				shouldReconnect: async (error, info) => {
 					if (!isInterruption(error)) {
 						return false;
 					}
 
-					const decision = await recover?.(error, { attempt });
-					return decision ?? canResume(error, { hasCursor, received });
+					const decision = await recover?.(error, getInfo(info));
+					return decision ?? canResume(error, { hasCursor, received: info.received });
 				},
 				onOpen: () => onOpen?.(),
-				onInterrupt: (error, { attempt, delay }) => {
+				onInterrupt: (error, { attempt, connected, delay }) => {
 					if (isInterruption(error)) {
-						onInterrupt?.(error, { attempt, delay });
+						onInterrupt?.(error, { attempt, url: connectionUrl, connected, delay });
 					}
 				},
 			},
