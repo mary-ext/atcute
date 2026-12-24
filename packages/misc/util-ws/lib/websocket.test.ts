@@ -301,7 +301,11 @@ describe('throw()', () => {
 		after.socket.send('good');
 
 		await expect(next).resolves.toEqual({ done: false, value: 'good' });
-		expect(shouldReconnect).toHaveBeenCalledExactlyOnceWith(problem, { attempt: 0, received: true });
+		expect(shouldReconnect).toHaveBeenCalledExactlyOnceWith(problem, {
+			attempt: 0,
+			connected: true,
+			received: true,
+		});
 
 		await frames.return();
 	});

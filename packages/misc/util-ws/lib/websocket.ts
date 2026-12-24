@@ -19,6 +19,8 @@ export interface Backoff {
 export interface ReconnectInfo {
 	/** number of consecutive failed connections before this one */
 	attempt: number;
+	/** whether the connection was established */
+	connected: boolean;
 	/** whether any frames were received */
 	received: boolean;
 }
@@ -162,7 +164,7 @@ export const websocket = async function* (
 			attempt = 0;
 		}
 
-		const info: ReconnectInfo = { attempt, received };
+		const info: ReconnectInfo = { attempt, connected: openedAt !== undefined, received };
 		const willReconnect = await abortable(shouldReconnect(failure, info), signal);
 
 		if (!willReconnect) {
