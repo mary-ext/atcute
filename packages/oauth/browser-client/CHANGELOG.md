@@ -1,5 +1,14 @@
 # @atcute/oauth-browser-client
 
+## 7.0.3
+
+### Patch Changes
+
+- ed42688: stop reporting stored sessions as deleted while Firefox is quitting
+
+  requests retried at that point failed with `TokenRefreshError: session deleted`, leading apps to
+  sign the user out.
+
 ## 7.0.2
 
 ### Patch Changes
