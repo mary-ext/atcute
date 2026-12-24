@@ -35,7 +35,6 @@ for authenticated requests, see the [client docs](./packages/clients/client) or 
 | **Client packages**                                                                                         |
 | [`cache`](./packages/clients/cache): normalized cache store                                                 |
 | [`client`](./packages/clients/client): XRPC HTTP client                                                     |
-| [`firehose`](./packages/clients/firehose): XRPC subscription client                                         |
 | [`jetstream`](./packages/clients/jetstream): Jetstream WebSocket client                                     |
 | [`password-session`](./packages/clients/password-session): password-based auth session handler              |
 | [`tap`](./packages/clients/tap): Tap WebSocket client                                                       |
