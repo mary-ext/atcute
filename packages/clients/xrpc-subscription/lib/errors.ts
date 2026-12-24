@@ -18,31 +18,7 @@ export class SubscriptionError extends Error {
 	}
 }
 
-/**
- * reason for a protocol error
- *
- * - `invalid_frame`: malformed frame
- * - `sequence_reset`: messages resumed from before the requested cursor
- */
-export type ProtocolErrorReason = 'invalid_frame' | 'sequence_reset';
-
-/** thrown when the server violates the event stream protocol */
+/** thrown when the server sends a malformed frame */
 export class ProtocolError extends Error {
 	override readonly name = 'ProtocolError';
-
-	/** reason for the error */
-	readonly reason: ProtocolErrorReason;
-
-	/**
-	 * creates a protocol error
-	 *
-	 * @param reason reason for the error
-	 * @param message error description
-	 * @param options optional error cause
-	 */
-	constructor(reason: ProtocolErrorReason, message: string, options?: ErrorOptions) {
-		super(message, options);
-
-		this.reason = reason;
-	}
 }

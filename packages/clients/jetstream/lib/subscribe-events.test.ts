@@ -93,11 +93,10 @@ describe('delivery', () => {
 		expect(seqs).toEqual([1, 2, 3]);
 	});
 
-	it('rejects when the sequence starts over, instead of dropping every event', async () => {
-		await expect(run([[commitFrame(1_000)], [commitFrame(1), commitFrame(2)]], 3)).rejects.toMatchObject({
-			name: 'ProtocolError',
-			reason: 'sequence_reset',
-		});
+	it('continues when the sequence starts over, instead of dropping every event', async () => {
+		const { seqs } = await run([[commitFrame(1_000)], [commitFrame(1), commitFrame(2)]], 3);
+
+		expect(seqs).toEqual([1_000, 1, 2]);
 	});
 
 	it('routes info advisories to onInfo', async () => {

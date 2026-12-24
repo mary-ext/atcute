@@ -18,7 +18,7 @@ import { ConnectionError } from '@atcute/util-ws';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
 
-import { ProtocolError, SubscriptionError } from './errors.ts';
+import { SubscriptionError } from './errors.ts';
 import { subscribe } from './subscribe.ts';
 import type { SubscribeOptions } from './types.ts';
 
@@ -39,12 +39,6 @@ const createEvents = (subprotocol?: XRPCSubprotocol) => {
 
 const events = createEvents();
 
-/** has a cursor that isn't a sequence */
-const revisions = subscription('com.example.subscribeRevisions', {
-	params: object({ cursor: optional(string()) }),
-	message: object({ rev: string() }),
-});
-
 /** has a param that's required, and no cursor */
 const logs = subscription('com.example.subscribeLogs', {
 	params: object({ job: string() }),
@@ -53,14 +47,18 @@ const logs = subscription('com.example.subscribeLogs', {
 
 const frame = (body: object, t?: string) => concat([encode({ op: 1, t }), encode(body)]);
 const event = (seq: unknown) => frame({ seq, value: 'x' }, '#event');
-const info = frame({ name: 'OutdatedCursor' }, '#info');
 const unknown = frame({ seq: 99 }, '#future');
 const error = (name: string) => concat([encode({ op: -1 }), encode({ error: name, message: 'go away' })]);
 
 type Script = (Uint8Array | string)[][];
 
+interface RunOptions extends Partial<SubscribeOptions<typeof events>> {
+	/** cursor to start from */
+	cursor?: number;
+}
+
 /** takes `count` events off a scripted server; gives their sequences, and the cursor of each connection */
-const run = async (script: Script, count: number, options?: Partial<SubscribeOptions<typeof events>>) => {
+const run = async (script: Script, count: number, { cursor, ...options }: RunOptions = {}) => {
 	await using server = await startServer();
 
 	const take = async () => {
@@ -68,11 +66,16 @@ const run = async (script: Script, count: number, options?: Partial<SubscribeOpt
 
 		for await (const message of subscribe(events, {
 			service: server.url,
+			params: () => ({ cursor }),
 			backoff: FAST_BACKOFF,
 			...options,
 		})) {
-			if ('seq' in message && seqs.push(message.seq) === count) {
-				break;
+			if ('seq' in message) {
+				if (seqs.push(message.seq) === count) {
+					break;
+				}
+
+				cursor = message.seq;
 			}
 		}
 
@@ -201,21 +204,19 @@ describe('request', () => {
 });
 
 describe('messages', () => {
-	it('skips unknown types and frames without moving the cursor', async () => {
+	it('skips unknown types and frames', async () => {
 		const future = concat([encode({ op: 2 }), encode({})]);
-		const { seqs, cursors } = await run([[unknown, future], [event(1)]], 1);
+		const { seqs } = await run([[unknown, future, event(1)]], 1);
 
 		expect(seqs).toEqual([1]);
-		expect(cursors).toEqual([null, null]);
 	});
 
-	it('skips and reports invalid messages, moving the cursor', async () => {
+	it('skips and reports invalid messages', async () => {
 		const onInvalidMessage = vi.fn();
 		const invalid = frame({ seq: 2, value: 42 }, '#event');
-		const { seqs, cursors } = await run([[event(1), invalid], [event(3)]], 2, { onInvalidMessage });
+		const { seqs } = await run([[event(1), invalid, event(3)]], 2, { onInvalidMessage });
 
 		expect(seqs).toEqual([1, 3]);
-		expect(cursors).toEqual([null, '2']);
 		expect(onInvalidMessage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ name: 'ValidationError' }),
 			{ $type: 'com.example.subscribeEvents#event', seq: 2, value: 42 },
@@ -236,53 +237,18 @@ describe('messages', () => {
 });
 
 describe('resuming', () => {
-	it.each([
-		{
-			name: 'starts from the live tip, then resumes from the last message',
-			script: [[], [info, event(7)], [event(8)]],
-			cursors: [null, null, '7'],
-			seqs: [7, 8],
-		},
-		{
-			name: 'starts after the given cursor',
-			cursor: 5,
-			script: [[event(5), event(9)], [event(10)]],
-			cursors: ['5', '9'],
-			seqs: [9, 10],
-		},
-		{
-			name: 'starts from a cursor that does not compare with the ones sent',
-			cursor: 1e15,
-			script: [
-				[event(1), event(2)],
-				[event(2), event(3)],
-			],
-			cursors: ['1000000000000000', '2'],
-			seqs: [1, 2, 3],
-		},
-		{
-			name: 'starts from the beginning',
-			cursor: 0,
-			script: [[event(1)]],
-			cursors: ['0'],
-			seqs: [1],
-		},
-		{
-			name: 'leaves out duplicates from switching over to live messages',
-			script: [[event(1), event(2), event(2), event(3)]],
-			cursors: [null],
-			seqs: [1, 2, 3],
-		},
-	])('$name', async ({ cursor, script, cursors, seqs }) => {
-		await expect(run(script, seqs.length, { cursor })).resolves.toEqual({ seqs, cursors });
-	});
-
-	it('does not repeat buffered messages after reconnecting', async () => {
+	it('waits for buffered messages, so that params can depend on them', async () => {
 		await using server = await startServer();
-		const messages = subscribe(events, { service: server.url, backoff: FAST_BACKOFF });
+		let cursor: number | undefined;
+		await using messages = subscribe(events, {
+			service: server.url,
+			params: () => ({ cursor }),
+			backoff: FAST_BACKOFF,
+		});
 
 		const first = messages.next();
 		const before = await server.accept();
+		expect(before.url.search).toBe('');
 		for (const seq of [1, 2, 3]) {
 			before.socket.send(event(seq));
 		}
@@ -292,16 +258,14 @@ describe('resuming', () => {
 		for (const seq of [1, 2, 3]) {
 			const next = seq === 1 ? first : messages.next();
 			await expect(next).resolves.toMatchObject({ value: { seq } });
+			cursor = seq;
 		}
 
 		const last = messages.next();
 		const after = await server.accept();
 		expect(after.url.searchParams.get('cursor')).toBe('3');
-		after.socket.send(event(3));
 		after.socket.send(event(4));
 		await expect(last).resolves.toMatchObject({ value: { seq: 4 } });
-
-		await messages.return();
 	});
 
 	it.each([
@@ -314,7 +278,7 @@ describe('resuming', () => {
 		const serve = async () => {
 			while (true) {
 				const { socket, url } = await server.accept();
-				for (let seq = Number(url.searchParams.get('cursor')); seq <= total; seq++) {
+				for (let seq = Number(url.searchParams.get('cursor')) + 1; seq <= total; seq++) {
 					socket.send(event(seq));
 				}
 			}
@@ -322,17 +286,21 @@ describe('resuming', () => {
 		void serve();
 
 		const seqs: number[] = [];
+		let cursor = 0;
 		const options = {
 			service: server.url,
-			cursor: 0,
+			params: () => ({ cursor }),
 			WebSocket,
 			backoff: FAST_BACKOFF,
 			maxBufferedBytes: 50_000,
 		};
 
 		for await (const message of subscribe(events, options)) {
-			if ('seq' in message && message.seq !== 0 && seqs.push(message.seq) === total) {
-				break;
+			if ('seq' in message) {
+				cursor = message.seq;
+				if (seqs.push(cursor) === total) {
+					break;
+				}
 			}
 			if (seqs.length % 100 === 0) {
 				await new Promise((resolve) => setImmediate(resolve));
@@ -340,32 +308,6 @@ describe('resuming', () => {
 		}
 
 		expect(seqs).toEqual(Array.from({ length: total }, (_, i) => i + 1));
-	});
-
-	it('supports cursors that are not sequences', async () => {
-		await using server = await startServer();
-		const messages = subscribe(revisions, {
-			service: server.url,
-			cursor: 'a',
-			cursorOf: ({ rev }) => rev,
-			backoff: FAST_BACKOFF,
-		});
-
-		const first = messages.next();
-		const before = await server.accept();
-		expect(before.url.searchParams.get('cursor')).toBe('a');
-		before.socket.send(frame({ rev: 'b' }));
-		await expect(first).resolves.toMatchObject({ value: { rev: 'b' } });
-		before.socket.close();
-
-		const second = messages.next();
-		const after = await server.accept();
-		expect(after.url.searchParams.get('cursor')).toBe('b');
-		after.socket.send(frame({ rev: 'b' }));
-		after.socket.send(frame({ rev: 'c' }));
-		await expect(second).resolves.toMatchObject({ value: { rev: 'c' } });
-
-		await messages.return();
 	});
 });
 
@@ -376,12 +318,7 @@ describe('interruptions', () => {
 			script: [[error('FutureCursor')]],
 			thrown: { error: 'FutureCursor' },
 		},
-		{ name: 'an invalid frame', script: [[new Uint8Array([0x01])]], thrown: { reason: 'invalid_frame' } },
-		{
-			name: 'a sequence that starts over',
-			script: [[event(1_000)], [event(1), event(2)]],
-			thrown: { reason: 'sequence_reset' },
-		},
+		{ name: 'an invalid frame', script: [[new Uint8Array([0x01])]], thrown: { name: 'ProtocolError' } },
 	])('throws on $name', async ({ script, thrown }) => {
 		await expect(run(script, 3)).rejects.toMatchObject(thrown);
 	});
@@ -396,31 +333,32 @@ describe('interruptions', () => {
 		expect(cursors).toEqual([null, '1']);
 		expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ name: 'SubscriptionError', error: 'ConsumerTooSlow', message: 'go away' }),
-			{ attempt: 0, delay: expect.any(Number) },
+			{
+				attempt: 0,
+				delay: expect.any(Number),
+			},
 		);
 	});
 
-	it.each([
-		{ name: 'from the beginning', cursor: 0, cursors: ['999', '0'] },
-		{ name: 'from the live tip', cursor: undefined, cursors: ['999', null] },
-	])('can recover $name', async ({ cursor, cursors }) => {
-		const result = await run([[error('FutureCursor')], [event(1), event(2)]], 2, {
-			cursor: 999,
+	it('can recover from a different cursor', async () => {
+		await using server = await startServer();
+		let cursor = 999;
+		await using messages = subscribe(events, {
+			service: server.url,
+			params: () => ({ cursor }),
+			backoff: FAST_BACKOFF,
 			recover: async (err) => {
-				return err instanceof SubscriptionError && err.error === 'FutureCursor' ? { cursor } : undefined;
+				if (err instanceof SubscriptionError && err.error === 'FutureCursor') {
+					cursor = 0;
+					return true;
+				}
 			},
 		});
 
-		expect(result).toEqual({ seqs: [1, 2], cursors });
-	});
-
-	it('can recover from a sequence that starts over', async () => {
-		const { seqs, cursors } = await run([[event(1_000)], [event(1)], [event(1), event(2)]], 3, {
-			recover: (err) => (err instanceof ProtocolError ? { cursor: 0 } : undefined),
-		});
-
-		expect(seqs).toEqual([1_000, 1, 2]);
-		expect(cursors).toEqual([null, '1000', '0']);
+		const first = messages.next();
+		const cursors = await play(server, [[error('FutureCursor')], [event(1)]]);
+		await expect(first).resolves.toMatchObject({ value: { seq: 1 } });
+		expect(cursors).toEqual(['999', '0']);
 	});
 
 	it('can give up', async () => {
@@ -432,6 +370,9 @@ describe('interruptions', () => {
 			subscribe(events, { service: 'ws://127.0.0.1:1', backoff: FAST_BACKOFF, recover }).next(),
 		).rejects.toBeInstanceOf(ConnectionError);
 		expect(recover).toHaveBeenCalledTimes(3);
+		expect(recover.mock.calls[0]![1]).toEqual({
+			attempt: 0,
+		});
 	});
 
 	it('rejects with the abort reason', async () => {
@@ -522,23 +463,10 @@ it('derives the options from the schema', () => {
 	const service = 'wss://example.com';
 
 	expectTypeOf({ service }).toExtend<SubscribeOptions<typeof events>>();
-	expectTypeOf({ service, cursor: 5 }).toExtend<SubscribeOptions<typeof events>>();
-	expectTypeOf({ service, cursor: 'a' }).not.toExtend<SubscribeOptions<typeof events>>();
-
-	// there's no convention for reading other kinds of cursors
-	expectTypeOf({ service }).not.toExtend<SubscribeOptions<typeof revisions>>();
-	expectTypeOf({
-		service,
-		cursorOf: (message: { rev: string }) => message.rev,
-	}).toExtend<SubscribeOptions<typeof revisions>>();
+	expectTypeOf({ service, params: { cursor: 5 } }).toExtend<SubscribeOptions<typeof events>>();
+	expectTypeOf({ service, params: () => ({ cursor: 5 }) }).toExtend<SubscribeOptions<typeof events>>();
+	expectTypeOf({ service, params: { cursor: 'a' } }).not.toExtend<SubscribeOptions<typeof events>>();
 
 	expectTypeOf({ service }).not.toExtend<SubscribeOptions<typeof logs>>();
 	expectTypeOf({ service, params: { job: 'x' } }).toExtend<SubscribeOptions<typeof logs>>();
-
-	// @ts-expect-error there's no cursor to give
-	subscribe(logs, { service, params: { job: 'x' }, cursor: 5 });
-	// @ts-expect-error nor one to recover from
-	subscribe(logs, { service, params: { job: 'x' }, recover: () => ({ cursor: 5 }) });
-	// @ts-expect-error the position is what decides on the cursor
-	subscribe(events, { service, params: { cursor: 5 } });
 });

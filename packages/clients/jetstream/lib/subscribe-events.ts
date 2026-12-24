@@ -16,7 +16,7 @@ export type SubscribeEventsMessage = Exclude<SubscribeEventsFrame, SubscribeEven
 
 export interface SubscribeEventsOptions extends Omit<
 	SubscribeOptions<typeof subscribeEventsSchema>,
-	'cursor' | 'cursorOf' | 'headers' | 'params' | 'service' | 'subprotocol'
+	'headers' | 'params' | 'service' | 'subprotocol'
 > {
 	/** Jetstream service URL. */
 	service: string;
@@ -52,7 +52,7 @@ export interface SubscribeEventsOptions extends Omit<
  * @param options subscription options
  * @returns events in sequence order
  * @throws {SubscriptionError} if the server sends an error frame
- * @throws {ProtocolError} if a frame is malformed, or the server's sequence was reset
+ * @throws {ProtocolError} if a frame is malformed
  * @throws the abort reason, or a cursor store error
  */
 export const subscribeEvents = async function* (
@@ -66,6 +66,7 @@ export const subscribeEvents = async function* (
 		kinds,
 		maxMessageSizeBytes,
 		onInfo,
+		onOpen,
 		onSaveError,
 		...rest
 	} = options;
@@ -88,10 +89,18 @@ export const subscribeEvents = async function* (
 		savedAt = performance.now();
 	};
 
+	let position = typeof cursor === 'object' ? await cursor.load() : cursor;
+	/** unset until an event is processed, timestamp cursors can't be compared with sequence numbers */
+	let lastSeq: number | undefined;
+	let isResuming = true;
+
 	const messages = subscribe(subscribeEventsSchema, {
 		...rest,
-		cursor: typeof cursor === 'object' ? await cursor.load() : cursor,
-		params: { collections, dids, kinds, maxMessageSizeBytes },
+		params: () => ({ collections, cursor: position, dids, kinds, maxMessageSizeBytes }),
+		onOpen: () => {
+			isResuming = true;
+			onOpen?.();
+		},
 	});
 
 	try {
@@ -101,9 +110,21 @@ export const subscribeEvents = async function* (
 				continue;
 			}
 
+			const { seq } = message;
+
+			// replay includes the requested cursor. anything lower means that the sequence was reset
+			const isDuplicate = seq === position || (!isResuming && lastSeq !== undefined && seq < lastSeq);
+			isResuming = false;
+
+			if (isDuplicate) {
+				continue;
+			}
+
 			yield message;
 
-			unsavedSeq = message.seq;
+			position = seq;
+			lastSeq = seq;
+			unsavedSeq = seq;
 
 			if (performance.now() - savedAt >= cursorSaveInterval) {
 				await flush();

@@ -31,9 +31,6 @@ export type MessageOf<T> =
 			: unknown
 		: never;
 
-/** extracts the cursor type from a subscription schema, `never` if it has none */
-export type CursorOf<T> = ParamsOf<T> extends { cursor?: infer TCursor } ? NonNullable<TCursor> : never;
-
 /** error that interrupts a subscription */
 export type InterruptionError = ConnectionError | ProtocolError | SubscriptionError;
 
@@ -49,42 +46,19 @@ export interface Interruption extends RecoveryInfo {
 	delay: number;
 }
 
-/** whether to reconnect, optionally from a different cursor. an `undefined` cursor starts from the live tip */
-export type Recovery<TCursor> =
-	| boolean
-	| ([TCursor] extends [never] ? never : { cursor: TCursor | undefined });
-
-type ParamsWithoutCursor<T> = Omit<ParamsOf<T>, 'cursor'>;
-
 type ParamsOption<T> =
-	{} extends ParamsWithoutCursor<T>
+	{} extends ParamsOf<T>
 		? {
 				/** query parameters, or a function called on every connection attempt */
-				params?: ParamsWithoutCursor<T> | (() => Awaitable<ParamsWithoutCursor<T>>);
+				params?: ParamsOf<T> | (() => Awaitable<ParamsOf<T>>);
 			}
 		: {
 				/** query parameters, or a function called on every connection attempt */
-				params: ParamsWithoutCursor<T> | (() => Awaitable<ParamsWithoutCursor<T>>);
+				params: ParamsOf<T> | (() => Awaitable<ParamsOf<T>>);
 			};
 
-interface CursorOfOption<T> {
-	/**
-	 * gets the cursor of a message, `undefined` if it has none. cursors must be in ascending order.
-	 *
-	 * defaults to `seq` if the lexicon has an integer cursor
-	 */
-	cursorOf: (message: MessageOf<T>) => CursorOf<T> | undefined;
-}
-
-type CursorOptions<T> = [CursorOf<T>] extends [never]
-	? {}
-	: {
-			/** last processed cursor, starts from the live tip if omitted */
-			cursor?: CursorOf<T>;
-		} & ([CursorOf<T>] extends [number] ? Partial<CursorOfOption<T>> : CursorOfOption<T>);
-
 /** options shared by all subscriptions */
-interface BaseOptions<T> extends Pick<
+interface BaseOptions extends Pick<
 	WebSocketOptions,
 	'WebSocket' | 'backoff' | 'connectTimeout' | 'headers' | 'idleTimeout' | 'maxBufferedBytes' | 'signal'
 > {
@@ -100,7 +74,7 @@ interface BaseOptions<T> extends Pick<
 	 * by default, reconnects after connection errors and `ConsumerTooSlow`. if the lexicon has no cursor, only
 	 * connection errors before the first message are retried.
 	 */
-	recover?: (error: InterruptionError, info: RecoveryInfo) => Awaitable<Recovery<CursorOf<T>> | undefined>;
+	recover?: (error: InterruptionError, info: RecoveryInfo) => Awaitable<boolean | undefined>;
 
 	/** called when connected */
 	onOpen?: () => void;
@@ -111,6 +85,4 @@ interface BaseOptions<T> extends Pick<
 }
 
 /** options for subscribing */
-export type SubscribeOptions<T extends XRPCSubscriptionMetadata> = BaseOptions<T> &
-	ParamsOption<T> &
-	CursorOptions<T>;
+export type SubscribeOptions<T extends XRPCSubscriptionMetadata> = BaseOptions & ParamsOption<T>;

@@ -144,19 +144,14 @@ const events = subscribeEvents({
 ### handling errors
 
 disconnects and `ConsumerTooSlow` are retried. other server errors throw a `SubscriptionError`, and
-malformed frames or sequence resets throw a `ProtocolError`. use `recover` to override this:
+malformed frames throw a `ProtocolError`. use `recover` to override this:
 
 ```ts
-import { ProtocolError, subscribeEvents } from '@atcute/jetstream';
+import { subscribeEvents } from '@atcute/jetstream';
 
 const events = subscribeEvents({
 	service: 'wss://jetstream.us-east.bsky.network',
 	recover(err, { attempt }) {
-		if (err instanceof ProtocolError && err.reason === 'sequence_reset') {
-			// start from the live tip
-			return { cursor: undefined };
-		}
-
 		if (attempt >= 10) {
 			// give up
 			return false;

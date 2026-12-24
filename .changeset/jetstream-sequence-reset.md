@@ -2,5 +2,4 @@
 '@atcute/jetstream': patch
 ---
 
-throw from `subscribeEvents()` when the server's sequence is reset, instead of silently dropping
-every event that follows
+fix `subscribeEvents()` dropping every event after the server's sequence was reset

@@ -6,7 +6,7 @@ lightweight XRPC subscription client for AT Protocol.
 npm install @atcute/xrpc-subscription
 ```
 
-this package handles framing, validation, cursors, and reconnection for any subscription lexicon.
+this package handles framing, validation, and reconnection for any subscription lexicon.
 
 for a filtered stream of records as JSON, see `@atcute/jetstream`.
 
@@ -41,47 +41,39 @@ skipped, use `onInvalidMessage` to log the latter.
 
 ### resuming from a cursor
 
-a message is considered processed once the next one is requested, which is where reconnections
-resume from. to also resume after a restart, save the cursor and pass it back:
+pass `params` as a function to provide the latest cursor on every connection attempt:
 
 ```ts
+let cursor = await loadCursor();
+
 const messages = subscribe(ComAtprotoSyncSubscribeRepos, {
 	service: 'wss://bsky.network',
-	cursor: await loadCursor(),
+	params: () => ({ cursor }),
 });
-
-let savedAt = 0;
 
 for await (const message of messages) {
 	await processMessage(message);
 
-	// save every 5 seconds, messages since then are redelivered
-	if ('seq' in message && Date.now() - savedAt >= 5_000) {
-		await saveCursor(message.seq);
-		savedAt = Date.now();
+	if ('seq' in message) {
+		cursor = message.seq;
 	}
 }
 ```
 
-if your database supports it, save the cursor in the same transaction as the data instead.
+reconnections wait until all received messages are processed, so none are skipped. without a cursor,
+messages sent while disconnected are missed.
+
+to resume after a restart, save the cursor as well. if your database supports it, do so in the same
+transaction as the data.
 
 cursors are specific to a service, save them separately for each one.
-
-`seq` is used as the cursor by default. pass `cursorOf` if the lexicon uses something else:
-
-```ts
-const messages = subscribe(ChatBskyModerationSubscribeModEvents, {
-	service,
-	cursorOf: (message) => message.rev,
-});
-```
 
 ### handling errors
 
 subscriptions reconnect after a disconnect or `ConsumerTooSlow`. other errors are thrown:
 
 - `SubscriptionError`: the server sent an error frame
-- `ProtocolError`: the server sent a malformed frame, or its sequence was reset
+- `ProtocolError`: the server sent a malformed frame
 - `ConnectionError`: the connection was lost, and the lexicon has no cursor to resume from
 
 use `recover` to override this, like for replaying everything on `FutureCursor`:
@@ -89,13 +81,16 @@ use `recover` to override this, like for replaying everything on `FutureCursor`:
 ```ts
 import { SubscriptionError, subscribe } from '@atcute/xrpc-subscription';
 
+let cursor = await loadCursor();
+
 const messages = subscribe(ComAtprotoLabelSubscribeLabels, {
 	service: 'wss://mod.bsky.app',
-	cursor: await loadCursor(),
+	params: () => ({ cursor }),
 	recover(err, { attempt }) {
 		if (err instanceof SubscriptionError && err.error === 'FutureCursor') {
 			// or `undefined` for the live tip
-			return { cursor: 0 };
+			cursor = 0;
+			return true;
 		}
 
 		if (attempt >= 10) {
