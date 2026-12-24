@@ -12,7 +12,7 @@ export default defineLexiconConfig({
 		sources: [
 			{
 				type: 'git',
-				remote: 'https://github.com/bluesky-social/bsky.git',
+				remote: 'https://github.com/bluesky-social/jetstream.git',
 				pattern: ['lexicons/network/bsky/jetstream/**/*.json'],
 			},
 		],

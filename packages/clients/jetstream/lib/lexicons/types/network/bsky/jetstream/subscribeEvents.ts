@@ -16,6 +16,14 @@ const _accountSchema = /*#__PURE__*/ v.object({
 	 * (commit) events, so this is always the witnessed time.
 	 */
 	time: /*#__PURE__*/ v.datetimeString(),
+	/**
+	 * When this Jetstream instance witnessed the event, microsecond precision. Never altered by timestamp
+	 * imports and monotonic with seq on a single instance, so it is the value a ?cursor=<unix-microseconds>
+	 * resume translates against. Unlike seq it is meaningful across instances (approximately: each instance
+	 * witnesses independently), which makes it the portable resume position. Optional for compatibility with
+	 * servers predating it.
+	 */
+	witnessedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 });
 const _commitSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('network.bsky.jetstream.subscribeEvents#commit')),
@@ -39,6 +47,14 @@ const _commitSchema = /*#__PURE__*/ v.object({
 	 * an import this value may not be a faithful resume position.
 	 */
 	time: /*#__PURE__*/ v.datetimeString(),
+	/**
+	 * When this Jetstream instance witnessed the event, microsecond precision. Never altered by timestamp
+	 * imports and monotonic with seq on a single instance, so it is the value a ?cursor=<unix-microseconds>
+	 * resume translates against. Unlike seq it is meaningful across instances (approximately: each instance
+	 * witnesses independently), which makes it the portable resume position. Optional for compatibility with
+	 * servers predating it.
+	 */
+	witnessedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 });
 const _identitySchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('network.bsky.jetstream.subscribeEvents#identity')),
@@ -53,16 +69,24 @@ const _identitySchema = /*#__PURE__*/ v.object({
 	 * (commit) events, so this is always the witnessed time.
 	 */
 	time: /*#__PURE__*/ v.datetimeString(),
+	/**
+	 * When this Jetstream instance witnessed the event, microsecond precision. Never altered by timestamp
+	 * imports and monotonic with seq on a single instance, so it is the value a ?cursor=<unix-microseconds>
+	 * resume translates against. Unlike seq it is meaningful across instances (approximately: each instance
+	 * witnesses independently), which makes it the portable resume position. Optional for compatibility with
+	 * servers predating it.
+	 */
+	witnessedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 });
 const _infoSchema = /*#__PURE__*/ v.object({
 	$type: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.literal('network.bsky.jetstream.subscribeEvents#info')),
 	message: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
-	name: /*#__PURE__*/ v.string<'OutdatedCursor' | (string & {})>(),
+	name: /*#__PURE__*/ v.string<'FutureCursor' | 'OutdatedCursor' | (string & {})>(),
 });
 const _mainSchema = /*#__PURE__*/ v.subscription('network.bsky.jetstream.subscribeEvents', {
 	params: /*#__PURE__*/ v.object({
 		/**
-		 * Collection NSIDs or '<prefix>.*' patterns; constrains which commit events are delivered. Non-commit
+		 * Collection NSIDs or '<prefix>.\*' patterns; constrains which commit events are delivered. Non-commit
 		 * kinds are unaffected — combine with kinds=commit for a commits-only collection stream. Rejected
 		 * pre-upgrade with HTTP 400 (InvalidRequest) when kinds is set and excludes commit, since the filter
 		 * could never apply. Omitted or empty: all collections.
@@ -78,7 +102,9 @@ const _mainSchema = /*#__PURE__*/ v.subscription('network.bsky.jetstream.subscri
 		 * Resume position, inclusive: the server replays events with seq >= cursor and the client dedups the
 		 * overlap. Values >= 1e15 are interpreted as a unix-microseconds timestamp instead of a seq and
 		 * translated to the first seq witnessed at or after that instant; a timestamp below the retention floor
-		 * clamps up to the floor and an #info OutdatedCursor frame is sent. Omitted: start at the live tip.
+		 * or the oldest archived event clamps up to it and an #info OutdatedCursor frame is sent. A seq beyond
+		 * the next seq to be assigned starts at the live tip after an #info FutureCursor frame. Omitted: start at
+		 * the live tip.
 		 */
 		cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
 		/**
@@ -146,6 +172,14 @@ const _syncSchema = /*#__PURE__*/ v.object({
 	 * (commit) events, so this is always the witnessed time.
 	 */
 	time: /*#__PURE__*/ v.datetimeString(),
+	/**
+	 * When this Jetstream instance witnessed the event, microsecond precision. Never altered by timestamp
+	 * imports and monotonic with seq on a single instance, so it is the value a ?cursor=<unix-microseconds>
+	 * resume translates against. Unlike seq it is meaningful across instances (approximately: each instance
+	 * witnesses independently), which makes it the portable resume position. Optional for compatibility with
+	 * servers predating it.
+	 */
+	witnessedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 });
 
 type account$schematype = typeof _accountSchema;

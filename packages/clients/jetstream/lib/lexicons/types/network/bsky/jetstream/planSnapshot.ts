@@ -39,7 +39,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure('network.bsky.jetstream.planSnapsh
 				/*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [/*#__PURE__*/ v.integerRange(0)]),
 			),
 			/**
-			 * Collection NSIDs or namespace wildcards such as app.bsky.feed.*; constrains commit events only.
+			 * Collection NSIDs or namespace wildcards such as app.bsky.feed.\*; constrains commit events only.
 			 * Non-commit kinds are unaffected, so combine with kinds=commit for a commits-only collection plan.
 			 * Rejected when kinds is set and excludes commit. Omit or pass an empty array to include all
 			 * collections.
