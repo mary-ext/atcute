@@ -10,7 +10,6 @@
 	"files": [
 		"dist/",
 		"!dist/**/*.{test,bench}.*",
-		"!dist/_test-util/",
 		"!dist/dev-index.*"
 	],
 	"type": "module",
@@ -37,6 +36,7 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
+		"@atcute/internal-test-ws": "workspace:^",
 		"@types/ws": "^8.18.2",
 		"ws": "^8.23.4"
 	},

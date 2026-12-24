@@ -1,8 +1,12 @@
+import { type Connection, startServer } from '@atcute/internal-test-ws';
+
 import { ValiError } from 'valibot';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { type Connection, FAST_RECONNECT, startServer } from './_test-util/ws-server.ts';
 import { JetstreamSubscription } from './subscription.ts';
+
+/** reconnect without making the test wait */
+const FAST_RECONNECT = { minReconnectionDelay: 1, maxReconnectionDelay: 1, minUptime: 1 };
 
 /** how far the cursor goes back when connecting to another instance */
 const ROLLBACK = 10_000_000;

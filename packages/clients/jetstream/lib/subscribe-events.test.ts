@@ -1,19 +1,15 @@
+import { FAST_BACKOFF, play, startServer } from '@atcute/internal-test-ws';
+
 import { describe, expect, it, vi } from 'vitest';
 
 // captured from jetstream.us-east.bsky.network
 import capturedFrames from './_test-util/captured-frames.json' with { type: 'json' };
-import { type TestServer, startServer as startWsServer } from './_test-util/ws-server.ts';
 import type { CursorStore } from './cursor.ts';
 import {
 	type SubscribeEventsMessage,
 	type SubscribeEventsOptions,
 	subscribeEvents,
 } from './subscribe-events.ts';
-
-/** reconnect without making the test wait */
-const backoff = { min: 1, max: 1 };
-
-const startServer = () => startWsServer({ handleProtocols: () => 'xrpc.v1.json' });
 
 const messageFrame = (payload: Record<string, unknown>): string => {
 	return JSON.stringify({ $type: 'message', payload });
@@ -41,26 +37,6 @@ const infoFrame = messageFrame({
 const unknownFrame = messageFrame({ $type: 'network.bsky.jetstream.subscribeEvents#future', seq: 99 });
 const errorFrame = JSON.stringify({ $type: 'error', error: 'ConsumerTooSlow', message: 'go away' });
 
-/** answers each connection with the frames scripted for it, hanging up on all but the last */
-const play = async (server: TestServer, script: string[][]): Promise<(string | null)[]> => {
-	const cursors: (string | null)[] = [];
-
-	for (const [index, frames] of script.entries()) {
-		const { socket, url } = await server.accept();
-		cursors.push(url.searchParams.get('cursor'));
-
-		for (const frame of frames) {
-			socket.send(frame);
-		}
-
-		if (index < script.length - 1) {
-			socket.close();
-		}
-	}
-
-	return cursors;
-};
-
 const take = async (stream: AsyncIterable<SubscribeEventsMessage>, count: number): Promise<number[]> => {
 	const seqs: number[] = [];
 
@@ -76,7 +52,7 @@ const take = async (stream: AsyncIterable<SubscribeEventsMessage>, count: number
 /** takes `count` events off a scripted server; gives their sequences, and the cursor of each connection */
 const run = async (script: string[][], count: number, options?: Partial<SubscribeEventsOptions>) => {
 	await using server = await startServer();
-	const stream = subscribeEvents({ service: server.url, backoff, ...options });
+	const stream = subscribeEvents({ service: server.url, backoff: FAST_BACKOFF, ...options });
 
 	const [seqs, cursors] = await Promise.all([take(stream, count), play(server, script)]);
 	return { seqs, cursors };
@@ -182,7 +158,7 @@ describe('cursor', () => {
 	it('does not redeliver the event being handled during a disconnect', async () => {
 		await using server = await startServer();
 		const store = createStore(19);
-		const stream = subscribeEvents({ service: server.url, cursor: store, backoff });
+		const stream = subscribeEvents({ service: server.url, cursor: store, backoff: FAST_BACKOFF });
 
 		const first = stream.next();
 		const before = await server.accept();

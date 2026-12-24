@@ -1,5 +1,6 @@
 import { ComAtprotoSyncSubscribeRepos } from '@atcute/atproto';
 import { encode } from '@atcute/cbor';
+import { FAST_BACKOFF, type TestServer, play, startServer } from '@atcute/internal-test-ws';
 import {
 	type XRPCSubprotocol,
 	array,
@@ -17,7 +18,6 @@ import { ConnectionError } from '@atcute/util-ws';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
 
-import { FAST_BACKOFF, type TestServer, startServer } from './_test-util/ws-server.ts';
 import { ProtocolError, SubscriptionError } from './errors.ts';
 import { subscribe } from './subscribe.ts';
 import type { SubscribeOptions } from './types.ts';
@@ -58,26 +58,6 @@ const unknown = frame({ seq: 99 }, '#future');
 const error = (name: string) => concat([encode({ op: -1 }), encode({ error: name, message: 'go away' })]);
 
 type Script = (Uint8Array | string)[][];
-
-/** answers each connection with the frames scripted for it, hanging up on all but the last */
-const play = async (server: TestServer, script: Script): Promise<(string | null)[]> => {
-	const cursors: (string | null)[] = [];
-
-	for (const [index, frames] of script.entries()) {
-		const { socket, url } = await server.accept();
-		cursors.push(url.searchParams.get('cursor'));
-
-		for (const data of frames) {
-			socket.send(data);
-		}
-
-		if (index < script.length - 1) {
-			socket.close();
-		}
-	}
-
-	return cursors;
-};
 
 /** takes `count` events off a scripted server; gives their sequences, and the cursor of each connection */
 const run = async (script: Script, count: number, options?: Partial<SubscribeOptions<typeof events>>) => {

@@ -1,9 +1,10 @@
 import { getEventListeners } from 'node:events';
 
+import { FAST_BACKOFF, startServer } from '@atcute/internal-test-ws';
+
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
 
-import { FAST_BACKOFF, startServer } from './_test-util/ws-server.ts';
 import { ConnectionError } from './errors.ts';
 import type { WebSocketLike } from './types.ts';
 import { type Interruption, type WebSocketOptions, websocket } from './websocket.ts';

@@ -9,8 +9,7 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*",
-		"!dist/_test-util/"
+		"!dist/**/*.{test,bench}.*"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -26,6 +25,7 @@
 		"prepublish": "rm -rf dist; pnpm run build"
 	},
 	"devDependencies": {
+		"@atcute/internal-test-ws": "workspace:^",
 		"@types/ws": "^8.18.2",
 		"ws": "^8.23.4"
 	}

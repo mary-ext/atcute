@@ -1,9 +1,9 @@
+import { startServer } from '@atcute/internal-test-ws';
 import type { Did } from '@atcute/lexicons';
 
 import { ValiError } from 'valibot';
 import { describe, expect, it } from 'vitest';
 
-import { startServer } from './_test-util/ws-server.ts';
 import { TapClient } from './tap-client.ts';
 
 const DID: Did = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';

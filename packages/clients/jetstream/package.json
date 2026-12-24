@@ -38,9 +38,8 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@atcute/lex-cli": "workspace:^",
-		"@types/ws": "^8.18.2",
-		"ws": "^8.23.4"
+		"@atcute/internal-test-ws": "workspace:^",
+		"@atcute/lex-cli": "workspace:^"
 	},
 	"peerDependencies": {
 		"@atcute/lexicons": "^3.0.0"

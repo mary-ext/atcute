@@ -166,15 +166,12 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
     devDependencies:
+      '@atcute/internal-test-ws':
+        specifier: workspace:^
+        version: link:../../internal/test-ws
       '@atcute/lex-cli':
         specifier: workspace:^
         version: link:../../lexicons/lex-cli
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
-      ws:
-        specifier: ^8.23.4
-        version: 8.23.4
 
   packages/clients/password-session:
     dependencies:
@@ -268,6 +265,9 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
     devDependencies:
+      '@atcute/internal-test-ws':
+        specifier: workspace:^
+        version: link:../../internal/test-ws
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
@@ -290,6 +290,9 @@ importers:
       '@atcute/atproto':
         specifier: workspace:^
         version: link:../../definitions/atproto
+      '@atcute/internal-test-ws':
+        specifier: workspace:^
+        version: link:../../internal/test-ws
       '@atcute/uint8array':
         specifier: workspace:^
         version: link:../../misc/uint8array
@@ -540,6 +543,15 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
 
+  packages/internal/test-ws:
+    dependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+
   packages/lexicons/lex-cli:
     dependencies:
       '@atcute/cbor':
@@ -726,6 +738,9 @@ importers:
 
   packages/misc/util-ws:
     devDependencies:
+      '@atcute/internal-test-ws':
+        specifier: workspace:^
+        version: link:../../internal/test-ws
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2

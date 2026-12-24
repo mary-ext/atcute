@@ -1,9 +1,13 @@
+import { type Connection, type TestServer, startServer } from '@atcute/internal-test-ws';
+
 import { ValiError } from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { type Connection, FAST_RECONNECT, type TestServer, startServer } from './_test-util/ws-server.ts';
 import { TapSubscription } from './tap-subscription.ts';
+
+/** reconnect without making the test wait */
+const FAST_RECONNECT = { minReconnectionDelay: 1, maxReconnectionDelay: 1, minUptime: 1 };
 
 const identityEvent = (id: number) => ({
 	id,

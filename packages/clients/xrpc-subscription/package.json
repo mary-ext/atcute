@@ -9,8 +9,7 @@
 	},
 	"files": [
 		"dist/",
-		"!dist/**/*.{test,bench}.*",
-		"!dist/_test-util/"
+		"!dist/**/*.{test,bench}.*"
 	],
 	"type": "module",
 	"sideEffects": false,
@@ -32,6 +31,7 @@
 	},
 	"devDependencies": {
 		"@atcute/atproto": "workspace:^",
+		"@atcute/internal-test-ws": "workspace:^",
 		"@atcute/uint8array": "workspace:^",
 		"@types/ws": "^8.18.2",
 		"ws": "^8.23.4"

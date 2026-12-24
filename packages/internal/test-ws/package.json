@@ -1,0 +1,16 @@
+{
+	"name": "@atcute/internal-test-ws",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./dist/index.js"
+	},
+	"scripts": {
+		"build": "tsrs"
+	},
+	"dependencies": {
+		"@types/ws": "^8.18.2",
+		"ws": "^8.23.4"
+	}
+}
