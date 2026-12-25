@@ -1,4 +1,4 @@
-export { ConnectionError, ProtocolError, SubscriptionError } from '@atcute/xrpc-subscription';
+export { ConnectionError, ProtocolError, SubscriptionError } from '@atcute/subscription-client';
 
 export type * from './events.ts';
 export type { AnyRecordSchema, CollectionFilter, EventFor } from './filters.ts';

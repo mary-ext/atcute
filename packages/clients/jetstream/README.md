@@ -9,7 +9,7 @@ npm install @atcute/jetstream
 this package handles filtering, validation, and resuming for
 [Jetstream v2](https://bsky.network/docs/jetstream/).
 
-for the relay firehose and other subscriptions, see `@atcute/xrpc-subscription`.
+for the relay firehose and other subscriptions, see `@atcute/subscription-client`.
 
 ## usage
 
@@ -173,7 +173,7 @@ const events = subscribeEvents({
 });
 ```
 
-see [`@atcute/xrpc-subscription`](../xrpc-subscription) for more on slow consumers and dead
+see [`@atcute/subscription-client`](../subscription-client) for more on slow consumers and dead
 connections.
 
 ### stopping the subscription

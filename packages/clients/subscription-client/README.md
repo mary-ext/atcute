@@ -1,9 +1,9 @@
-# @atcute/xrpc-subscription
+# @atcute/subscription-client
 
 lightweight XRPC subscription client for AT Protocol.
 
 ```sh
-npm install @atcute/xrpc-subscription
+npm install @atcute/subscription-client
 ```
 
 this package handles framing, validation, and reconnection for any subscription lexicon.
@@ -16,7 +16,7 @@ for a filtered stream of records as JSON, see `@atcute/jetstream`.
 
 ```ts
 import { ComAtprotoSyncSubscribeRepos } from '@atcute/atproto';
-import { subscribe } from '@atcute/xrpc-subscription';
+import { subscribe } from '@atcute/subscription-client';
 
 const messages = subscribe(ComAtprotoSyncSubscribeRepos, {
 	service: 'wss://bsky.network',
@@ -79,7 +79,7 @@ subscriptions reconnect after a disconnect or `ConsumerTooSlow`. other errors ar
 use `recover` to override this, like for replaying everything on `FutureCursor`:
 
 ```ts
-import { SubscriptionError, subscribe } from '@atcute/xrpc-subscription';
+import { SubscriptionError, subscribe } from '@atcute/subscription-client';
 
 let cursor = await loadCursor();
 

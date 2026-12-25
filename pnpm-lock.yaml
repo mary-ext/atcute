@@ -150,9 +150,9 @@ importers:
       '@atcute/lexicons':
         specifier: workspace:^
         version: link:../../lexicons/lexicons
-      '@atcute/xrpc-subscription':
+      '@atcute/subscription-client':
         specifier: workspace:^
-        version: link:../xrpc-subscription
+        version: link:../subscription-client
     devDependencies:
       '@atcute/internal-test-ws':
         specifier: workspace:^
@@ -226,6 +226,34 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
 
+  packages/clients/subscription-client:
+    dependencies:
+      '@atcute/cbor':
+        specifier: workspace:^
+        version: link:../../utilities/cbor
+      '@atcute/lexicons':
+        specifier: workspace:^
+        version: link:../../lexicons/lexicons
+      '@atcute/util-ws':
+        specifier: workspace:^
+        version: link:../../misc/util-ws
+    devDependencies:
+      '@atcute/atproto':
+        specifier: workspace:^
+        version: link:../../definitions/atproto
+      '@atcute/internal-test-ws':
+        specifier: workspace:^
+        version: link:../../internal/test-ws
+      '@atcute/uint8array':
+        specifier: workspace:^
+        version: link:../../misc/uint8array
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+
   packages/clients/tap:
     dependencies:
       '@atcute/identity':
@@ -250,34 +278,6 @@ importers:
       '@atcute/internal-test-ws':
         specifier: workspace:^
         version: link:../../internal/test-ws
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
-      ws:
-        specifier: ^8.23.4
-        version: 8.23.4
-
-  packages/clients/xrpc-subscription:
-    dependencies:
-      '@atcute/cbor':
-        specifier: workspace:^
-        version: link:../../utilities/cbor
-      '@atcute/lexicons':
-        specifier: workspace:^
-        version: link:../../lexicons/lexicons
-      '@atcute/util-ws':
-        specifier: workspace:^
-        version: link:../../misc/util-ws
-    devDependencies:
-      '@atcute/atproto':
-        specifier: workspace:^
-        version: link:../../definitions/atproto
-      '@atcute/internal-test-ws':
-        specifier: workspace:^
-        version: link:../../internal/test-ws
-      '@atcute/uint8array':
-        specifier: workspace:^
-        version: link:../../misc/uint8array
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2

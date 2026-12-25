@@ -7,7 +7,7 @@ import type {
 	RecordKeySchema,
 	RecordSchema,
 } from '@atcute/lexicons/validations';
-import type { Namespaced } from '@atcute/xrpc-subscription';
+import type { Namespaced } from '@atcute/subscription-client';
 
 import type { AccountEvent, CommitEvent, EventKind, IdentityEvent, SyncEvent } from './events.ts';
 

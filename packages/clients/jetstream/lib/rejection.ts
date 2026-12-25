@@ -1,4 +1,4 @@
-import { SubscriptionError } from '@atcute/xrpc-subscription';
+import { SubscriptionError } from '@atcute/subscription-client';
 
 /**
  * gets the reason for a rejected connection. this only works for Jetstream, other services also reject valid

@@ -7,7 +7,7 @@ import {
 	type Subscription,
 	SubscriptionError,
 	subscribe,
-} from '@atcute/xrpc-subscription';
+} from '@atcute/subscription-client';
 
 import type { EventKind, JetstreamEvent, PutCommitEvent, StreamInfo } from './events.ts';
 import { type CollectionFilter, type EventFor, parseCollections, parseDids } from './filters.ts';

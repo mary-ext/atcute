@@ -31,7 +31,7 @@
 	"dependencies": {
 		"@atcute/atproto": "workspace:^",
 		"@atcute/lexicons": "workspace:^",
-		"@atcute/xrpc-subscription": "workspace:^"
+		"@atcute/subscription-client": "workspace:^"
 	},
 	"devDependencies": {
 		"@atcute/internal-test-ws": "workspace:^",
