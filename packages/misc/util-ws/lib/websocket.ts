@@ -15,6 +15,19 @@ export interface Backoff {
 	max: number;
 }
 
+const DEFAULT_BACKOFF: Backoff = { min: 1_000, max: 60_000 };
+
+/**
+ * gets a randomized delay before the next attempt
+ *
+ * @param attempt number of failed attempts before the last one
+ * @param backoff delay limits, defaults to between 1 and 60 seconds
+ * @returns delay in milliseconds
+ */
+export const getBackoffDelay = (attempt: number, backoff: Backoff = DEFAULT_BACKOFF): number => {
+	return Math.min(backoff.min * 2 ** attempt, backoff.max) * (0.5 + Math.random());
+};
+
 /** context for deciding whether to reconnect */
 export interface ReconnectInfo {
 	/** number of consecutive failed connections before this one */
@@ -52,12 +65,17 @@ export interface WebSocketOptions {
 	 */
 	connectTimeout?: number;
 	/**
-	 * maximum time to wait for a frame in milliseconds, before the connection is considered dead. functions are
-	 * called on every wait
+	 * maximum time to wait for a frame or pong in milliseconds, before the connection is considered dead.
+	 * functions are called on every wait
 	 *
 	 * @default 300_000
 	 */
 	idleTimeout?: number | (() => number);
+	/**
+	 * time between pings in milliseconds, keeps quiet connections from being considered dead. only supported by
+	 * `ws` and Bun, does nothing otherwise
+	 */
+	pingInterval?: number;
 	/**
 	 * maximum bytes to buffer for slow consumers. pauses the socket if supported, otherwise disconnects and
 	 * yields what's buffered before reconnecting
@@ -116,7 +134,7 @@ export const websocket = async function* (
 ): AsyncGenerator<Frame, void, void> {
 	const {
 		WebSocket = globalThis.WebSocket,
-		backoff = { min: 1_000, max: 60_000 },
+		backoff,
 		connectTimeout = 10_000,
 		headers,
 		idleTimeout = 300_000,
@@ -124,6 +142,7 @@ export const websocket = async function* (
 		maxBufferedBytes = 8 * 1_024 * 1_024,
 		onInterrupt,
 		onOpen,
+		pingInterval,
 		protocols = [],
 		shouldReconnect = isRecoverable,
 		signal,
@@ -151,6 +170,7 @@ export const websocket = async function* (
 				connectTimeout,
 				idleTimeout,
 				maxBufferedBytes,
+				pingInterval,
 				signal,
 				onOpen: (socket) => {
 					openedAt = performance.now();
@@ -187,9 +207,7 @@ export const websocket = async function* (
 			throw failure;
 		}
 
-		const delay = isImmediate(failure, attempt)
-			? 0
-			: Math.min(backoff.min * 2 ** attempt, backoff.max) * (0.5 + Math.random());
+		const delay = isImmediate(failure, attempt) ? 0 : getBackoffDelay(attempt, backoff);
 
 		attempt++;
 

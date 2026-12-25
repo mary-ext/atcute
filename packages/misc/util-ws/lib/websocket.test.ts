@@ -54,6 +54,15 @@ class PausableSocket extends FakeSocket {
 	resume = vi.fn();
 }
 
+class PingableSocket extends FakeSocket {
+	ping = vi.fn();
+	pong: (() => void) | undefined;
+
+	addEventListener(_type: 'pong', listener: () => void) {
+		this.pong = listener;
+	}
+}
+
 /** never gets an answer to its close */
 class UnresponsiveSocket extends FakeSocket {
 	terminate = vi.fn();
@@ -280,6 +289,21 @@ describe.each(implementations)('with $name', ({ WebSocket }) => {
 		expect(seen).toEqual(Array.from({ length: total }, (_, i) => i));
 		expect([...reasons]).toEqual(WebSocket === NodeWebSocket ? [] : ['overflow']);
 	});
+});
+
+it('receives pongs from ws', async () => {
+	await using server = await startServer();
+	// called again after every pong
+	const idleTimeout = vi.fn(() => 300_000);
+	const frames = websocket(server.url, { WebSocket: NodeWebSocket, idleTimeout, pingInterval: 1 });
+
+	const first = frames.next();
+	const { socket } = await server.accept();
+	await vi.waitUntil(() => idleTimeout.mock.calls.length > 5);
+
+	socket.send('hello');
+	await first;
+	await frames.return();
 });
 
 describe('throw()', () => {
@@ -549,6 +573,26 @@ describe('timing', () => {
 
 		await vi.advanceTimersByTimeAsync(1);
 		expect(delays).toEqual([0]);
+	});
+
+	it('keeps quiet connections open for as long as pings are answered', async () => {
+		const { delays } = startFake({ WebSocket: PingableSocket, idleTimeout: 100, pingInterval: 60 });
+		const socket = await firstSocket(PingableSocket);
+		socket.ping.mockImplementation(() => socket.pong!());
+		socket.open();
+
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(socket.ping).toHaveBeenCalledTimes(16);
+		expect(delays).toEqual([]);
+
+		socket.ping.mockReset();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(delays).toEqual([0]);
+
+		// a replaced connection isn't pinged any further
+		socket.ping.mockReset();
+		await vi.advanceTimersByTimeAsync(60);
+		expect(socket.ping).not.toHaveBeenCalled();
 	});
 
 	it('does not count time spent by the consumer as idle', async () => {

@@ -19,6 +19,13 @@ export interface WebSocketLike {
 	resume?(): void;
 	/** closes without a handshake, supported by `ws` and Bun */
 	terminate?(): void;
+
+	/** sends a ping, supported by `ws` and Bun */
+	ping?(): void;
+	/** adds a listener, the only way to receive pongs from `ws` */
+	on?(type: 'pong', listener: () => void): unknown;
+	/** adds a listener, the only way to receive pongs from Bun */
+	addEventListener?(type: any, listener: () => void): void;
 }
 
 /** WebSocket constructor, e.g. `globalThis.WebSocket` or from the `ws` package */

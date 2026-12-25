@@ -7,5 +7,6 @@ export {
 	type Interruption,
 	type ReconnectInfo,
 	type WebSocketOptions,
+	getBackoffDelay,
 	websocket,
 } from './websocket.ts';

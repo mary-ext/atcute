@@ -10,6 +10,7 @@ export interface ConnectionOptions {
 	connectTimeout: number;
 	idleTimeout: number | (() => number);
 	maxBufferedBytes: number;
+	pingInterval: number | undefined;
 	signal: AbortSignal | undefined;
 	onOpen: (socket: WebSocketLike) => void;
 }
@@ -33,7 +34,8 @@ export const connect = async function* (
 	url: string,
 	options: ConnectionOptions,
 ): AsyncGenerator<Frame, never, void> {
-	const { connectTimeout, headers, idleTimeout, maxBufferedBytes, onOpen, protocols, signal } = options;
+	const { connectTimeout, headers, idleTimeout, maxBufferedBytes, onOpen, pingInterval, protocols, signal } =
+		options;
 
 	signal?.throwIfAborted();
 
@@ -54,6 +56,7 @@ export const connect = async function* (
 
 	let ended: { error: unknown } | undefined;
 	let wake: (() => void) | undefined;
+	let pingTimer: ReturnType<typeof setInterval> | undefined;
 
 	const end = (error: unknown) => {
 		ended ??= { error };
@@ -83,6 +86,20 @@ export const connect = async function* (
 	socket.onopen = () => {
 		// switch over to the idle timeout
 		wake?.();
+
+		if (pingInterval !== undefined && socket.ping !== undefined) {
+			// restarts the idle timeout
+			const onPong = () => wake?.();
+
+			if (socket.on !== undefined) {
+				socket.on('pong', onPong);
+			} else {
+				socket.addEventListener?.('pong', onPong);
+			}
+
+			pingTimer = setInterval(() => socket.ping!(), pingInterval);
+		}
+
 		onOpen(socket);
 	};
 
@@ -171,6 +188,7 @@ export const connect = async function* (
 		}
 	} finally {
 		signal?.removeEventListener('abort', abort);
+		clearInterval(pingTimer);
 
 		socket.onopen = null;
 		socket.onmessage = null;
