@@ -37,7 +37,7 @@ for authenticated requests, see the [client docs](./packages/clients/client) or 
 | [`client`](./packages/clients/client): XRPC HTTP client                                                     |
 | [`jetstream`](./packages/clients/jetstream): Jetstream WebSocket client                                     |
 | [`password-session`](./packages/clients/password-session): password-based auth session handler              |
-| [`tap`](./packages/clients/tap): Tap WebSocket client                                                       |
+| [`tap`](./packages/clients/tap): Tap client                                                                 |
 | [`xrpc-subscription`](./packages/clients/xrpc-subscription): XRPC subscription client                       |
 | **Server packages**                                                                                         |
 | [`xrpc-server`](./packages/servers/xrpc-server): XRPC web framework                                         |
