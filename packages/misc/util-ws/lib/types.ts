@@ -1,5 +1,8 @@
 // oxlint-disable typescript/no-explicit-any -- event types differ between implementations
 
+/** value or a promise of it */
+export type Awaitable<T> = T | PromiseLike<T>;
+
 /** subset of the WebSocket interface */
 export interface WebSocketLike {
 	readonly readyState: number;

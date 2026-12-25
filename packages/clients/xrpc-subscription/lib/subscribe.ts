@@ -41,7 +41,7 @@ export const subscribe = <TSchema extends XRPCSubscriptionMetadata>(
 	const metadata: XRPCSubscriptionMetadata = 'mainSchema' in schema ? schema.mainSchema : schema;
 
 	const {
-		mapError,
+		mapRejection,
 		onInterrupt,
 		onInvalidMessage,
 		onOpen,
@@ -137,9 +137,7 @@ export const subscribe = <TSchema extends XRPCSubscriptionMetadata>(
 				...socketOptions,
 				protocols: subprotocol !== undefined ? [subprotocol] : undefined,
 				signal: connectionSignal,
-				mapError: (error, info) => {
-					return mapError !== undefined && isInterruption(error) ? mapError(error, getInfo(info)) : error;
-				},
+				mapRejection,
 				shouldReconnect: async (error, info) => {
 					if (!isInterruption(error)) {
 						return false;

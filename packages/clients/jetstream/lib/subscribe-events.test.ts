@@ -1,7 +1,4 @@
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-
-import { FAST_BACKOFF, play, startServer } from '@atcute/internal-test-ws';
+import { FAST_BACKOFF, play, startRejecting, startServer } from '@atcute/internal-test-ws';
 import { literal, object, record, string, tidString } from '@atcute/lexicons/validations';
 
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
@@ -438,30 +435,6 @@ describe('resuming', () => {
 		expect(Date.now() - Number(urls.at(-1)!.searchParams.get('cursor')) / 1_000).toBeLessThan(2 * 3_600_000);
 	});
 });
-
-/** refuses every connection, giving the same answer to plain requests */
-const startRejecting = async (status: number, body: string) => {
-	const server = createServer((_request, response) => response.writeHead(status).end(body));
-	server.on('upgrade', (_request, socket) => {
-		socket.end(`HTTP/1.1 ${status} Nope\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
-	});
-
-	server.listen(0, '127.0.0.1');
-	await once(server, 'listening');
-
-	const address = server.address();
-	if (typeof address !== 'object' || address === null) {
-		throw new Error(`unexpected address`);
-	}
-
-	return {
-		url: `ws://127.0.0.1:${address.port}`,
-		async [Symbol.asyncDispose]() {
-			server.closeAllConnections();
-			await new Promise((resolve) => server.close(resolve));
-		},
-	};
-};
 
 describe('rejected connections', () => {
 	const tooOld = JSON.stringify({ error: 'CursorTooOld', message: 'cursor 1 below lookback floor' });

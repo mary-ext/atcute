@@ -1,6 +1,6 @@
 import { ComAtprotoSyncSubscribeRepos } from '@atcute/atproto';
 import { encode } from '@atcute/cbor';
-import { FAST_BACKOFF, type TestServer, play, startServer } from '@atcute/internal-test-ws';
+import { FAST_BACKOFF, type TestServer, play, startRejecting, startServer } from '@atcute/internal-test-ws';
 import {
 	type XRPCSubprotocol,
 	array,
@@ -366,29 +366,25 @@ describe('interruptions', () => {
 		expect(cursors).toEqual(['999', '0']);
 	});
 
-	it('handles the replaced error everywhere', async () => {
-		const replacement = new SubscriptionError('ConsumerTooSlow');
-		const mapError = vi.fn(async () => replacement);
+	it('handles rejections like errors from the server', async () => {
+		await using server = await startRejecting(400, 'ConsumerTooSlow');
 		const onInterrupt = vi.fn();
 		const recover = vi.fn((_err: unknown, { attempt }: { attempt: number }) => {
 			return attempt >= 1 ? false : undefined;
 		});
 
 		const messages = subscribe(events, {
-			service: 'ws://127.0.0.1:1',
+			service: server.url,
 			backoff: FAST_BACKOFF,
-			mapError,
+			mapRejection: async (response) => new SubscriptionError(await response.text()),
 			onInterrupt,
 			recover,
 		});
 
-		await expect(messages.next()).rejects.toBe(replacement);
-		expect(mapError).toHaveBeenCalledWith(
-			expect.objectContaining({ name: 'ConnectionError' }),
-			expect.objectContaining({ connected: false, url: expect.any(String) }),
-		);
-		expect(recover.mock.calls.map(([err]) => err)).toEqual([replacement, replacement]);
-		expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(replacement, expect.anything());
+		const rejection = expect.objectContaining({ error: 'ConsumerTooSlow' });
+		await expect(messages.next()).rejects.toEqual(rejection);
+		expect(recover.mock.calls.map(([err]) => err)).toEqual([rejection, rejection]);
+		expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(rejection, expect.anything());
 	});
 
 	it('can give up', async () => {

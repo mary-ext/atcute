@@ -13,7 +13,7 @@ import type { EventKind, JetstreamEvent, PutCommitEvent, StreamInfo } from './ev
 import { type CollectionFilter, type EventFor, parseCollections, parseDids } from './filters.ts';
 import { mainSchema } from './lexicons/types/network/bsky/jetstream/subscribeEvents.ts';
 import { Position, toTimestamp } from './position.ts';
-import { getRejection } from './rejection.ts';
+import { mapRejection } from './rejection.ts';
 
 type WireEvent = Exclude<MessageOf<mainSchema>, StreamInfo>;
 
@@ -179,11 +179,7 @@ export const subscribeEvents = <
 			position.open();
 			onOpen?.();
 		},
-		mapError: async (error, { connected, signal, url }) => {
-			const isRejection = error instanceof ConnectionError && error.reason !== 'timeout' && !connected;
-
-			return isRejection && url !== undefined ? ((await getRejection(url, signal)) ?? error) : error;
-		},
+		mapRejection,
 		recover: async (error, info) => {
 			position.close();
 

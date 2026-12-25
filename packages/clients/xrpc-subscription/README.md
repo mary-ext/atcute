@@ -107,17 +107,15 @@ const messages = subscribe(ComAtprotoLabelSubscribeLabels, {
 errors returned before the WebSocket upgrade, like `InvalidRequest`, look the same as network errors
 and are retried. limit `attempt` to avoid retrying them forever.
 
-if there's another way to tell them apart, use `mapError` to replace the error before it's handled:
+if the service also responds to regular requests, use `mapRejection` to tell them apart:
 
 ```ts
 const messages = subscribe(schema, {
 	service,
-	async mapError(err, { connected, url, signal }) {
-		if (!connected && url !== undefined) {
-			return (await findRejection(url, signal)) ?? err;
+	mapRejection(response) {
+		if (response.status === 401) {
+			return new SubscriptionError('AuthenticationRequired');
 		}
-
-		return err;
 	},
 });
 ```

@@ -93,10 +93,10 @@ interface BaseOptions extends Pick<
 	subprotocol?: XRPCSubprotocol;
 
 	/**
-	 * replaces an error before it's handled, like for finding out why a connection was rejected. return the
-	 * same error to leave it as is.
+	 * gets the error for a rejected connection, which otherwise looks the same as a network error. called with
+	 * the response to a regular request for the same URL, return `undefined` if it doesn't tell
 	 */
-	mapError?: (error: InterruptionError, info: RecoveryInfo) => Awaitable<InterruptionError>;
+	mapRejection?: (response: Response) => Awaitable<InterruptionError | undefined>;
 
 	/**
 	 * decides whether to reconnect after an interruption, return `undefined` for the default behavior.

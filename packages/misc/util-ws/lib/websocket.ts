@@ -1,11 +1,9 @@
 import { type Frame, connect } from './connection.ts';
 import { ConnectionError } from './errors.ts';
-import type { WebSocketConstructor, WebSocketLike } from './types.ts';
+import { getRejection, isRejection } from './rejection.ts';
+import type { Awaitable, WebSocketConstructor, WebSocketLike } from './types.ts';
 
 export type { Frame };
-
-/** value or a promise of it */
-export type Awaitable<T> = T | PromiseLike<T>;
 
 /** exponential backoff with ±50% jitter */
 export interface Backoff {
@@ -91,11 +89,14 @@ export interface WebSocketOptions {
 	 */
 	backoff?: Backoff;
 	/**
-	 * replaces an error before it's handled, like for finding out why a connection was rejected
+	 * gets the error for a rejected connection, as WebSocket clients don't expose why it was. called with the
+	 * response to a regular request for the same URL, return `undefined` if it doesn't tell
 	 *
-	 * by default, errors are left as they are
+	 * by default, rejections are the same as any other connection error
 	 */
-	mapError?: (error: unknown, info: ReconnectInfo) => Awaitable<unknown>;
+	mapRejection?: (response: Response) => Awaitable<unknown>;
+	/** custom fetch function, only used for `mapRejection` */
+	fetch?: typeof globalThis.fetch;
 	/**
 	 * decides whether to reconnect after a connection error, or one passed to `throw()`. if not, iteration ends
 	 * on a normal close (code 1000), and throws the error otherwise.
@@ -136,9 +137,10 @@ export const websocket = async function* (
 		WebSocket = globalThis.WebSocket,
 		backoff,
 		connectTimeout = 10_000,
+		fetch = globalThis.fetch,
 		headers,
 		idleTimeout = 300_000,
-		mapError,
+		mapRejection,
 		maxBufferedBytes = 8 * 1_024 * 1_024,
 		onInterrupt,
 		onOpen,
@@ -153,6 +155,7 @@ export const websocket = async function* (
 	while (true) {
 		let received = false;
 		let openedAt: number | undefined;
+		let target: { url: string; headers: Record<string, string> | undefined } | undefined;
 		let failure: unknown;
 
 		signal?.throwIfAborted();
@@ -162,6 +165,8 @@ export const websocket = async function* (
 				Promise.all([evaluate(url), evaluate(headers)]),
 				signal,
 			);
+
+			target = { url: currentUrl, headers: currentHeaders };
 
 			const frames = connect(currentUrl, {
 				WebSocket,
@@ -192,11 +197,17 @@ export const websocket = async function* (
 			attempt = 0;
 		}
 
-		const info: ReconnectInfo = { attempt, connected: openedAt !== undefined, received };
-		if (mapError !== undefined) {
-			failure = await abortable(mapError(failure, info), signal);
+		if (
+			mapRejection !== undefined &&
+			target !== undefined &&
+			openedAt === undefined &&
+			isRejection(failure)
+		) {
+			const options = { fetch, headers: target.headers, mapRejection, signal };
+			failure = (await abortable(getRejection(target.url, options), signal)) ?? failure;
 		}
 
+		const info: ReconnectInfo = { attempt, connected: openedAt !== undefined, received };
 		const willReconnect = await abortable(shouldReconnect(failure, info), signal);
 
 		if (!willReconnect) {

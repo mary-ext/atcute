@@ -1,6 +1,6 @@
 import { getEventListeners } from 'node:events';
 
-import { FAST_BACKOFF, startServer } from '@atcute/internal-test-ws';
+import { FAST_BACKOFF, startRejecting, startServer } from '@atcute/internal-test-ws';
 
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as NodeWebSocket } from 'ws';
@@ -361,20 +361,78 @@ it('does not hold up an abort while deciding whether to reconnect', async () => 
 	await expect(first).rejects.toBe(reason);
 });
 
-it('handles the replaced error everywhere', async () => {
-	const replacement = new Error(`rejected`);
-	const shouldReconnect = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
-	const onInterrupt = vi.fn();
-	const frames = websocket('ws://127.0.0.1:1', {
-		backoff: FAST_BACKOFF,
-		mapError: async () => replacement,
-		onInterrupt,
-		shouldReconnect,
+describe('mapRejection()', () => {
+	it('replaces the error everywhere', async () => {
+		await using server = await startRejecting(401, 'wrong password');
+		const shouldReconnect = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+		const onInterrupt = vi.fn();
+		const frames = websocket(server.url, {
+			backoff: FAST_BACKOFF,
+			headers: { authorization: 'Bearer 1' },
+			mapRejection: async (response) => new Error(`${response.status} ${await response.text()}`),
+			onInterrupt,
+			shouldReconnect,
+		});
+
+		const rejection = expect.objectContaining({ message: '401 wrong password' });
+		await expect(frames.next()).rejects.toEqual(rejection);
+		expect(shouldReconnect.mock.calls.map(([error]) => error)).toEqual([rejection, rejection]);
+		expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(rejection, expect.anything());
+		expect(server.requests).toMatchObject([{ authorization: 'Bearer 1' }, { authorization: 'Bearer 1' }]);
 	});
 
-	await expect(frames.next()).rejects.toBe(replacement);
-	expect(shouldReconnect.mock.calls.map(([error]) => error)).toEqual([replacement, replacement]);
-	expect(onInterrupt).toHaveBeenCalledExactlyOnceWith(replacement, expect.anything());
+	it.each([
+		['the response does not tell', () => undefined],
+		['it throws', () => Promise.reject(new SyntaxError(`not json`))],
+	])('keeps the error if %s', async (_name, mapRejection) => {
+		await using server = await startRejecting(503, '<html>');
+		const frames = websocket(server.url, { mapRejection, shouldReconnect: () => false });
+
+		await expect(frames.next()).rejects.toMatchObject({ name: 'ConnectionError', reason: 'failed' });
+		expect(server.requests).toHaveLength(1);
+	});
+
+	it('keeps the error if the server is unreachable', async () => {
+		const mapRejection = vi.fn();
+		const frames = websocket('ws://127.0.0.1:1', { mapRejection, shouldReconnect: () => false });
+
+		await expect(frames.next()).rejects.toMatchObject({ reason: 'failed' });
+		expect(mapRejection).not.toHaveBeenCalled();
+	});
+
+	it('is not used for connections that were established', async () => {
+		await using server = await startServer();
+		const fetch = vi.fn();
+		const frames = websocket(server.url, {
+			fetch,
+			mapRejection: () => new Error(`rejected`),
+			shouldReconnect: () => false,
+		});
+
+		const first = frames.next();
+		const { socket } = await server.accept();
+		socket.close(1001);
+
+		await expect(first).rejects.toMatchObject({ reason: 'closed' });
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('does not hold up an abort', async () => {
+		await using server = await startRejecting(503, '');
+		const controller = new AbortController();
+		const reason = new Error(`stop`);
+		const fetch = vi.fn(() => new Promise<never>(() => {}));
+
+		const first = websocket(server.url, {
+			fetch,
+			mapRejection: () => undefined,
+			signal: controller.signal,
+		}).next();
+		await vi.waitUntil(() => fetch.mock.calls.length > 0, { interval: 1 });
+		controller.abort(reason);
+
+		await expect(first).rejects.toBe(reason);
+	});
 });
 
 describe('url', () => {

@@ -1,25 +1,15 @@
 import { SubscriptionError } from '@atcute/xrpc-subscription';
 
-const TIMEOUT = 5_000;
-
 /**
- * gets the reason for a rejected WebSocket upgrade, which isn't exposed by WebSocket clients. this only works
- * for Jetstream, other services also reject valid requests that aren't upgrades.
+ * gets the reason for a rejected connection. this only works for Jetstream, other services also reject valid
+ * requests that aren't upgrades.
  *
- * @param url WebSocket URL
- * @param signal signal to stop looking
+ * @param response response to a regular request
  * @returns error from the server, or `undefined` if the request is valid
  */
-export const getRejection = async (
-	url: string,
-	signal: AbortSignal,
-): Promise<SubscriptionError | undefined> => {
-	try {
-		const response = await fetch(url.replace(/^ws/, 'http'), {
-			signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]),
-		});
-
-		if (response.status === 400) {
+export const mapRejection = async (response: Response): Promise<SubscriptionError | undefined> => {
+	switch (response.status) {
+		case 400: {
 			const body: unknown = await response.json();
 
 			if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') {
@@ -29,13 +19,8 @@ export const getRejection = async (
 
 			return;
 		}
-
-		await response.body?.cancel();
-
-		if (response.status === 414) {
+		case 414: {
 			return new SubscriptionError('InvalidRequest', `filters are too long for the server`);
 		}
-	} catch {
-		// unreachable, let it be retried
 	}
 };
